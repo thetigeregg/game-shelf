@@ -800,6 +800,8 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
     listType: 'collection',
     rating: 4.5,
     status: 'wantToPlay',
+    // Its own id is never a seed; 20 is only in the discovery pool, so it is fine.
+    similarGameIgdbIds: ['40', '10', '20'],
   };
   const discoveryPopular: NormalizedGameRecord = {
     ...catalogGame,
@@ -883,6 +885,17 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
         },
       ]);
     },
+    fetchDiscoveryCandidatesByIds: (params: {
+      seeds: Array<{ igdbGameId: string; weight: number }>;
+      preferredPlatformIds: number[];
+    }) => {
+      fetchedSources.push(
+        `similar:${params.seeds.map((seed) => seed.igdbGameId).join(',')}:${params.preferredPlatformIds.join(',')}`
+      );
+      return Promise.resolve([
+        { igdbGameId: '40', platformIgdbId: 6, payload: {}, source: 'similar', sourceScore: 0.75 },
+      ]);
+    },
   };
 
   const discoveryEnrichmentService = {
@@ -921,12 +934,28 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
     runId: 55,
     status: 'SUCCESS',
   });
-  assert.equal(fetchedSources.length, 2);
+  assert.equal(fetchedSources.length, 3);
   assert.ok(fetchedSources.some((value) => value.startsWith('popular:2000:6')));
   assert.ok(fetchedSources.some((value) => value.startsWith('recent:2000:6')));
-  assert.deepEqual(upsertDiscoveryCalls.map((entry) => entry.source).sort(), ['popular', 'recent']);
+  // Seeds come from the liked library game's IGDB list, minus itself.
+  assert.ok(fetchedSources.includes('similar:20,40:6'));
+  assert.deepEqual(upsertDiscoveryCalls.map((entry) => entry.source).sort(), [
+    'popular',
+    'recent',
+    'similar',
+  ]);
   assert.ok(upsertDiscoveryCalls.every((entry) => entry.rows === 1));
-  assert.deepEqual(pruneCalls.map((entry) => entry.source).sort(), ['popular', 'recent']);
+  assert.deepEqual(pruneCalls.map((entry) => entry.source).sort(), [
+    'popular',
+    'recent',
+    'similar',
+  ]);
+  assert.ok(
+    settingsWrites.some(
+      (entry) =>
+        entry.key === 'recommendations.discovery.similar_seed_hash' && entry.value.length > 0
+    )
+  );
   assert.ok(
     settingsWrites.some(
       (entry) =>
@@ -943,6 +972,8 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
 
 void test('service discovery rebuild skips source refresh when markers are fresh', async () => {
   let discoveryFetchCalls = 0;
+  let similarFetchCalls = 0;
+  const settings = new Map<string, string>();
   const games: NormalizedGameRecord[] = [
     {
       ...sampleGame(),
@@ -951,6 +982,7 @@ void test('service discovery rebuild skips source refresh when markers are fresh
       listType: 'collection',
       rating: 4.5,
       status: null,
+      similarGameIgdbIds: ['50'],
     },
     {
       ...sampleGame(),
@@ -980,15 +1012,22 @@ void test('service discovery rebuild skips source refresh when markers are fresh
       if (key.startsWith('recommendations.discovery.source_last_refreshed.')) {
         return Promise.resolve(new Date(NOW).toISOString());
       }
-      return Promise.resolve(null);
+      return Promise.resolve(settings.get(key) ?? null);
     },
     upsertDiscoveryGames: () => Promise.resolve(),
     pruneDiscoveryGamesBySource: () => Promise.resolve(),
-    upsertSetting: () => Promise.resolve(),
+    upsertSetting: (params: { settingKey: string; settingValue: string }) => {
+      settings.set(params.settingKey, params.settingValue);
+      return Promise.resolve();
+    },
   };
   const discoveryClient = {
     fetchDiscoveryCandidatesBySource: () => {
       discoveryFetchCalls += 1;
+      return Promise.resolve([]);
+    },
+    fetchDiscoveryCandidatesByIds: () => {
+      similarFetchCalls += 1;
       return Promise.resolve([]);
     },
   };
@@ -1014,6 +1053,18 @@ void test('service discovery rebuild skips source refresh when markers are fresh
 
   const result = await service.rebuild({ target: 'DISCOVERY', force: false });
   assert.equal(result.status, 'SUCCESS');
+  assert.equal(discoveryFetchCalls, 0);
+  // No seed hash stored yet, so the similar source refreshes once.
+  assert.equal(similarFetchCalls, 1);
+
+  // Seeds unchanged and markers fresh: nothing refetches.
+  await service.rebuild({ target: 'DISCOVERY', force: false });
+  assert.equal(similarFetchCalls, 1);
+
+  // A liked game's IGDB list changes: the seeds change, so only similar refetches.
+  games[0] = { ...games[0], similarGameIgdbIds: ['50', '51'] };
+  await service.rebuild({ target: 'DISCOVERY', force: false });
+  assert.equal(similarFetchCalls, 2);
   assert.equal(discoveryFetchCalls, 0);
 });
 

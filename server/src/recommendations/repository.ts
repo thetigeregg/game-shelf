@@ -19,15 +19,16 @@ import {
 } from './batch-sql.js';
 import {
   DISCOVERY_RECOMMENDATION_ALLOWED_STATUSES,
+  DiscoverySource,
   GameEmbeddingUpsertInput,
   GameStatus,
   NormalizedGameRecord,
-  RecommendationRebuildQueueReason,
   RankedRecommendationItem,
   RecommendationHistoryEntry,
   RecommendationLaneCollection,
   RecommendationLaneKey,
   RecommendationPageInfo,
+  RecommendationRebuildQueueReason,
   RecommendationRunSummary,
   RecommendationRuntimeMode,
   RecommendationScoreComponents,
@@ -183,7 +184,7 @@ export class RecommendationRepository {
   async getDiscoveryPoolLatestUpdatedAt(
     params: {
       queryable?: Queryable;
-      source?: 'popular' | 'recent';
+      source?: DiscoverySource;
     } = {}
   ): Promise<string | null> {
     const queryable = params.queryable ?? this.pool;
@@ -348,7 +349,7 @@ export class RecommendationRepository {
 
   async pruneDiscoveryGamesBySource(params: {
     client: Queryable;
-    source: 'popular' | 'recent';
+    source: DiscoverySource;
     keepKeys: string[];
   }): Promise<void> {
     await params.client.query(

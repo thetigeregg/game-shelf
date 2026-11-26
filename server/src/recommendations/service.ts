@@ -10,21 +10,24 @@ import { buildKeywordArtifacts } from './keyword-stats.js';
 import { normalizeTokenKey } from './normalize.js';
 import { EmbeddingRepository } from './embedding-repository.js';
 import { DiscoveryCandidateRecord, DiscoveryIgdbClient } from './discovery-igdb-client.js';
+import { buildSimilarDiscoverySeeds } from './discovery-similar.js';
 import { DiscoveryEnrichmentService } from './discovery-enrichment-service.js';
 import { RecommendationRepository } from './repository.js';
 import { parseRecommendationRuntimeMode, RECOMMENDATION_RUNTIME_MODES } from './runtime.js';
 import { prepareScoringContext, rankCandidates, RecommendationScoringContext } from './pipeline.js';
 import { buildGameKey } from './semantic.js';
+import { buildTasteSignalModel } from './signal.js';
 import { buildSimilarityGraph } from './similarity.js';
 import {
+  DiscoverySource,
   GameEmbeddingUpsertInput,
   NormalizedGameRecord,
   RankedRecommendationItem,
   RebuildResult,
-  RecommendationRebuildQueueReason,
   RecommendationLaneCollection,
   RecommendationLaneKey,
   RecommendationPageInfo,
+  RecommendationRebuildQueueReason,
   RecommendationRunSummary,
   RecommendationRuntimeMode,
   RecommendationTarget,
@@ -733,7 +736,7 @@ export class RecommendationService implements RecommendationServiceApi {
       );
     }
 
-    const discoverySourceByGame = new Map<string, 'popular' | 'recent'>();
+    const discoverySourceByGame = new Map<string, DiscoverySource>();
     for (const game of games) {
       if (game.listType !== 'discovery' || !game.discoverySource) {
         continue;
@@ -895,8 +898,17 @@ export class RecommendationService implements RecommendationServiceApi {
         .map((game) => game.igdbGameId.trim())
     );
     const nowIso = new Date(this.nowProvider()).toISOString();
+    // The "similar" source follows the user's favourites, so it also refreshes
+    // as soon as the set of liked games (and so the seeds) changes.
+    const similarSeeds = buildSimilarDiscoverySeeds({
+      games,
+      signalModel: buildTasteSignalModel(games, this.options),
+      excludedGameIds: strictExcludedGameIds,
+    });
+    const similarSeedHashKey = 'recommendations.discovery.similar_seed_hash';
+    const similarSeedHash = sha256(similarSeeds);
 
-    for (const source of ['popular', 'recent'] as const) {
+    for (const source of ['popular', 'recent', 'similar'] as const) {
       const refreshMarkerKey = `recommendations.discovery.source_last_refreshed.${source}`;
       const refreshMarker = await this.repository.getSetting(refreshMarkerKey, client);
       const latestUpdatedAt = await this.repository.getDiscoveryPoolLatestUpdatedAt({
@@ -906,10 +918,14 @@ export class RecommendationService implements RecommendationServiceApi {
 
       const referenceTimestamp = Date.parse(refreshMarker ?? latestUpdatedAt ?? '');
       const refreshHours =
-        source === 'popular'
-          ? this.options.discoveryPopularRefreshHours
-          : this.options.discoveryRecentRefreshHours;
+        source === 'recent'
+          ? this.options.discoveryRecentRefreshHours
+          : this.options.discoveryPopularRefreshHours;
+      const seedsChanged =
+        source === 'similar' &&
+        (await this.repository.getSetting(similarSeedHashKey, client)) !== similarSeedHash;
       const stale =
+        seedsChanged ||
         !Number.isFinite(referenceTimestamp) ||
         this.nowProvider() - referenceTimestamp >= refreshHours * 60 * 60 * 1000;
 
@@ -917,11 +933,17 @@ export class RecommendationService implements RecommendationServiceApi {
         continue;
       }
 
-      const fetched = await this.discoveryClient.fetchDiscoveryCandidatesBySource({
-        source,
-        poolSize: this.options.discoveryPoolSize,
-        preferredPlatformIds,
-      });
+      const fetched =
+        source === 'similar'
+          ? await this.discoveryClient.fetchDiscoveryCandidatesByIds({
+              seeds: similarSeeds,
+              preferredPlatformIds,
+            })
+          : await this.discoveryClient.fetchDiscoveryCandidatesBySource({
+              source,
+              poolSize: this.options.discoveryPoolSize,
+              preferredPlatformIds,
+            });
 
       const upsertRows = fetched
         .filter((row) => !strictExcludedGameIds.has(row.igdbGameId.trim()))
@@ -965,6 +987,13 @@ export class RecommendationService implements RecommendationServiceApi {
         settingKey: refreshMarkerKey,
         settingValue: nowIso,
       });
+      if (source === 'similar') {
+        await this.repository.upsertSetting({
+          queryable: client,
+          settingKey: similarSeedHashKey,
+          settingValue: similarSeedHash,
+        });
+      }
     }
 
     if (this.discoveryEnrichmentService) {
@@ -1081,7 +1110,7 @@ function dedupeSimilarRows(
 function buildDiscoveryRecommendationLanes(params: {
   items: RankedRecommendationItem[];
   laneLimit: number;
-  discoverySourceByGame: Map<string, 'popular' | 'recent'>;
+  discoverySourceByGame: Map<string, DiscoverySource>;
 }): RecommendationLaneCollection {
   const { items, discoverySourceByGame } = params;
   const laneLimit = Math.max(1, params.laneLimit);

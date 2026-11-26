@@ -481,3 +481,89 @@ void test('discovery client converts upstream 429 responses into provider thrott
       error.message === 'IGDB discovery request throttled'
   );
 });
+
+void test('discovery similar fetch queries ids, keeps one preferred-platform row per game', async () => {
+  const gameRequests: string[] = [];
+  const fetchMock: typeof fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+    if (url.includes('id.twitch.tv/oauth2/token')) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }), {
+          status: 200,
+        })
+      );
+    }
+
+    if (url.includes('/v4/game_types')) {
+      return Promise.resolve(
+        new Response(JSON.stringify([{ id: 1, type: 'Main Game' }]), { status: 200 })
+      );
+    }
+
+    if (url.includes('/v4/games')) {
+      gameRequests.push(typeof init?.body === 'string' ? init.body : '');
+      return Promise.resolve(
+        new Response(
+          JSON.stringify([
+            {
+              id: 101,
+              name: 'Multi Platform',
+              platforms: [
+                { id: 6, name: 'PC' },
+                { id: 130, name: 'Switch' },
+              ],
+              similar_games: [7, 8, { id: 9 }, 7],
+            },
+            { id: 202, name: 'Single Platform', platforms: [{ id: 48, name: 'PS4' }] },
+          ]),
+          { status: 200 }
+        )
+      );
+    }
+
+    return Promise.resolve(new Response(null, { status: 404 }));
+  };
+
+  const client = new DiscoveryIgdbClient({
+    twitchClientId: 'client',
+    twitchClientSecret: 'secret',
+    requestTimeoutMs: 5_000,
+    maxRequestsPerSecond: 20,
+    fetchImpl: fetchMock,
+  });
+
+  const rows = await client.fetchDiscoveryCandidatesByIds({
+    seeds: [
+      { igdbGameId: '202', weight: 0.5 },
+      { igdbGameId: '101', weight: 1.5 },
+      { igdbGameId: 'not-an-id', weight: 9 },
+    ],
+    preferredPlatformIds: [130],
+  });
+
+  assert.equal(gameRequests.length, 1);
+  const query = gameRequests[0] ?? '';
+  assert.match(query, /where id = \(202,101\)/);
+  assert.match(query, /similar_games/);
+  assert.match(query, /\bgame_type = \(1\)/);
+  assert.doesNotMatch(query, /\bsort\b/);
+
+  // Strongest seed first; the multi-platform game keeps the preferred Switch row.
+  assert.deepEqual(
+    rows.map((row) => [row.igdbGameId, row.platformIgdbId, row.source, row.sourceScore]),
+    [
+      ['101', 130, 'similar', 1.5],
+      ['202', 48, 'similar', 0.5],
+    ]
+  );
+  assert.deepEqual(rows[0]?.payload['similarGameIgdbIds'], ['7', '8', '9']);
+  assert.deepEqual(rows[1]?.payload['similarGameIgdbIds'], []);
+
+  assert.deepEqual(
+    await client.fetchDiscoveryCandidatesByIds({ seeds: [], preferredPlatformIds: [] }),
+    []
+  );
+  assert.equal(gameRequests.length, 1);
+});

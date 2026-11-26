@@ -8,6 +8,7 @@ import {
   deriveSteamAppIdFromWebsites,
   normalizeIgdbWebsites,
 } from '../../../shared/igdb-websites-normalization.mjs';
+import type { DiscoverySource } from './types.js';
 
 interface TokenCache {
   accessToken: string;
@@ -37,7 +38,7 @@ export interface DiscoveryCandidateRecord {
   igdbGameId: string;
   platformIgdbId: number;
   payload: Record<string, unknown>;
-  source: 'popular' | 'recent';
+  source: DiscoverySource;
   sourceScore: number;
 }
 
@@ -61,11 +62,22 @@ interface RawIgdbGame {
   total_rating_count?: number;
   aggregated_rating_count?: number;
   websites?: unknown;
+  similar_games?: unknown;
 }
 
 interface RawGameType {
   id?: number;
   type?: string;
+}
+
+interface GamesChunkParams {
+  source: DiscoverySource;
+  offset: number;
+  limit: number;
+  mainGameTypeIds: number[];
+  /** Only for the "similar" source: the IGDB ids to fetch and their seed weights. */
+  ids?: number[];
+  scoreById?: Map<string, number>;
 }
 
 const IGDB_PAGE_SIZE = 500;
@@ -148,6 +160,57 @@ export class DiscoveryIgdbClient {
     return [...preferred, ...other].sort(compareCandidates).slice(0, targetSize);
   }
 
+  /**
+   * Fetches specific IGDB games (the "similar" source), one row per game: the
+   * first platform the user owns games on, else IGDB's first platform. The
+   * ranking dedupes by game anyway, and fewer rows keeps enrichment cheap.
+   */
+  async fetchDiscoveryCandidatesByIds(params: {
+    seeds: Array<{ igdbGameId: string; weight: number }>;
+    preferredPlatformIds: number[];
+  }): Promise<DiscoveryCandidateRecord[]> {
+    const scoreById = new Map<string, number>();
+    for (const seed of params.seeds) {
+      if (/^\d+$/.test(seed.igdbGameId)) {
+        scoreById.set(seed.igdbGameId, seed.weight);
+      }
+    }
+    if (scoreById.size === 0) {
+      return [];
+    }
+
+    const mainGameTypeIds = await this.getMainGameTypeIds();
+    const ids = [...scoreById.keys()].map(Number);
+    const rows: DiscoveryCandidateRecord[] = [];
+    for (let offset = 0; offset < ids.length; offset += IGDB_PAGE_SIZE) {
+      const chunk = ids.slice(offset, offset + IGDB_PAGE_SIZE);
+      rows.push(
+        ...(await this.fetchGamesChunk({
+          source: 'similar',
+          offset: 0,
+          limit: chunk.length,
+          mainGameTypeIds,
+          ids: chunk,
+          scoreById,
+        }))
+      );
+    }
+
+    const preferredSet = new Set(params.preferredPlatformIds);
+    const byGame = new Map<string, DiscoveryCandidateRecord>();
+    for (const row of rows) {
+      const existing = byGame.get(row.igdbGameId);
+      if (
+        !existing ||
+        (!preferredSet.has(existing.platformIgdbId) && preferredSet.has(row.platformIgdbId))
+      ) {
+        byGame.set(row.igdbGameId, row);
+      }
+    }
+
+    return [...byGame.values()].sort(compareCandidates);
+  }
+
   private async fetchBySource(
     source: 'popular' | 'recent',
     desired: number,
@@ -178,12 +241,7 @@ export class DiscoveryIgdbClient {
     return candidates;
   }
 
-  private async fetchGamesChunk(params: {
-    source: 'popular' | 'recent';
-    offset: number;
-    limit: number;
-    mainGameTypeIds: number[];
-  }): Promise<DiscoveryCandidateRecord[]> {
+  private async fetchGamesChunk(params: GamesChunkParams): Promise<DiscoveryCandidateRecord[]> {
     const token = await this.getAccessToken();
     const websiteTypeNames = await this.getWebsiteTypeNames(token);
     const lease = await this.limiter.acquire();
@@ -192,6 +250,7 @@ export class DiscoveryIgdbClient {
       offset: params.offset,
       limit: params.limit,
       mainGameTypeIds: params.mainGameTypeIds,
+      ids: params.ids,
     });
     let response: Response;
     try {
@@ -248,7 +307,10 @@ export class DiscoveryIgdbClient {
         continue;
       }
 
-      const score = computeSourceScore(raw, params.source);
+      const score =
+        params.source === 'similar'
+          ? (params.scoreById?.get(String(igdbGameId)) ?? 0)
+          : computeSourceScore(raw, params.source);
       const developers = normalizeCompanies(raw.involved_companies, 'developer');
       const publishers = normalizeCompanies(raw.involved_companies, 'publisher');
       const websites = normalizeIgdbWebsites(
@@ -273,6 +335,7 @@ export class DiscoveryIgdbClient {
         franchises: normalizeNamedList(raw.franchises),
         developers,
         publishers,
+        similarGameIgdbIds: normalizeIdList(raw.similar_games),
         reviewScore: null,
         metacriticScore: null,
         mobyScore: null,
@@ -503,10 +566,11 @@ export class DiscoveryIgdbClient {
 }
 
 function buildGamesQuery(params: {
-  source: 'popular' | 'recent';
+  source: DiscoverySource;
   offset: number;
   limit: number;
   mainGameTypeIds: number[];
+  ids?: number[];
 }): string {
   const sortClause =
     params.source === 'popular' ? 'sort total_rating_count desc;' : 'sort first_release_date desc;';
@@ -515,18 +579,20 @@ function buildGamesQuery(params: {
   const gameTypeClause =
     params.mainGameTypeIds.length > 0 ? ` & game_type = (${params.mainGameTypeIds.join(',')})` : '';
   const sourceWhereClause =
-    params.source === 'popular'
-      ? `where total_rating_count != null & platforms != null & parent_game = null & version_parent = null${gameTypeClause};`
-      : `where first_release_date != null & first_release_date <= ${String(recentMaxReleaseUnix)} & platforms != null & parent_game = null & version_parent = null${gameTypeClause} & (total_rating_count >= ${String(RECENT_MIN_RATING_COUNT)} | aggregated_rating_count >= ${String(RECENT_MIN_RATING_COUNT)});`;
+    params.source === 'similar'
+      ? `where id = (${(params.ids ?? []).join(',')}) & platforms != null & parent_game = null & version_parent = null${gameTypeClause};`
+      : params.source === 'popular'
+        ? `where total_rating_count != null & platforms != null & parent_game = null & version_parent = null${gameTypeClause};`
+        : `where first_release_date != null & first_release_date <= ${String(recentMaxReleaseUnix)} & platforms != null & parent_game = null & version_parent = null${gameTypeClause} & (total_rating_count >= ${String(RECENT_MIN_RATING_COUNT)} | aggregated_rating_count >= ${String(RECENT_MIN_RATING_COUNT)});`;
 
   return [
     'fields id,name,summary,storyline,first_release_date,platforms.id,platforms.name,',
     'genres.name,themes.name,keywords.name,collections.name,franchises.name,',
     'involved_companies.company.name,involved_companies.developer,involved_companies.publisher,',
-    'total_rating_count,aggregated_rating_count,',
+    'total_rating_count,aggregated_rating_count,similar_games,',
     'websites.type,websites.category,websites.url,websites.trusted;',
     sourceWhereClause,
-    sortClause,
+    params.source === 'similar' ? '' : sortClause,
     `limit ${String(params.limit)};`,
     `offset ${String(params.offset)};`,
   ].join(' ');
@@ -561,6 +627,23 @@ function normalizeText(value: unknown): string | null {
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/** IGDB ids from an expanded-or-not id list (`similar_games` comes back as numbers). */
+function normalizeIdList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const ids = value
+    .map((entry) =>
+      parsePositiveInteger(
+        entry && typeof entry === 'object' ? (entry as { id?: unknown }).id : entry
+      )
+    )
+    .filter((id): id is number => id !== null)
+    .map(String);
+  return [...new Set(ids)];
 }
 
 function normalizeNamedList(value: unknown): string[] {

@@ -11,6 +11,9 @@ function isBackendProxyUrl(url: string): boolean {
   return /\/(v1|manuals)\//.test(url);
 }
 
+// Mirrors LAST_SEEN_APP_VERSION_STORAGE_KEY in src/app/app.component.ts.
+const LAST_SEEN_APP_VERSION_STORAGE_KEY = 'game_shelf_last_seen_app_version';
+
 const backendRequestFailuresByPage = new WeakMap<Page, string[]>();
 
 function parseOperationIdsFromSyncPushRequestBody(rawBody: string | null): string[] {
@@ -42,6 +45,12 @@ function parseOperationIdsFromSyncPushRequestBody(rawBody: string | null): strin
 }
 
 test.beforeEach(async ({ page }) => {
+  // Without a stored version the app shows an "App Updated" alert once sync startup
+  // finishes. Its timing varies, so it can block clicks at any point in a test.
+  await page.addInitScript((key) => {
+    window.localStorage.setItem(key, 'e2e');
+  }, LAST_SEEN_APP_VERSION_STORAGE_KEY);
+
   const backendRequestFailures: string[] = [];
   backendRequestFailuresByPage.set(page, backendRequestFailures);
   page.on('requestfailed', (request) => {
@@ -130,41 +139,6 @@ async function waitForAlertDismissed(page: Page): Promise<void> {
     .toBe(false);
 }
 
-async function dismissVersionAlertIfPresent(page: Page): Promise<void> {
-  const versionAlert = page.getByRole('alertdialog', { name: 'App Updated' });
-  const okButton = page.getByRole('button', { name: 'OK' });
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const visible = await versionAlert.isVisible().catch(() => false);
-    if (!visible) {
-      return;
-    }
-
-    await okButton.click();
-    await waitForAlertDismissed(page);
-  }
-}
-
-async function dismissAnyVisibleAlertIfPresent(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const alert = page.locator('ion-alert').last();
-    const isVisible = await alert.isVisible().catch(() => false);
-
-    if (!isVisible) {
-      return;
-    }
-
-    const okButton = page.getByRole('button', { name: 'OK' });
-    if (await okButton.isVisible().catch(() => false)) {
-      await okButton.click();
-      await waitForAlertDismissed(page);
-      continue;
-    }
-
-    return;
-  }
-}
-
 async function openFiltersMenu(page: Page): Promise<void> {
   const filtersButton = page.locator('ion-button.filters-button');
   const splitSortSelect = page.locator('app-game-filters-menu ion-select[label="Sort"]');
@@ -214,7 +188,6 @@ async function openCollectionInMode(page: Page, mode: ViewportMode): Promise<voi
   const viewport = viewportByMode[mode];
   await page.setViewportSize(viewport);
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 }
 
 async function setE2eFixtureGames(
@@ -238,17 +211,10 @@ async function setE2eFixtureGames(
 
 async function openFirstGameDetail(page: Page, listType: 'collection' | 'wishlist'): Promise<void> {
   await page.goto(`/tabs/${listType}`);
-  await dismissVersionAlertIfPresent(page);
-  await dismissAnyVisibleAlertIfPresent(page);
 
   const firstGameRow = page.locator('app-game-list ion-item-sliding ion-item[button]').first();
   await expect(firstGameRow).toBeVisible();
-  try {
-    await firstGameRow.click({ timeout: 5000 });
-  } catch {
-    await dismissAnyVisibleAlertIfPresent(page);
-    await firstGameRow.click();
-  }
+  await firstGameRow.click();
   await expect(page.locator('ion-modal.desktop-fullscreen-modal')).toBeVisible();
 }
 
@@ -414,7 +380,6 @@ async function expectUiUpdatedFilterControls(page: Page): Promise<void> {
 
 test('collection page loads core controls', async ({ page }) => {
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   await expect(page.locator('ion-title .page-title', { hasText: 'Collection' })).toBeVisible();
   await expect(page.getByPlaceholder('Search collection')).toBeVisible();
@@ -432,7 +397,6 @@ test('collection page loads core controls', async ({ page }) => {
 
 test('filter menu shows reset and done on same row', async ({ page }) => {
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   const filtersButton = page.locator('ion-button.filters-button');
   const hasFiltersButton = await filtersButton.isVisible().catch(() => false);
@@ -463,7 +427,6 @@ test('filter menu shows reset and done on same row', async ({ page }) => {
 test('mobile viewport uses overlay filters menu and Done closes it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   await expect(page.locator('ion-split-pane.list-page-split-pane')).toHaveCount(0);
 
@@ -474,7 +437,6 @@ test('mobile viewport uses overlay filters menu and Done closes it', async ({ pa
 test('desktop renders split pane while mobile does not render split pane', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
   const splitPane = page.locator('ion-split-pane.list-page-split-pane');
   await expect(splitPane).toHaveCount(1);
   const wideViewportVisible = await splitPane.evaluate(
@@ -506,7 +468,6 @@ for (const mode of ['desktop', 'mobile'] as const) {
     await closeFiltersMenu(page);
 
     await page.reload();
-    await dismissVersionAlertIfPresent(page);
     await openFiltersMenu(page);
 
     const sortSelect = page.locator('app-game-filters-menu ion-select[label="Sort"]');
@@ -525,7 +486,6 @@ for (const mode of ['desktop', 'mobile'] as const) {
 
 test('settings page shows metadata validator and import export entries', async ({ page }) => {
   await page.goto('/settings');
-  await dismissVersionAlertIfPresent(page);
 
   await expect(page.locator('ion-list-header', { hasText: 'Theme' })).toBeVisible();
   await expect(page.locator('ion-list-header', { hasText: 'Data' })).toBeVisible();
@@ -571,13 +531,11 @@ test('restores persisted sort/group/filter controls after reload', async ({ page
   );
 
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
   await expectPersistedFilterControls(page);
 
   await page.reload();
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
   await expectPersistedFilterControls(page);
@@ -585,7 +543,6 @@ test('restores persisted sort/group/filter controls after reload', async ({ page
 
 test('persists sort/group/filter changes made from UI after reload', async ({ page }) => {
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
 
@@ -595,7 +552,6 @@ test('persists sort/group/filter changes made from UI after reload', async ({ pa
 
   await closeFiltersMenu(page);
   await page.reload();
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
   await expectUiUpdatedFilterControls(page);
@@ -603,7 +559,6 @@ test('persists sort/group/filter changes made from UI after reload', async ({ pa
 
 test('persists sort/group/filter changes on wishlist after reload', async ({ page }) => {
   await page.goto('/tabs/wishlist');
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
 
@@ -613,7 +568,6 @@ test('persists sort/group/filter changes on wishlist after reload', async ({ pag
 
   await closeFiltersMenu(page);
   await page.reload();
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
   await expectUiUpdatedFilterControls(page);

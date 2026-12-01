@@ -78,7 +78,15 @@ export function prepareScoringContext(params: {
 }): RecommendationScoringContext {
   const { games, embeddingsByGame, structuredKeywordsByGame, options } = params;
   const signalModel = buildTasteSignalModel(games, options);
-  const igdbLinksByGame = buildIgdbLinkEvidence(games, signalModel);
+  // Only games known solely through the similar source. One the user also has
+  // in a list, or that a feed holds, did not need the link to get here.
+  const selectedByLink = new Set(games.map((game) => game.igdbGameId));
+  for (const game of games) {
+    if (game.listType !== 'discovery' || game.discoverySource !== 'similar') {
+      selectedByLink.delete(game.igdbGameId);
+    }
+  }
+  const igdbLinksByGame = buildIgdbLinkEvidence(games, signalModel, selectedByLink);
   const semanticSimilarityByGame = buildSemanticSimilarityMap({
     games,
     embeddingsByGame,

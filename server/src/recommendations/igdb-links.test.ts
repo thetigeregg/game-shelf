@@ -102,3 +102,29 @@ void test('liked titles are capped at three, strongest first', () => {
 
   assert.deepEqual(evidence.get('candidate')?.likedTitles, ['Bravo', 'Alpha', 'Charlie']);
 });
+
+void test('a game selected by a link is only scored on its further links', () => {
+  const evidenceFor = (linkedRatings: number[], selected = true) =>
+    buildIgdbLinkEvidence(
+      [
+        game('candidate'),
+        ...linkedRatings.map((rating, index) =>
+          game(`l${String(index)}`, { rating, similarGameIgdbIds: ['candidate'] })
+        ),
+      ],
+      DEFAULT_TASTE_SIGNAL_MODEL,
+      new Set(selected ? ['candidate'] : [])
+    ).get('candidate')?.score;
+
+  assert.equal(evidenceFor([5], false), 0.5);
+  // One link is what got it in: no boost. More links count, without the strongest.
+  assert.equal(evidenceFor([5]), 0);
+  assert.equal(evidenceFor([4, 5]), 0.5 / 2);
+  assert.equal(evidenceFor([5, 5, 5, 5]), 3 / 4);
+  // Dropping a liked link may cost a boost, but must not create a penalty...
+  assert.equal(evidenceFor([5, 1]), 0);
+  assert.equal(evidenceFor([4, 2.5]), 0);
+  // ...or deepen one the links already add up to.
+  assert.equal(evidenceFor([5, 1, 1]), -0.25);
+  assert.equal(evidenceFor([1]), -0.5);
+});

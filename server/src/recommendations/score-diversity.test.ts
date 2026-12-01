@@ -64,7 +64,7 @@ function rank(
   });
 }
 
-void test('buildRankedScores penalises near-duplicates of picks beyond the first five', () => {
+void test('buildRankedScores penalizes near-duplicates of picks beyond the first five', () => {
   // Critic score sets the base order; each game has its own genre except B1/B2.
   const candidates = [
     ...[1, 2, 3, 4, 5].map((index) =>

@@ -71,7 +71,7 @@ export function buildTasteSignalModel(
   const shrunkMean =
     (ratingSum + RATING_MEAN_PRIOR_COUNT * NEUTRAL_RATING) /
     (ratingCount + RATING_MEAN_PRIOR_COUNT);
-  // Keep the centre strictly inside the scale so both halves stay usable.
+  // Keep the center strictly inside the scale so both halves stay usable.
   const center = clamp(
     NEUTRAL_RATING + centerWeight * (shrunkMean - NEUTRAL_RATING),
     MIN_RATING + 0.5,
@@ -99,8 +99,8 @@ export function buildTasteSignalModel(
 }
 
 /**
- * Piecewise linear around the centre, so 5★ is always 1 and 1★ always -1. With
- * the centre at 3★ this is the original (rating - 3) / 2.
+ * Piecewise linear around the center, so 5★ is always 1 and 1★ always -1. With
+ * the center at 3★ this is the original (rating - 3) / 2.
  */
 function ratingSignal(rating: number, center: number): number {
   if (rating >= center) {

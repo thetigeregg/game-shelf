@@ -159,7 +159,7 @@ export function buildRankedScores(params: {
   const selected: RankedScore[] = [];
 
   // Greedy max-marginal-relevance: each step takes the best total after
-  // penalising resemblance to *everything* already picked. Each candidate keeps
+  // penalizing resemblance to *everything* already picked. Each candidate keeps
   // its closest-match so far, updated once per pick, instead of re-comparing
   // against the selected list on every pass.
   while (remaining.length > 0 && selected.length < limit) {

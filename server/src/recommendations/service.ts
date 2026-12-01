@@ -10,16 +10,21 @@ import { buildKeywordArtifacts } from './keyword-stats.js';
 import { normalizeTokenKey } from './normalize.js';
 import { EmbeddingRepository } from './embedding-repository.js';
 import { DiscoveryCandidateRecord, DiscoveryIgdbClient } from './discovery-igdb-client.js';
+import { buildDiscoveryRecommendationLanes } from './discovery-lanes.js';
 import { buildSimilarDiscoverySeeds } from './discovery-similar.js';
 import { DiscoveryEnrichmentService } from './discovery-enrichment-service.js';
 import { RecommendationRepository } from './repository.js';
 import { parseRecommendationRuntimeMode, RECOMMENDATION_RUNTIME_MODES } from './runtime.js';
-import { prepareScoringContext, rankCandidates, RecommendationScoringContext } from './pipeline.js';
+import {
+  prepareScoringContext,
+  rankCandidates,
+  RecommendationScoringContext,
+  scoreCandidatesBase,
+} from './pipeline.js';
 import { buildGameKey } from './semantic.js';
 import { buildTasteSignalModel } from './signal.js';
 import { buildSimilarityGraph } from './similarity.js';
 import {
-  DiscoverySource,
   GameEmbeddingUpsertInput,
   NormalizedGameRecord,
   RankedRecommendationItem,
@@ -281,6 +286,8 @@ export class RecommendationService implements RecommendationServiceApi {
           target: params.target,
           games,
           recommendationsByMode,
+          scoringContext,
+          histories,
         });
         const historyUpdates = buildDisplayedHistoryUpdates(params.target, lanesByMode);
         const similarityTargets = selectCandidates(games, params.target);
@@ -690,42 +697,62 @@ export class RecommendationService implements RecommendationServiceApi {
   }): Record<RecommendationRuntimeMode, RankedRecommendationItem[]> {
     const { games, target, scoringContext, histories } = params;
     const candidates = selectCandidates(games, target);
-    const rankedLimit = Math.min(candidates.length, this.options.topLimit + RANKING_DEDUPE_BUFFER);
 
-    return createModeRecord((runtimeMode) => {
-      const ranked = rankCandidates({
-        context: scoringContext,
+    return createModeRecord((runtimeMode) =>
+      this.rankItems({
         candidates,
         target,
         runtimeMode,
-        limit: rankedLimit,
+        scoringContext,
         historyByGame: histories[runtimeMode],
-        options: this.options,
-      });
+        rowLimit: this.options.topLimit + RANKING_DEDUPE_BUFFER,
+      })
+    );
+  }
 
-      const materialized = ranked.map((item, index) => ({
-        igdbGameId: item.game.igdbGameId,
-        platformIgdbId: item.game.platformIgdbId,
-        rank: index + 1,
-        scoreTotal: item.total,
-        scoreComponents: item.components,
-        explanations: buildExplanation({
-          components: item.components,
-          tasteMatches: item.tasteMatches,
-          igdbLikedTitles: item.igdbLikedTitles,
-        }),
-      }));
-
-      return dedupeByGameId(materialized, this.options.topLimit);
+  private rankItems(params: {
+    candidates: NormalizedGameRecord[];
+    target: RecommendationTarget;
+    runtimeMode: RecommendationRuntimeMode;
+    scoringContext: RecommendationScoringContext;
+    historyByGame: Map<string, { recommendationCount: number }>;
+    rowLimit: number;
+  }): RankedRecommendationItem[] {
+    const { candidates, target, runtimeMode, scoringContext, historyByGame, rowLimit } = params;
+    const ranked = rankCandidates({
+      context: scoringContext,
+      candidates,
+      target,
+      runtimeMode,
+      limit: Math.min(candidates.length, rowLimit),
+      historyByGame,
+      options: this.options,
     });
+
+    const materialized = ranked.map((item, index) => ({
+      igdbGameId: item.game.igdbGameId,
+      platformIgdbId: item.game.platformIgdbId,
+      rank: index + 1,
+      scoreTotal: item.total,
+      scoreComponents: item.components,
+      explanations: buildExplanation({
+        components: item.components,
+        tasteMatches: item.tasteMatches,
+        igdbLikedTitles: item.igdbLikedTitles,
+      }),
+    }));
+
+    return dedupeByGameId(materialized, this.options.topLimit);
   }
 
   private buildLanesByMode(params: {
     target: RecommendationTarget;
     games: NormalizedGameRecord[];
     recommendationsByMode: Record<RecommendationRuntimeMode, RankedRecommendationItem[]>;
+    scoringContext: RecommendationScoringContext;
+    histories: Record<RecommendationRuntimeMode, Map<string, { recommendationCount: number }>>;
   }): Record<RecommendationRuntimeMode, RecommendationLaneCollection> {
-    const { target, games, recommendationsByMode } = params;
+    const { target, games, recommendationsByMode, scoringContext, histories } = params;
 
     if (target !== 'DISCOVERY') {
       return createModeRecord((runtimeMode) =>
@@ -736,25 +763,55 @@ export class RecommendationService implements RecommendationServiceApi {
       );
     }
 
-    const discoverySourceByGame = new Map<string, DiscoverySource>();
-    for (const game of games) {
-      if (game.listType !== 'discovery' || !game.discoverySource) {
-        continue;
-      }
-
-      discoverySourceByGame.set(
-        buildGameKey(game.igdbGameId, game.platformIgdbId),
-        game.discoverySource
-      );
-    }
-
-    return createModeRecord((runtimeMode) =>
-      buildDiscoveryRecommendationLanes({
-        items: recommendationsByMode[runtimeMode],
-        laneLimit: this.options.laneLimit,
-        discoverySourceByGame,
-      })
+    const candidates = selectCandidates(games, target);
+    const gameByKey = new Map(
+      candidates.map((game) => [buildGameKey(game.igdbGameId, game.platformIgdbId), game])
     );
+    const gameOf = (item: RankedRecommendationItem): NormalizedGameRecord | undefined =>
+      gameByKey.get(buildGameKey(item.igdbGameId, item.platformIgdbId));
+    return createModeRecord((runtimeMode) => {
+      const historyByGame = histories[runtimeMode];
+      // Feeds store a row per platform. Ranking is quadratic and lanes show each
+      // game once, so only a game's best-scoring row competes.
+      const bestRowByGame = new Map<string, { game: NormalizedGameRecord; total: number }>();
+      for (const row of scoreCandidatesBase({
+        context: scoringContext,
+        candidates,
+        target,
+        runtimeMode,
+        historyByGame,
+        options: this.options,
+      })) {
+        // A game's rows can carry different sources; keep one row for each.
+        const key = `${row.game.igdbGameId}::${row.game.discoverySource ?? ''}`;
+        const best = bestRowByGame.get(key);
+        if (!best || row.total > best.total) {
+          bestRowByGame.set(key, row);
+        }
+      }
+      const rows = [...bestRowByGame.values()].map((row) => row.game);
+      const rank = (include: (game: NormalizedGameRecord) => boolean): RankedRecommendationItem[] =>
+        this.rankItems({
+          candidates: rows.filter(include),
+          target,
+          runtimeMode,
+          scoringContext,
+          historyByGame,
+          rowLimit: this.options.topLimit + RANKING_DEDUPE_BUFFER,
+        });
+
+      return buildDiscoveryRecommendationLanes({
+        feedItems: rank((game) => game.discoverySource !== 'similar'),
+        similarItems: rank((game) => game.discoverySource === 'similar'),
+        popularItems: rank((game) => game.discoverySource === 'popular'),
+        recentItems: rank((game) => game.discoverySource === 'recent'),
+        laneLimit: this.options.laneLimit,
+        seriesOf: (item) => {
+          const game = gameOf(item);
+          return [...(game?.franchises ?? []), ...(game?.collections ?? [])].map(normalizeTokenKey);
+        },
+      });
+    });
   }
 
   private computeSettingsHash(): string {
@@ -798,7 +855,7 @@ export class RecommendationService implements RecommendationServiceApi {
       discoveryRecentRefreshHours: this.options.discoveryRecentRefreshHours,
       discoveryIgdbRequestTimeoutMs: this.options.discoveryIgdbRequestTimeoutMs,
       discoveryIgdbMaxRequestsPerSecond: this.options.discoveryIgdbMaxRequestsPerSecond,
-      modelVersion: 'recommendation-v4-scoring-fixes',
+      modelVersion: 'recommendation-v5-discovery-balance',
     });
   }
 
@@ -989,10 +1046,10 @@ export class RecommendationService implements RecommendationServiceApi {
   }
 
   /**
-   * The "similar" source: games IGDB lists as similar to the user's favourites.
+   * The "similar" source: games IGDB lists as similar to the user's favorites.
    * Runs after the feeds and works from what they actually stored, so a game
    * held by a feed keeps its feed label and is never stored twice. Unlike the
-   * feeds it always writes: another source may have relabelled or pruned its
+   * feeds it always writes: another source may have relabeled or pruned its
    * rows since, which an unchanged fetch hash would hide.
    */
   private async refreshSimilarDiscoverySource(params: {
@@ -1010,7 +1067,7 @@ export class RecommendationService implements RecommendationServiceApi {
       signalModel: buildTasteSignalModel(games, this.options),
       excludedGameIds,
     });
-    // Ids only: with mean-centred ratings any new rating shifts every weight.
+    // Ids only: with mean-centered ratings any new rating shifts every weight.
     const seedHash = sha256(seeds.map((seed) => seed.igdbGameId).sort());
     const refreshedAt = Date.parse(
       (await this.repository.getSetting(refreshMarkerKey, client)) ?? ''
@@ -1174,79 +1231,6 @@ function dedupeSimilarRows(
   }
 
   return deduped;
-}
-
-function buildDiscoveryRecommendationLanes(params: {
-  items: RankedRecommendationItem[];
-  laneLimit: number;
-  discoverySourceByGame: Map<string, DiscoverySource>;
-}): RecommendationLaneCollection {
-  const { items, discoverySourceByGame } = params;
-  const laneLimit = Math.max(1, params.laneLimit);
-
-  const blended = selectUniqueLaneItems({
-    primary: items,
-    fallback: items,
-    laneLimit,
-  });
-  const popular = selectUniqueLaneItems({
-    primary: items.filter(
-      (item) =>
-        discoverySourceByGame.get(buildGameKey(item.igdbGameId, item.platformIgdbId)) === 'popular'
-    ),
-    fallback: items,
-    laneLimit,
-  });
-  const recent = selectUniqueLaneItems({
-    primary: items.filter(
-      (item) =>
-        discoverySourceByGame.get(buildGameKey(item.igdbGameId, item.platformIgdbId)) === 'recent'
-    ),
-    fallback: items,
-    laneLimit,
-  });
-
-  return {
-    overall: blended,
-    hiddenGems: popular,
-    exploration: recent,
-    blended,
-    popular,
-    recent,
-  };
-}
-
-function selectUniqueLaneItems(params: {
-  primary: RankedRecommendationItem[];
-  fallback: RankedRecommendationItem[];
-  laneLimit: number;
-}): RankedRecommendationItem[] {
-  const lane: RankedRecommendationItem[] = [];
-  const seen = new Set<string>();
-
-  const push = (item: RankedRecommendationItem): void => {
-    if (seen.has(item.igdbGameId)) {
-      return;
-    }
-    seen.add(item.igdbGameId);
-    lane.push(item);
-  };
-
-  for (const item of params.primary) {
-    push(item);
-    if (lane.length >= params.laneLimit) {
-      return lane;
-    }
-  }
-
-  for (const item of params.fallback) {
-    push(item);
-    if (lane.length >= params.laneLimit) {
-      return lane;
-    }
-  }
-
-  return lane;
 }
 
 function normalizeLimit(value: number, max: number): number {

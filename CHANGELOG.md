@@ -4436,3 +4436,7 @@
 ## v1.100.3 - 2026-12-01
 
 - 4ed93538 chore(deps): bump deps, node 24.22.3, fastlane and audit fixes (#709)
+
+## v1.100.4 - 2026-12-01
+
+- 285e57da fix(games): show TheGamesDB options in the box art picker on iOS (#712)

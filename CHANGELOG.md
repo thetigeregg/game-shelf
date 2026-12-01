@@ -4432,3 +4432,7 @@
 ## v1.100.2 - 2026-12-01
 
 - 3c00e346 fix(explore): show TheGamesDB covers in rows on iOS (#708)
+
+## v1.100.3 - 2026-12-01
+
+- 4ed93538 chore(deps): bump deps, node 24.22.3, fastlane and audit fixes (#709)

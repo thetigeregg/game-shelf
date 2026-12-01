@@ -4416,3 +4416,7 @@
 ## v1.99.0 - 2026-12-01
 
 - dbd13a0c feat(games): add priority field (#704)
+
+## v1.99.1 - 2026-12-01
+
+- 1c60f848 fix(views): keep review sort and series grouping in saved views (#705)

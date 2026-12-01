@@ -907,6 +907,22 @@ export class RecommendationService implements RecommendationServiceApi {
     });
     const similarSeedHashKey = 'recommendations.discovery.similar_seed_hash';
     const similarSeedHash = sha256(similarSeeds);
+    // A row has one source label. The feeds keep theirs: relabelling it "similar"
+    // would drop the game from its feed lane, and a later similar prune would
+    // delete it while the feed's unchanged hash stops it being stored again.
+    const feedKeys: Record<'popular' | 'recent', Set<string>> = {
+      popular: new Set(),
+      recent: new Set(),
+    };
+    for (const game of games) {
+      if (
+        game.listType === 'discovery' &&
+        game.discoverySource &&
+        game.discoverySource !== 'similar'
+      ) {
+        feedKeys[game.discoverySource].add(buildGameKey(game.igdbGameId, game.platformIgdbId));
+      }
+    }
 
     for (const source of ['popular', 'recent', 'similar'] as const) {
       const refreshMarkerKey = `recommendations.discovery.source_last_refreshed.${source}`;
@@ -947,11 +963,21 @@ export class RecommendationService implements RecommendationServiceApi {
 
       const upsertRows = fetched
         .filter((row) => !strictExcludedGameIds.has(row.igdbGameId.trim()))
+        .filter((row) => {
+          const key = buildGameKey(row.igdbGameId, row.platformIgdbId);
+          return source !== 'similar' || !(feedKeys.popular.has(key) || feedKeys.recent.has(key));
+        })
         .map((row) => ({
           igdbGameId: row.igdbGameId,
           platformIgdbId: row.platformIgdbId,
           payload: buildDiscoveryPayload(row),
         }));
+
+      if (source !== 'similar') {
+        feedKeys[source] = new Set(
+          upsertRows.map((row) => buildGameKey(row.igdbGameId, row.platformIgdbId))
+        );
+      }
 
       const sourceHash = sha256(
         upsertRows

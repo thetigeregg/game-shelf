@@ -894,6 +894,8 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
       );
       return Promise.resolve([
         { igdbGameId: '40', platformIgdbId: 6, payload: {}, source: 'similar', sourceScore: 0.75 },
+        // Just fetched by the popular feed: keeps its popular label.
+        { igdbGameId: '21', platformIgdbId: 6, payload: {}, source: 'similar', sourceScore: 0.5 },
       ]);
     },
   };
@@ -945,6 +947,7 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
     'similar',
   ]);
   assert.ok(upsertDiscoveryCalls.every((entry) => entry.rows === 1));
+  assert.deepEqual(pruneCalls.find((entry) => entry.source === 'similar')?.keepKeys, ['40::6']);
   assert.deepEqual(pruneCalls.map((entry) => entry.source).sort(), [
     'popular',
     'recent',
@@ -973,6 +976,7 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
 void test('service discovery rebuild skips source refresh when markers are fresh', async () => {
   let discoveryFetchCalls = 0;
   let similarFetchCalls = 0;
+  const similarKeepKeys: string[][] = [];
   const settings = new Map<string, string>();
   const games: NormalizedGameRecord[] = [
     {
@@ -1015,7 +1019,11 @@ void test('service discovery rebuild skips source refresh when markers are fresh
       return Promise.resolve(settings.get(key) ?? null);
     },
     upsertDiscoveryGames: () => Promise.resolve(),
-    pruneDiscoveryGamesBySource: () => Promise.resolve(),
+    pruneDiscoveryGamesBySource: (params: { source: string; keepKeys: string[] }) => {
+      assert.equal(params.source, 'similar');
+      similarKeepKeys.push(params.keepKeys);
+      return Promise.resolve();
+    },
     upsertSetting: (params: { settingKey: string; settingValue: string }) => {
       settings.set(params.settingKey, params.settingValue);
       return Promise.resolve();
@@ -1028,7 +1036,11 @@ void test('service discovery rebuild skips source refresh when markers are fresh
     },
     fetchDiscoveryCandidatesByIds: () => {
       similarFetchCalls += 1;
-      return Promise.resolve([]);
+      return Promise.resolve([
+        { igdbGameId: '50', platformIgdbId: 6, payload: {}, source: 'similar', sourceScore: 1 },
+        // Already stored by the popular feed, which is not refreshed here.
+        { igdbGameId: '22', platformIgdbId: 6, payload: {}, source: 'similar', sourceScore: 1 },
+      ]);
     },
   };
   const embeddingRepository = {
@@ -1066,6 +1078,7 @@ void test('service discovery rebuild skips source refresh when markers are fresh
   await service.rebuild({ target: 'DISCOVERY', force: false });
   assert.equal(similarFetchCalls, 2);
   assert.equal(discoveryFetchCalls, 0);
+  assert.deepEqual(similarKeepKeys, [['50::6']]);
 });
 
 void test('service rebuild records only the first page and decays old repeat history', async () => {

@@ -67,6 +67,40 @@ export function isTheGamesDbCdnUrl(sourceUrl: string): boolean {
   return parsed !== null && parsed.hostname.toLowerCase() === THE_GAMES_DB_HOST;
 }
 
+/** Picks the size to render in rows and tiles: small box art from TheGamesDB, retina from IGDB. */
+export function toThumbSourceUrl(normalizedUrl: string): string {
+  if (normalizedUrl.includes('cdn.thegamesdb.net/images/')) {
+    return normalizedUrl.replace(/\/images\/(?:original|large|medium)\//, '/images/small/');
+  }
+
+  return withIgdbRetinaVariant(normalizedUrl);
+}
+
+/**
+ * URL to put in a row or tile <img>. TheGamesDB's CDN rejects image requests without a
+ * referrer, which is how the iOS app sends them, so its covers go through our proxy.
+ */
+export function buildThumbImageUrl(
+  source: string | null | undefined,
+  apiBaseUrl: string
+): string | null {
+  // Uploaded covers can be 1 MB data URLs and rows ask on every change detection, so skip
+  // anything that scans the whole string.
+  if (source && /^(?:data|blob):/i.test(source)) {
+    return source;
+  }
+
+  const normalized = normalizeImageSourceUrl(source);
+
+  if (!normalized) {
+    return null;
+  }
+
+  const thumbUrl = toThumbSourceUrl(normalized);
+
+  return isTheGamesDbCdnUrl(thumbUrl) ? buildProxyImageUrl(thumbUrl, apiBaseUrl) : thumbUrl;
+}
+
 export function toProxyEligibleImageUrl(sourceUrl: string): string | null {
   const parsed = parseHttpUrl(sourceUrl);
 

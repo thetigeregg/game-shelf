@@ -10,21 +10,24 @@ import { buildKeywordArtifacts } from './keyword-stats.js';
 import { normalizeTokenKey } from './normalize.js';
 import { EmbeddingRepository } from './embedding-repository.js';
 import { DiscoveryCandidateRecord, DiscoveryIgdbClient } from './discovery-igdb-client.js';
+import { buildSimilarDiscoverySeeds } from './discovery-similar.js';
 import { DiscoveryEnrichmentService } from './discovery-enrichment-service.js';
 import { RecommendationRepository } from './repository.js';
 import { parseRecommendationRuntimeMode, RECOMMENDATION_RUNTIME_MODES } from './runtime.js';
 import { prepareScoringContext, rankCandidates, RecommendationScoringContext } from './pipeline.js';
 import { buildGameKey } from './semantic.js';
+import { buildTasteSignalModel } from './signal.js';
 import { buildSimilarityGraph } from './similarity.js';
 import {
+  DiscoverySource,
   GameEmbeddingUpsertInput,
   NormalizedGameRecord,
   RankedRecommendationItem,
   RebuildResult,
-  RecommendationRebuildQueueReason,
   RecommendationLaneCollection,
   RecommendationLaneKey,
   RecommendationPageInfo,
+  RecommendationRebuildQueueReason,
   RecommendationRunSummary,
   RecommendationRuntimeMode,
   RecommendationTarget,
@@ -733,7 +736,7 @@ export class RecommendationService implements RecommendationServiceApi {
       );
     }
 
-    const discoverySourceByGame = new Map<string, 'popular' | 'recent'>();
+    const discoverySourceByGame = new Map<string, DiscoverySource>();
     for (const game of games) {
       if (game.listType !== 'discovery' || !game.discoverySource) {
         continue;
@@ -895,6 +898,7 @@ export class RecommendationService implements RecommendationServiceApi {
         .map((game) => game.igdbGameId.trim())
     );
     const nowIso = new Date(this.nowProvider()).toISOString();
+    let feedsRewritten = false;
 
     for (const source of ['popular', 'recent'] as const) {
       const refreshMarkerKey = `recommendations.discovery.source_last_refreshed.${source}`;
@@ -958,6 +962,7 @@ export class RecommendationService implements RecommendationServiceApi {
           settingKey: sourceHashKey,
           settingValue: sourceHash,
         });
+        feedsRewritten = true;
       }
 
       await this.repository.upsertSetting({
@@ -967,11 +972,104 @@ export class RecommendationService implements RecommendationServiceApi {
       });
     }
 
+    await this.refreshSimilarDiscoverySource({
+      client,
+      force: force || feedsRewritten,
+      games,
+      preferredPlatformIds,
+      excludedGameIds: strictExcludedGameIds,
+    });
+
     if (this.discoveryEnrichmentService) {
       await this.discoveryEnrichmentService.enrichNow({
         limit: this.options.discoveryPoolSize,
         queryable: client,
       });
+    }
+  }
+
+  /**
+   * The "similar" source: games IGDB lists as similar to the user's favourites.
+   * Runs after the feeds and works from what they actually stored, so a game
+   * held by a feed keeps its feed label and is never stored twice. Unlike the
+   * feeds it always writes: another source may have relabelled or pruned its
+   * rows since, which an unchanged fetch hash would hide.
+   */
+  private async refreshSimilarDiscoverySource(params: {
+    client: PoolClient;
+    force: boolean;
+    games: NormalizedGameRecord[];
+    preferredPlatformIds: number[];
+    excludedGameIds: Set<string>;
+  }): Promise<void> {
+    const { client, force, games, preferredPlatformIds, excludedGameIds } = params;
+    const refreshMarkerKey = 'recommendations.discovery.source_last_refreshed.similar';
+    const seedHashKey = 'recommendations.discovery.similar_seed_hash';
+    const seeds = buildSimilarDiscoverySeeds({
+      games,
+      signalModel: buildTasteSignalModel(games, this.options),
+      excludedGameIds,
+    });
+    // Ids only: with mean-centred ratings any new rating shifts every weight.
+    const seedHash = sha256(seeds.map((seed) => seed.igdbGameId).sort());
+    const refreshedAt = Date.parse(
+      (await this.repository.getSetting(refreshMarkerKey, client)) ?? ''
+    );
+    const stale =
+      !Number.isFinite(refreshedAt) ||
+      this.nowProvider() - refreshedAt >=
+        this.options.discoveryPopularRefreshHours * 60 * 60 * 1000;
+    const seedsChanged = (await this.repository.getSetting(seedHashKey, client)) !== seedHash;
+
+    if (!force && !stale && !seedsChanged) {
+      return;
+    }
+
+    let fetched: DiscoveryCandidateRecord[];
+    try {
+      fetched = await this.discoveryClient.fetchDiscoveryCandidatesByIds({
+        seeds,
+        preferredPlatformIds,
+      });
+    } catch (error) {
+      // Optional source: rank the existing pool and retry on the next rebuild.
+      console.warn('[recommendations] similar_discovery_fetch_failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      await this.repository.upsertSetting({
+        queryable: client,
+        settingKey: seedHashKey,
+        settingValue: '',
+      });
+      return;
+    }
+
+    // By game, not platform: ranking dedupes by game, so a second platform row
+    // could outrank the feed's row and take the game out of its lane.
+    const feedGameIds = new Set(
+      (await this.repository.listNormalizedGames(client))
+        .filter((game) => game.listType === 'discovery' && game.discoverySource !== 'similar')
+        .map((game) => game.igdbGameId)
+    );
+    const rows = fetched
+      .filter((row) => !excludedGameIds.has(row.igdbGameId) && !feedGameIds.has(row.igdbGameId))
+      .map((row) => ({
+        igdbGameId: row.igdbGameId,
+        platformIgdbId: row.platformIgdbId,
+        payload: buildDiscoveryPayload(row),
+      }));
+
+    await this.repository.upsertDiscoveryGames({ client, rows });
+    await this.repository.pruneDiscoveryGamesBySource({
+      client,
+      source: 'similar',
+      keepKeys: rows.map((row) => buildGameKey(row.igdbGameId, row.platformIgdbId)),
+    });
+    for (const [settingKey, settingValue] of [
+      [refreshMarkerKey, new Date(this.nowProvider()).toISOString()],
+      [seedHashKey, seedHash],
+    ]) {
+      await this.repository.upsertSetting({ queryable: client, settingKey, settingValue });
     }
   }
 
@@ -1081,7 +1179,7 @@ function dedupeSimilarRows(
 function buildDiscoveryRecommendationLanes(params: {
   items: RankedRecommendationItem[];
   laneLimit: number;
-  discoverySourceByGame: Map<string, 'popular' | 'recent'>;
+  discoverySourceByGame: Map<string, DiscoverySource>;
 }): RecommendationLaneCollection {
   const { items, discoverySourceByGame } = params;
   const laneLimit = Math.max(1, params.laneLimit);

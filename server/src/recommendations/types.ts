@@ -15,12 +15,15 @@ export const DISCOVERY_RECOMMENDATION_ALLOWED_STATUSES: ReadonlyArray<GameStatus
 export type TokenFamily =
   'genres' | 'developers' | 'publishers' | 'franchises' | 'collections' | 'themes' | 'keywords';
 
+/** Where a discovery-pool game came from: IGDB's popular or recent feeds, or games similar to the user's favourites. */
+export type DiscoverySource = 'popular' | 'recent' | 'similar';
+
 export interface NormalizedGameRecord {
   igdbGameId: string;
   platformIgdbId: number;
   title: string;
   listType: 'collection' | 'wishlist' | 'discovery';
-  discoverySource?: 'popular' | 'recent' | null;
+  discoverySource?: DiscoverySource | null;
   status: GameStatus | null;
   rating: number | null;
   createdAt: string | null;

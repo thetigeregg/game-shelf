@@ -1,4 +1,4 @@
-import { NormalizedGameRecord, TokenEntry, TokenFamily } from './types.js';
+import { DiscoverySource, NormalizedGameRecord, TokenEntry, TokenFamily } from './types.js';
 
 interface DbGameRow {
   igdb_game_id: string;
@@ -160,8 +160,8 @@ function normalizeStatus(value: unknown): NormalizedGameRecord['status'] {
   return null;
 }
 
-function normalizeDiscoverySource(value: unknown): 'popular' | 'recent' | null {
-  if (value === 'popular' || value === 'recent') {
+function normalizeDiscoverySource(value: unknown): DiscoverySource | null {
+  if (value === 'popular' || value === 'recent' || value === 'similar') {
     return value;
   }
 

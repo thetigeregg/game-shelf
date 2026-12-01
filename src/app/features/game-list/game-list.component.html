@@ -126,7 +126,9 @@
               }
             </div>
             <div class="row-metadata-stack">
-              @if (getStatusIconName(game) || getRating(game) || getPriorityIndicator(game)) {
+              @if (
+                getStatusIconName(game) || getRatingIndicator(game) || getPriorityIndicator(game)
+              ) {
                 <div class="row-metadata-group row-metadata-group-top">
                   @if (getPriorityIndicator(game); as priority) {
                     <ion-icon
@@ -139,7 +141,7 @@
                     ></ion-icon>
                   }
 
-                  @if (getRating(game); as rating) {
+                  @if (getRatingIndicator(game); as rating) {
                     <div class="rating-indicator">
                       <ion-icon name="star" aria-hidden="true"></ion-icon>
                       <span>{{ formatRatingValue(rating) }}</span>

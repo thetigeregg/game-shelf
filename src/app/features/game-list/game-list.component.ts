@@ -3905,8 +3905,9 @@ export class GameListComponent implements OnChanges, OnDestroy {
     return priority !== null ? getGamePriorityOption(priority) : null;
   }
 
-  getRating(game: GameEntry): GameRating | null {
-    return normalizeGameRating(game.rating);
+  /** Only for games that are done; the others show a priority in its place. */
+  getRatingIndicator(game: GameEntry): GameRating | null {
+    return this.canSetRating(game) ? normalizeGameRating(game.rating) : null;
   }
 
   getGameKey(game: GameEntry): string {

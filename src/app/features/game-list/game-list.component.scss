@@ -88,11 +88,6 @@ ion-item-sliding ion-item {
 
 .priority-indicator {
   font-size: 1.1rem;
-
-  // The rating and status that may follow; status brings its own margin.
-  & + .rating-indicator {
-    margin-left: 6px;
-  }
 }
 
 .status-indicator {

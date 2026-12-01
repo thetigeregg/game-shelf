@@ -124,6 +124,7 @@ function createGame(partial: Partial<GameEntry> = {}): GameEntry {
     updatedAt: partial.updatedAt ?? now,
     status: partial.status ?? null,
     priority: partial.priority ?? null,
+    rating: partial.rating ?? null,
     reviewScore: partial.reviewScore ?? null,
     metacriticScore: partial.metacriticScore ?? null,
     priceAmount: partial.priceAmount ?? null,
@@ -609,6 +610,22 @@ describe('game-list review actions', () => {
       t.setGamePriority.mockRejectedValueOnce(new Error('gone'));
       await t.page.onSelectedGamePriorityChange('high');
       expect(t.presentToast).toHaveBeenCalledWith('Unable to update game priority.', 'danger');
+    });
+
+    it('shows either the priority or the rating in a row, never both', () => {
+      const { page } = setup([], 'cancel');
+      const shown = (status: GameEntry['status']): unknown[] => {
+        const game = createGame({ status, priority: 'high', rating: 4.5 });
+        return [page.getPriorityIndicator(game)?.value ?? null, page.getRatingIndicator(game)];
+      };
+
+      for (const status of [null, 'playing', 'wantToPlay', 'paused', 'replay'] as const) {
+        expect(shown(status)).toEqual(['high', null]);
+      }
+
+      for (const status of ['completed', 'dropped'] as const) {
+        expect(shown(status)).toEqual([null, 4.5]);
+      }
     });
 
     it('shows the row indicator only for an effective priority', () => {

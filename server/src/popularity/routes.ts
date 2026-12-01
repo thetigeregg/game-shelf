@@ -400,14 +400,25 @@ function sqlTypedNumericPayload(payloadRef: string, field: string): string {
 }
 
 function sqlFeedCandidatePredicate(alias: string, feedWindowPredicate: string): string {
+  const gameTypeSql = `COALESCE(NULLIF(BTRIM(${alias}.payload->>'gameType'), ''), 'main_game')`;
+
+  // One list alone includes junk (web games top IGDB's page visits), so a game
+  // needs either an IGDB following or a second list. Remakes and remasters are
+  // games of their own even though IGDB gives them the original as a parent.
   return `(
-        ${sqlNumericPayload('total_rating_count', `${alias}.payload`)} >= 20
+        fs.signal_count >= 2
+        OR ${sqlNumericPayload('total_rating_count', `${alias}.payload`)} >= 20
         OR ${sqlNumericPayload('totalRatingCount', `${alias}.payload`)} >= 20
         OR ${sqlNumericPayload('hypes', `${alias}.payload`)} >= 10
       )
-      AND COALESCE(NULLIF(BTRIM(${alias}.payload->>'parent_game'), ''), NULLIF(BTRIM(${alias}.payload->>'parentGame'), '')) IS NULL
+      AND (
+        ${gameTypeSql} IN ('remake', 'remaster')
+        OR (
+          ${gameTypeSql} = 'main_game'
+          AND COALESCE(NULLIF(BTRIM(${alias}.payload->>'parent_game'), ''), NULLIF(BTRIM(${alias}.payload->>'parentGame'), '')) IS NULL
+        )
+      )
       AND COALESCE(NULLIF(BTRIM(${alias}.payload->>'version_parent'), ''), NULLIF(BTRIM(${alias}.payload->>'versionParent'), '')) IS NULL
-      AND COALESCE(NULLIF(BTRIM(${alias}.payload->>'gameType'), ''), 'main_game') = 'main_game'
       AND ${feedWindowPredicate}`;
 }
 

@@ -196,8 +196,8 @@ void test('real postgres: drops games missing from the latest fetch', realPostgr
       fetchedAt: daysAgo(0.25),
     });
     await client.query(
-      `INSERT INTO game_popularity_feed_scores (feed, game_id, score, computed_at)
-       VALUES ('trending', 'gone', 99, $1), ('upcoming', 'kept', 50, $1)`,
+      `INSERT INTO game_popularity_feed_scores (feed, game_id, score, signal_count, computed_at)
+       VALUES ('trending', 'gone', 99, 1, $1), ('upcoming', 'kept', 50, 1, $1)`,
       [daysAgo(1)]
     );
 
@@ -260,6 +260,54 @@ void test('real postgres: hypes count only for unreleased games', realPostgres, 
     const scores = await readScores(client, 'upcoming');
     assert.deepEqual([...scores.keys()], ['soon', 'undated']);
     assert.ok(Math.abs((scores.get('soon') ?? 0) - 50) < 1e-9);
+  });
+});
+
+void test('real postgres: feeds show the right kinds of games', realPostgres, async () => {
+  await withSchema(async (client) => {
+    const { playing, visits, steamMostWishlisted } = POPULARITY_TYPE;
+    const known = { totalRatingCount: 20 };
+    const games: Array<[string, Record<string, unknown>, number[]]> = [
+      ['rated', known, [playing]],
+      ['hyped', { hypes: 10 }, [playing]],
+      ['unknown-two-lists', { totalRatingCount: 1 }, [playing, visits]],
+      ['unknown-one-list', { totalRatingCount: 19, hypes: 9 }, [playing]],
+      // A list that isn't part of this feed doesn't back a game up.
+      ['unknown-other-list', {}, [playing, steamMostWishlisted]],
+      ['remake', { ...known, gameType: 'remake', parent_game: '7' }, [playing]],
+      ['remaster', { ...known, gameType: 'remaster', parentGame: '7' }, [playing]],
+      ['remake-edition', { ...known, gameType: 'remake', version_parent: '7' }, [playing]],
+      ['main-with-parent', { ...known, gameType: 'main_game', parent_game: '7' }, [playing]],
+      ['edition', { ...known, version_parent: '7' }, [playing, visits]],
+      ['port', { ...known, gameType: 'port' }, [playing, visits]],
+      ['dlc', { ...known, gameType: 'dlc' }, [playing, visits]],
+      ['expansion', { ...known, gameType: 'expansion' }, [playing, visits]],
+      ['bundle', { ...known, gameType: 'bundle' }, [playing, visits]],
+    ];
+    for (const [gameId, payload, types] of games) {
+      await insertGame(client, gameId, {
+        title: gameId,
+        platformOptions: [{ id: 6, name: 'PC' }],
+        ...payload,
+      });
+      for (const type of types) {
+        await insertSignal(client, { gameId, type, value: 0.5 });
+      }
+    }
+    await rebuildFeedScores(client, NOW);
+
+    const app = fastifyFactory({ logger: false });
+    await registerPopularityRoutes(app, { query: client.query.bind(client) } as unknown as Pool, {
+      rowLimit: 50,
+    });
+    const response = await app.inject({ method: 'GET', url: '/v1/games/trending?limit=50' });
+    await app.close();
+
+    const items = (JSON.parse(response.body) as { items: Array<{ id: string }> }).items;
+    assert.deepEqual(
+      new Set(items.map((item) => item.id)),
+      new Set(['rated', 'hyped', 'unknown-two-lists', 'remake', 'remaster'])
+    );
   });
 });
 

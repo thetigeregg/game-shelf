@@ -676,6 +676,7 @@ export const MIGRATIONS: string[] = [
     feed TEXT NOT NULL,
     game_id TEXT NOT NULL,
     score DOUBLE PRECISION NOT NULL,
+    signal_count INTEGER NOT NULL,
     computed_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (feed, game_id)
   );

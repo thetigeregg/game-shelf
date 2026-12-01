@@ -160,9 +160,13 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
       INNER JOIN feed_signals AS f ON f.signal = s.signal
     ),
     scored AS (
-      SELECT feed, game_id, 100 * SUM(strength) / ${String(SIGNALS_PER_SCORE)} AS score
+      SELECT
+        feed,
+        game_id,
+        100 * SUM(strength) FILTER (WHERE position <= ${String(SIGNALS_PER_SCORE)})
+          / ${String(SIGNALS_PER_SCORE)} AS score,
+        COUNT(*)::integer AS signal_count
       FROM strongest_first
-      WHERE position <= ${String(SIGNALS_PER_SCORE)}
       GROUP BY feed, game_id
     ),
     -- A feed with no usable signals keeps its last scores rather than emptying.
@@ -175,12 +179,15 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
           WHERE s.feed = fs.feed AND s.game_id = fs.game_id AND s.score > 0
         )
     )
-    INSERT INTO game_popularity_feed_scores AS fs (feed, game_id, score, computed_at)
-    SELECT feed, game_id, score, $4::timestamptz
+    INSERT INTO game_popularity_feed_scores AS fs (feed, game_id, score, signal_count, computed_at)
+    SELECT feed, game_id, score, signal_count, $4::timestamptz
     FROM scored
     WHERE score > 0
     ON CONFLICT (feed, game_id)
-    DO UPDATE SET score = EXCLUDED.score, computed_at = EXCLUDED.computed_at
+    DO UPDATE
+      SET score = EXCLUDED.score,
+          signal_count = EXCLUDED.signal_count,
+          computed_at = EXCLUDED.computed_at
     `,
     [
       feedSignals.map((entry) => entry.feed),

@@ -64,8 +64,8 @@ async function insertGame(
   );
   await client.query(
     `
-    INSERT INTO game_popularity_feed_scores (feed, game_id, score, computed_at)
-    VALUES ('trending', $1, $2, NOW())
+    INSERT INTO game_popularity_feed_scores (feed, game_id, score, signal_count, computed_at)
+    VALUES ('trending', $1, $2, 1, NOW())
     ON CONFLICT (feed, game_id) DO NOTHING
     `,
     [row.igdbGameId, row.popularityScore]

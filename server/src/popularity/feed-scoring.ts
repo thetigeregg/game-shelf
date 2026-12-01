@@ -24,32 +24,38 @@ export const POPULARITY_TYPE = {
 export const HYPES_SIGNAL = 0;
 
 /**
- * How much each signal counts towards a feed. Each feed's weights add up to 1,
- * so a game that tops every list scores 100. Twitch is weighted low because
- * IGDB reports zero hours for some of Twitch's biggest games.
+ * The signals each feed is scored on. They aren't weighted: IGDB's data has too
+ * many holes (no Twitch hours for most of the biggest games, no Steam players
+ * for console-only ones) to treat a missing signal as a lack of interest.
  */
-export const POPULARITY_FEED_WEIGHTS: Readonly<
-  Record<PopularityFeed, ReadonlyArray<{ signal: number; weight: number }>>
-> = {
+export const POPULARITY_FEED_SIGNALS: Readonly<Record<PopularityFeed, readonly number[]>> = {
   trending: [
-    { signal: POPULARITY_TYPE.steamPeakPlayers, weight: 0.3 },
-    { signal: POPULARITY_TYPE.playing, weight: 0.3 },
-    { signal: POPULARITY_TYPE.visits, weight: 0.25 },
-    { signal: POPULARITY_TYPE.twitchHoursWatched, weight: 0.15 },
+    POPULARITY_TYPE.steamPeakPlayers,
+    POPULARITY_TYPE.playing,
+    POPULARITY_TYPE.visits,
+    POPULARITY_TYPE.twitchHoursWatched,
   ],
-  upcoming: [
-    { signal: POPULARITY_TYPE.steamMostWishlisted, weight: 0.4 },
-    { signal: POPULARITY_TYPE.wantToPlay, weight: 0.3 },
-    { signal: HYPES_SIGNAL, weight: 0.3 },
-  ],
+  upcoming: [POPULARITY_TYPE.steamMostWishlisted, POPULARITY_TYPE.wantToPlay, HYPES_SIGNAL],
   recent: [
-    { signal: POPULARITY_TYPE.steamPeakPlayers, weight: 0.25 },
-    { signal: POPULARITY_TYPE.steamTopSellers, weight: 0.25 },
-    { signal: POPULARITY_TYPE.visits, weight: 0.2 },
-    { signal: POPULARITY_TYPE.playing, weight: 0.15 },
-    { signal: POPULARITY_TYPE.twitchHoursWatched, weight: 0.15 },
+    POPULARITY_TYPE.steamPeakPlayers,
+    POPULARITY_TYPE.steamTopSellers,
+    POPULARITY_TYPE.visits,
+    POPULARITY_TYPE.playing,
+    POPULARITY_TYPE.twitchHoursWatched,
   ],
 };
+
+/** IGDB's values for these only encode a position, so gaps between them mean nothing. */
+const RANK_ONLY_SIGNALS: readonly number[] = [
+  POPULARITY_TYPE.steamTopSellers,
+  POPULARITY_TYPE.steamMostWishlisted,
+];
+
+/**
+ * A score averages a game's strongest signals. Two, so that a game can't reach
+ * the top on one list alone, yet isn't marked down for lists it can't be on.
+ */
+const SIGNALS_PER_SCORE = 2;
 
 /** The fetch takes at most 500 games per type; rank 501 is worth nothing. */
 const RANK_FLOOR = 501;
@@ -63,23 +69,24 @@ const MAX_SIGNAL_AGE_DAYS = 14;
 const NUMERIC_PATTERN = '^[0-9]+(\\.[0-9]+)?$';
 
 /**
- * Rebuilds every feed's scores from the latest fetch of each popularity type.
+ * Rebuilds every feed's scores (0-100) from the latest fetch of each popularity
+ * type.
  *
- * Raw values can't be compared across types, so games are ranked within each
- * type and the ranks combined. Ranks are log-scaled, so the top of each list
- * counts far more than its tail. Games that have dropped out of every list lose
- * their score.
+ * Raw values can't be compared across types, so each is turned into a 0-1
+ * strength within its type: half its log-scaled rank, half how close its value
+ * is to the type's highest, so a runaway leader stays ahead. Games that have
+ * dropped out of every list lose their score.
  */
 export async function rebuildFeedScores(queryable: Queryable, now: Date): Promise<number> {
-  const weights = Object.entries(POPULARITY_FEED_WEIGHTS).flatMap(([feed, entries]) =>
-    entries.map((entry) => ({ feed, ...entry }))
+  const feedSignals = Object.entries(POPULARITY_FEED_SIGNALS).flatMap(([feed, signals]) =>
+    signals.map((signal) => ({ feed, signal }))
   );
 
   const result = await queryable.query(
     `
-    WITH weights AS (
-      SELECT w.feed, w.signal, w.weight
-      FROM UNNEST($1::text[], $2::integer[], $3::double precision[]) AS w(feed, signal, weight)
+    WITH feed_signals AS (
+      SELECT f.feed, f.signal
+      FROM UNNEST($1::text[], $2::integer[]) AS f(feed, signal)
     ),
     latest_fetch AS (
       SELECT popularity_type, MAX(fetched_at) AS fetched_at
@@ -123,19 +130,40 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
       SELECT
         game_id,
         signal,
-        RANK() OVER (PARTITION BY signal ORDER BY value DESC)::double precision AS signal_rank
+        LN(value) AS log_value,
+        LN(MIN(value) OVER (PARTITION BY signal)) AS log_lowest,
+        LN(MAX(value) OVER (PARTITION BY signal)) AS log_highest,
+        GREATEST(
+          0,
+          1 - LN((RANK() OVER (PARTITION BY signal ORDER BY value DESC))::double precision)
+            / LN(${String(RANK_FLOOR)}::double precision)
+        ) AS rank_strength
       FROM signals
     ),
-    scored AS (
+    strengths AS (
       SELECT
-        w.feed,
-        r.game_id,
-        100 * SUM(
-          w.weight * GREATEST(0, 1 - LN(r.signal_rank) / LN(${String(RANK_FLOOR)}::double precision))
-        ) AS score
-      FROM ranked AS r
-      INNER JOIN weights AS w ON w.signal = r.signal
-      GROUP BY w.feed, r.game_id
+        game_id,
+        signal,
+        CASE
+          WHEN signal = ANY($3::integer[]) OR log_highest = log_lowest THEN rank_strength
+          ELSE (rank_strength + (log_value - log_lowest) / (log_highest - log_lowest)) / 2
+        END AS strength
+      FROM ranked
+    ),
+    strongest_first AS (
+      SELECT
+        f.feed,
+        s.game_id,
+        s.strength,
+        ROW_NUMBER() OVER (PARTITION BY f.feed, s.game_id ORDER BY s.strength DESC) AS position
+      FROM strengths AS s
+      INNER JOIN feed_signals AS f ON f.signal = s.signal
+    ),
+    scored AS (
+      SELECT feed, game_id, 100 * SUM(strength) / ${String(SIGNALS_PER_SCORE)} AS score
+      FROM strongest_first
+      WHERE position <= ${String(SIGNALS_PER_SCORE)}
+      GROUP BY feed, game_id
     ),
     -- A feed with no usable signals keeps its last scores rather than emptying.
     removed AS (
@@ -155,9 +183,9 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
     DO UPDATE SET score = EXCLUDED.score, computed_at = EXCLUDED.computed_at
     `,
     [
-      weights.map((entry) => entry.feed),
-      weights.map((entry) => entry.signal),
-      weights.map((entry) => entry.weight),
+      feedSignals.map((entry) => entry.feed),
+      feedSignals.map((entry) => entry.signal),
+      RANK_ONLY_SIGNALS,
       now.toISOString(),
       MAX_SIGNAL_AGE_DAYS,
     ]

@@ -153,7 +153,7 @@ void test('runOnce resolves type ids, dedupes primitives, and rebuilds feed scor
       return queryResult([], 2);
     }
 
-    if (normalized.startsWith('with weights as')) {
+    if (normalized.startsWith('with feed_signals as')) {
       rebuildParams.push(params ?? []);
       return queryResult([], 2);
     }
@@ -311,7 +311,7 @@ void test('runOnce carries websites and steam app ids into refreshed game payloa
       return queryResult([], 1);
     }
 
-    if (normalized.startsWith('with weights as')) {
+    if (normalized.startsWith('with feed_signals as')) {
       return queryResult([], 1);
     }
 
@@ -445,7 +445,7 @@ void test('runOnce batches signal upserts in 500-row chunks', async () => {
       return queryResult([], 250);
     }
 
-    if (normalized.startsWith('with weights as')) {
+    if (normalized.startsWith('with feed_signals as')) {
       return queryResult([], 501);
     }
 
@@ -708,7 +708,7 @@ void test('runOnce inserts missing game platforms and updates scores', async () 
       return queryResult([], 1);
     }
 
-    if (normalized.startsWith('with weights as')) {
+    if (normalized.startsWith('with feed_signals as')) {
       return queryResult([], 1);
     }
 
@@ -879,7 +879,7 @@ void test('runOnce refreshes existing game payloads before recomputing scores', 
       throw new Error(`Did not expect missing-game insert SQL in refresh test: ${sql}`);
     }
 
-    if (normalized.startsWith('with weights as')) {
+    if (normalized.startsWith('with feed_signals as')) {
       return queryResult([], 1);
     }
 
@@ -1013,7 +1013,7 @@ void test('runOnce refresh query preserves cover fields for non-discovery rows',
       throw new Error(`Did not expect missing-game insert SQL in refresh test: ${sql}`);
     }
 
-    if (normalized.startsWith('with weights as')) {
+    if (normalized.startsWith('with feed_signals as')) {
       return queryResult([], 1);
     }
 
@@ -1181,7 +1181,7 @@ void test('runOnce returns partial summary when primitive fetch is rate limited'
       return queryResult([], 1);
     }
 
-    if (normalized.startsWith('with weights as')) {
+    if (normalized.startsWith('with feed_signals as')) {
       return queryResult([], 1);
     }
 
@@ -1275,7 +1275,7 @@ void test('runOnce keeps persisted signal results when game metadata fetch is ra
       return queryResult([], 1);
     }
 
-    if (normalized.startsWith('with weights as')) {
+    if (normalized.startsWith('with feed_signals as')) {
       return queryResult([], 1);
     }
 

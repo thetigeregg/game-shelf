@@ -3,12 +3,7 @@ import test from 'node:test';
 import fastifyFactory from 'fastify';
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import { runMigrations } from '../db.js';
-import {
-  HYPES_SIGNAL,
-  POPULARITY_FEED_WEIGHTS,
-  POPULARITY_TYPE,
-  rebuildFeedScores,
-} from './feed-scoring.js';
+import { POPULARITY_FEED_SIGNALS, POPULARITY_TYPE, rebuildFeedScores } from './feed-scoring.js';
 import { PopularityIngestService } from './ingest-service.js';
 import { registerPopularityRoutes } from './routes.js';
 
@@ -78,23 +73,14 @@ async function readScores(client: PoolClient, feed: string): Promise<Map<string,
   return new Map(result.rows.map((row) => [row.game_id, row.score]));
 }
 
-void test('each feed weights add up to 1', () => {
-  for (const [feed, entries] of Object.entries(POPULARITY_FEED_WEIGHTS)) {
-    const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
-    assert.ok(Math.abs(total - 1) < 1e-9, `${feed} weights add up to ${String(total)}`);
-  }
-});
-
 void test('no feed counts negative or cumulative review totals as popularity', () => {
-  const signals = Object.values(POPULARITY_FEED_WEIGHTS).flatMap((entries) =>
-    entries.map((entry) => entry.signal)
-  );
+  const signals = Object.values(POPULARITY_FEED_SIGNALS).flat();
   for (const reviewType of [6, 7, 8]) {
     assert.ok(!signals.includes(reviewType));
   }
 });
 
-void test('rebuildFeedScores sends every feed weight and reports the written rows', async () => {
+void test('rebuildFeedScores sends every feed signal and reports the written rows', async () => {
   const calls: unknown[][] = [];
   const queryable = {
     query<T extends QueryResultRow = QueryResultRow>(
@@ -108,31 +94,95 @@ void test('rebuildFeedScores sends every feed weight and reports the written row
 
   assert.equal(await rebuildFeedScores(queryable, NOW), 7);
 
-  const [feeds, signals, weights, now] = calls[0] ?? [];
+  const [feeds, signals, , now] = calls[0] ?? [];
   assert.deepEqual(new Set(feeds as string[]), new Set(['trending', 'upcoming', 'recent']));
   assert.equal((signals as number[]).length, (feeds as string[]).length);
-  assert.equal((weights as number[]).length, (feeds as string[]).length);
   assert.equal(now, NOW.toISOString());
 });
 
-void test('real postgres: ranks within each type, whatever its scale', realPostgres, async () => {
+void test('real postgres: compares games within a type, not raw values', realPostgres, async () => {
   await withSchema(async (client) => {
-    // Type 5 values are far larger than type 3's, but only order matters.
+    // Type 5 values are far larger than type 3's, but both leaders are equal.
     await insertSignal(client, { gameId: 'a', type: POPULARITY_TYPE.steamPeakPlayers, value: 0.9 });
-    await insertSignal(client, { gameId: 'b', type: POPULARITY_TYPE.steamPeakPlayers, value: 0.8 });
-    await insertSignal(client, { gameId: 'b', type: POPULARITY_TYPE.playing, value: 0.0002 });
-    await insertSignal(client, { gameId: 'a', type: POPULARITY_TYPE.playing, value: 0.0001 });
-    await insertSignal(client, { gameId: 'c', type: POPULARITY_TYPE.playing, value: 0.00005 });
+    await insertSignal(client, { gameId: 'x', type: POPULARITY_TYPE.steamPeakPlayers, value: 0.1 });
+    await insertSignal(client, { gameId: 'b', type: POPULARITY_TYPE.playing, value: 0.0009 });
+    await insertSignal(client, { gameId: 'y', type: POPULARITY_TYPE.playing, value: 0.0001 });
     await insertSignal(client, { gameId: 'zero', type: POPULARITY_TYPE.playing, value: 0 });
 
     await rebuildFeedScores(client, NOW);
 
     const scores = await readScores(client, 'trending');
-    const rankScore = (rank: number): number => 1 - Math.log(rank) / Math.log(501);
-    assert.ok(Math.abs((scores.get('a') ?? 0) - 30 * (1 + rankScore(2))) < 1e-9);
-    assert.equal(scores.get('a'), scores.get('b'));
-    assert.ok(Math.abs((scores.get('c') ?? 0) - 30 * rankScore(3)) < 1e-9);
+    assert.ok(Math.abs((scores.get('a') ?? 0) - 50) < 1e-9);
+    assert.ok(Math.abs((scores.get('a') ?? 0) - (scores.get('b') ?? 0)) < 1e-9);
+    // Second of two: half its rank strength, nothing for the lowest value.
+    const second = (100 * (1 - Math.log(2) / Math.log(501))) / 2 / 2;
+    assert.ok(Math.abs((scores.get('x') ?? 0) - second) < 1e-9);
     assert.ok(!scores.has('zero'));
+  });
+});
+
+void test('real postgres: a runaway leader beats a narrow one', realPostgres, async () => {
+  await withSchema(async (client) => {
+    for (const [gameId, value] of Object.entries({ narrow: 0.5, close: 0.49, last: 0.001 })) {
+      await insertSignal(client, { gameId, type: POPULARITY_TYPE.playing, value });
+    }
+    for (const [gameId, value] of Object.entries({ runaway: 0.5, far: 0.01, last: 0.001 })) {
+      await insertSignal(client, { gameId, type: POPULARITY_TYPE.visits, value });
+    }
+
+    await rebuildFeedScores(client, NOW);
+
+    // Both are second on their list; only the gap to the leader differs.
+    const scores = await readScores(client, 'trending');
+    assert.ok((scores.get('close') ?? 0) > (scores.get('far') ?? 0) + 10);
+  });
+});
+
+void test(
+  'real postgres: scores a game on its best two signals, so data gaps cost nothing',
+  realPostgres,
+  async () => {
+    await withSchema(async (client) => {
+      const { steamPeakPlayers, playing, visits, twitchHoursWatched } = POPULARITY_TYPE;
+      for (const type of [steamPeakPlayers, playing, visits, twitchHoursWatched]) {
+        await insertSignal(client, { gameId: 'everywhere', type, value: 0.5 });
+        await insertSignal(client, { gameId: `last-${String(type)}`, type, value: 0.001 });
+      }
+      for (const type of [playing, visits]) {
+        await insertSignal(client, { gameId: 'console-only', type, value: 0.5 });
+      }
+      await insertSignal(client, { gameId: 'one-list', type: visits, value: 0.5 });
+      for (const [type, value] of [
+        [playing, 0.5],
+        [visits, 0.5],
+        [twitchHoursWatched, 0.002],
+      ] as const) {
+        await insertSignal(client, { gameId: 'one-weak', type, value });
+      }
+
+      await rebuildFeedScores(client, NOW);
+
+      const scores = await readScores(client, 'trending');
+      assert.ok(Math.abs((scores.get('everywhere') ?? 0) - 100) < 1e-9);
+      assert.ok(Math.abs((scores.get('console-only') ?? 0) - 100) < 1e-9);
+      assert.ok(Math.abs((scores.get('one-list') ?? 0) - 50) < 1e-9);
+      assert.ok(Math.abs((scores.get('one-weak') ?? 0) - 100) < 1e-9);
+    });
+  }
+);
+
+void test('real postgres: rank-only lists ignore the size of the gap', realPostgres, async () => {
+  await withSchema(async (client) => {
+    const type = POPULARITY_TYPE.steamMostWishlisted;
+    for (const [gameId, value] of Object.entries({ first: 0.9, second: 0.002, third: 0.001 })) {
+      await insertSignal(client, { gameId, type, value });
+    }
+
+    await rebuildFeedScores(client, NOW);
+
+    const scores = await readScores(client, 'upcoming');
+    const second = (100 * (1 - Math.log(2) / Math.log(501))) / 2;
+    assert.ok(Math.abs((scores.get('second') ?? 0) - second) < 1e-9);
   });
 });
 
@@ -209,9 +259,7 @@ void test('real postgres: hypes count only for unreleased games', realPostgres, 
 
     const scores = await readScores(client, 'upcoming');
     assert.deepEqual([...scores.keys()], ['soon', 'undated']);
-    const hypesWeight =
-      POPULARITY_FEED_WEIGHTS.upcoming.find((entry) => entry.signal === HYPES_SIGNAL)?.weight ?? 0;
-    assert.ok(Math.abs((scores.get('soon') ?? 0) - 100 * hypesWeight) < 1e-9);
+    assert.ok(Math.abs((scores.get('soon') ?? 0) - 50) < 1e-9);
   });
 });
 

@@ -72,6 +72,12 @@ export interface Tag {
   updatedAt: string;
 }
 
+/** Tags in neither list stay as they are. */
+export interface TagChanges {
+  addTagIds: readonly number[];
+  removeTagIds: readonly number[];
+}
+
 export interface TagSummary extends Tag {
   gameCount: number;
 }

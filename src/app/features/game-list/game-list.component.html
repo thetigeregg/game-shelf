@@ -1526,3 +1526,12 @@
     </ion-content>
   </ng-template>
 </ion-modal>
+
+<app-bulk-tag-modal
+  [isOpen]="isBulkTagModalOpen"
+  [isApplying]="isBulkTagApplying"
+  [tags]="bulkTagModalTags"
+  [games]="bulkTagModalGames"
+  (dismiss)="closeBulkTagModal()"
+  (applyChanges)="applyBulkTagChanges($event)"
+></app-bulk-tag-modal>

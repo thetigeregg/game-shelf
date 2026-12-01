@@ -23,6 +23,7 @@ import {
   GameTag,
   ListType,
   Tag,
+  TagChanges,
   TagSummary,
 } from '../models/game.models';
 import { SyncEventsService } from './sync-events.service';
@@ -1396,30 +1397,29 @@ export class GameShelfService {
     return this.attachTags([updated], tags)[0];
   }
 
-  async setGameTagsForGames(games: readonly GameIdentity[], tagIds: number[]): Promise<void> {
-    let mutatedAny = false;
+  /**
+   * Adds and removes tags on each game; tags in neither list are left alone. Returns how many
+   * games changed: ones that already match or no longer exist are skipped.
+   */
+  async updateGameTagsForGames(
+    games: readonly GameIdentity[],
+    changes: TagChanges
+  ): Promise<number> {
+    let updatedCount = 0;
 
     try {
       for (const game of games) {
-        const updated = await this.repository.setGameTags(
-          game.igdbGameId,
-          game.platformIgdbId,
-          tagIds
-        );
-
-        if (!updated) {
-          throw new Error(
-            `Game entry no longer exists (${game.igdbGameId}:${String(game.platformIgdbId)}).`
-          );
+        if (await this.repository.updateGameTags(game.igdbGameId, game.platformIgdbId, changes)) {
+          updatedCount += 1;
         }
-
-        mutatedAny = true;
       }
     } finally {
-      if (mutatedAny) {
+      if (updatedCount > 0) {
         this.listRefresh$.next();
       }
     }
+
+    return updatedCount;
   }
 
   async setGameNotes(

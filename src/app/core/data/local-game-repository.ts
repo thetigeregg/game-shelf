@@ -17,6 +17,7 @@ import {
   GameStatus,
   ListType,
   Tag,
+  TagChanges,
 } from '../models/game.models';
 import {
   normalizeBooleanFilter,
@@ -552,6 +553,56 @@ export class LocalGameRepository implements GameRepository {
       this.engine.putGame(updated).then(() => this.queueGameUpsert(updated))
     );
     return updated;
+  }
+
+  /**
+   * Adds and removes tags, keeping the game's other tags. Resolves to whether anything was
+   * written: false for a game that already matches or no longer exists.
+   *
+   * Reads and writes in one transaction, so a sync pull can't change the game's tags or delete
+   * an added tag in between.
+   */
+  async updateGameTags(
+    igdbGameId: string,
+    platformIgdbId: number,
+    changes: TagChanges
+  ): Promise<boolean> {
+    const written = await this.engine.runInTransaction(['games', 'tags', 'outbox'], async () => {
+      const existing = await this.exists(igdbGameId, platformIgdbId);
+
+      if (existing?.id === undefined) {
+        return false;
+      }
+
+      const knownTagIds = new Set((await this.listTags()).map((tag) => tag.id));
+      const currentTagIds = this.normalizeTagIds(existing.tagIds);
+      const nextTagIds = this.normalizeTagIds([
+        ...currentTagIds.filter((tagId) => !changes.removeTagIds.includes(tagId)),
+        ...changes.addTagIds.filter((tagId) => knownTagIds.has(tagId)),
+      ]);
+      const isUnchanged =
+        nextTagIds.length === currentTagIds.length &&
+        nextTagIds.every((tagId) => currentTagIds.includes(tagId));
+
+      if (isUnchanged) {
+        return false;
+      }
+
+      const updated: GameEntry = {
+        ...existing,
+        tagIds: nextTagIds,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.engine.putGame(updated);
+      await this.queueGameUpsert(updated);
+      return true;
+    });
+
+    if (written) {
+      this.requestSyncNow();
+    }
+
+    return written;
   }
 
   async setGameTags(

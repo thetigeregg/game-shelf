@@ -93,6 +93,8 @@ import {
   ListType,
   ManualCandidate,
   RomCandidate,
+  Tag,
+  TagChanges,
 } from '../../core/models/game.models';
 import { getReviewScoreBand, ReviewScoreBand } from '../../core/utils/review-score-band';
 import { GameShelfService } from '../../core/services/game-shelf.service';
@@ -152,6 +154,7 @@ import { RecommendationIgnoreService } from '../../core/services/recommendation-
 import { sanitizeExternalHttpUrlString } from '../../core/utils/url-host.util';
 import { GameSearchComponent } from '../game-search/game-search.component';
 import { GameDetailContentComponent } from '../game-detail/game-detail-content.component';
+import { BulkTagModalComponent } from './bulk-tag-modal.component';
 import { DetailVideosModalComponent } from '../game-detail/detail-videos-modal.component';
 import { DetailWebsitesModalComponent } from '../game-detail/detail-websites-modal.component';
 import { EmulatorJsModalComponent } from '../game-detail/emulator-js-modal.component';
@@ -317,6 +320,7 @@ type NotesToolbarAction =
     AutoContentOffsetsDirective,
     GameSearchComponent,
     GameDetailContentComponent,
+    BulkTagModalComponent,
     DetailVideosModalComponent,
     DetailWebsitesModalComponent,
     EmulatorJsModalComponent,
@@ -423,6 +427,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
   isPricingPickerLoading = false;
   hasPricingPickerSearched = false;
   isExternalMetadataModalOpen = false;
+  isBulkTagModalOpen = false;
+  isBulkTagApplying = false;
+  bulkTagModalTags: Tag[] = [];
+  bulkTagModalGames: GameEntry[] = [];
   externalMetadataPendingAction: ExternalMetadataAction | null = null;
   externalMetadataProvider: ExternalMetadataProvider | null = null;
   selectedGame: GameEntry | null = null;
@@ -1052,6 +1060,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
           role: 'confirm',
           handler: (value: string | null | undefined) => {
             nextStatus = normalizeGameStatus(value);
+            // Nothing picked: stay open instead of clearing. Clear is its own button.
+            return nextStatus !== null;
           },
         },
       ],
@@ -1065,13 +1075,20 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    await this.gameShelfService.setGameStatusForGames(
-      selectedGames.map((game) => ({
-        igdbGameId: game.igdbGameId,
-        platformIgdbId: game.platformIgdbId,
-      })),
-      nextStatus
-    );
+    try {
+      await this.gameShelfService.setGameStatusForGames(
+        selectedGames.map((game) => ({
+          igdbGameId: game.igdbGameId,
+          platformIgdbId: game.platformIgdbId,
+        })),
+        nextStatus
+      );
+    } catch {
+      // Some games may already be updated; the selection stays so the rest can be retried.
+      await this.presentToast('Unable to update status for every selected game.', 'danger');
+      return;
+    }
+
     this.clearSelectionMode();
     await this.presentToast('Status updated.');
   }
@@ -1138,41 +1155,71 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    let nextTagIds: number[] = [];
-    this.debugLogService.trace('ui.alert.presented', { type: 'tags_select' });
-    const alert = await this.alertController.create({
-      header: 'Set Tags',
-      message: `Apply tags to ${String(selectedGames.length)} selected game${selectedGames.length === 1 ? '' : 's'}.`,
-      inputs: tags.map((tag) => buildTagInput(tag, [])),
-      buttons: [
-        { text: 'Cancel', role: 'cancel' },
-        {
-          text: 'Apply',
-          role: 'confirm',
-          handler: (value: string[] | string | null | undefined) => {
-            nextTagIds = parseTagSelection(value);
-          },
-        },
-      ],
-    });
-
-    await alert.present();
-    const { role } = await alert.onDidDismiss();
-    this.debugLogService.trace('ui.alert.dismissed', { type: 'tags_select', role });
-
-    if (role !== 'confirm') {
+    if (this.isBulkTagApplying) {
+      await this.presentToast('Tags are still updating. Please wait a moment.', 'warning');
       return;
     }
 
-    await this.gameShelfService.setGameTagsForGames(
-      selectedGames.map((game) => ({
-        igdbGameId: game.igdbGameId,
-        platformIgdbId: game.platformIgdbId,
-      })),
-      nextTagIds
-    );
+    this.bulkTagModalTags = tags;
+    this.bulkTagModalGames = selectedGames;
+    this.isBulkTagModalOpen = true;
+    this.debugLogService.trace('modal.bulk_tags.opened', { gameCount: selectedGames.length });
+    this.changeDetectorRef.markForCheck();
+  }
+
+  closeBulkTagModal(): void {
+    // Stays up until a running update finishes, so the list can't change underneath it.
+    if (!this.isBulkTagModalOpen || this.isBulkTagApplying) {
+      return;
+    }
+
+    this.hideBulkTagModal();
+  }
+
+  /** Closes even during an update, which carries on: a left page could not close it later. */
+  closeBulkTagModalOnLeave(): void {
+    if (this.isBulkTagModalOpen) {
+      this.hideBulkTagModal();
+      // Render now: Ionic stops change detection on the page before the next scheduled pass.
+      this.changeDetectorRef.detectChanges();
+    }
+  }
+
+  private hideBulkTagModal(): void {
+    this.isBulkTagModalOpen = false;
+    this.debugLogService.trace('modal.bulk_tags.closed');
+    this.changeDetectorRef.markForCheck();
+  }
+
+  async applyBulkTagChanges(changes: TagChanges): Promise<void> {
+    if (this.isBulkTagApplying) {
+      return;
+    }
+
+    let updatedCount: number;
+    this.isBulkTagApplying = true;
+    this.debugLogService.trace('modal.bulk_tags.apply', { ...changes });
+
+    try {
+      updatedCount = await this.gameShelfService.updateGameTagsForGames(
+        this.bulkTagModalGames.map((game) => ({
+          igdbGameId: game.igdbGameId,
+          platformIgdbId: game.platformIgdbId,
+        })),
+        changes
+      );
+    } catch {
+      // The picker stays open with its picks: applying again only touches the games left.
+      this.isBulkTagApplying = false;
+      this.changeDetectorRef.markForCheck();
+      await this.presentToast('Unable to update tags for every selected game.', 'danger');
+      return;
+    }
+
+    this.isBulkTagApplying = false;
+    this.closeBulkTagModal();
     this.clearSelectionMode();
-    await this.presentToast('Tags updated.');
+    await this.presentToast(updatedCount > 0 ? 'Tags updated.' : 'No games needed updating.');
   }
 
   async refreshMetadataForSelectedGames(): Promise<void> {
@@ -1370,7 +1417,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   /**
    * True while a modal stacked on the detail acts on `selectedGame` (editors,
    * pickers, fix match). Opening another game's detail then would retarget that
-   * modal's pending save to the new game.
+   * modal's pending save to the new game. The bulk tag picker counts too: the
+   * detail would cover it and its unapplied picks.
    */
   get hasSelectedGameModalOpen(): boolean {
     return (
@@ -1385,7 +1433,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
       this.isRomPickerModalOpen ||
       this.isExternalMetadataModalOpen ||
       this.isEmulatorJsModalOpen ||
-      this.isNotesModalOpen
+      this.isNotesModalOpen ||
+      this.isBulkTagModalOpen
     );
   }
 

@@ -4,7 +4,13 @@ import { AppDb } from './app-db';
 import { DexieStorageEngine } from './dexie-storage-engine';
 import { LocalGameRepository } from './local-game-repository';
 import { STORAGE_ENGINE } from './storage-engine';
-import { DEFAULT_GAME_LIST_FILTERS, GameCatalogResult } from '../models/game.models';
+import {
+  DEFAULT_GAME_LIST_FILTERS,
+  GameCatalogResult,
+  GameGroupByField,
+  GameListFilters,
+  GameListView,
+} from '../models/game.models';
 import { SYNC_OUTBOX_WRITER, SyncOutboxWriter } from './sync-outbox-writer';
 
 const STORAGE_ENGINE_PROVIDER = { provide: STORAGE_ENGINE, useExisting: DexieStorageEngine };
@@ -567,6 +573,69 @@ describe('LocalGameRepository', () => {
       sortField: 'priority',
       sortDirection: 'desc',
       priorities: ['high', 'none'],
+    });
+  });
+
+  describe('saved view sort and grouping', () => {
+    // Keyed by the union types, so adding an option without listing it here is a type error.
+    const groupings: Record<GameGroupByField, true> = {
+      none: true,
+      platform: true,
+      developer: true,
+      franchise: true,
+      collection: true,
+      tag: true,
+      genre: true,
+      publisher: true,
+      releaseYear: true,
+      priority: true,
+    };
+    // Sorts not limited to a list type or behind a feature flag.
+    const sorts = [
+      'title',
+      'releaseDate',
+      'createdAt',
+      'hltb',
+      'review',
+      'metacritic',
+      'priority',
+      'platform',
+    ] as const;
+
+    const save = (
+      sortField: GameListFilters['sortField'],
+      groupBy: GameGroupByField
+    ): Promise<GameListView> =>
+      repository.createView({
+        name: 'View',
+        listType: 'collection',
+        filters: { ...DEFAULT_GAME_LIST_FILTERS, sortField, sortDirection: 'desc' },
+        groupBy,
+      });
+
+    it.each(Object.keys(groupings) as GameGroupByField[])('keeps %s grouping', async (groupBy) => {
+      const created = await save('title', groupBy);
+      expect(created.groupBy).toBe(groupBy);
+
+      const other = await save('title', groupBy === 'none' ? 'platform' : 'none');
+      const updated = await repository.updateView(other.id ?? 0, { groupBy });
+      expect(updated?.groupBy).toBe(groupBy);
+
+      // Renaming normalizes the stored grouping again.
+      const renamed = await repository.updateView(created.id ?? 0, { name: 'Renamed' });
+      expect(renamed?.groupBy).toBe(groupBy);
+    });
+
+    it.each(sorts)('keeps %s sort', async (sortField) => {
+      const created = await save(sortField, 'none');
+      expect(created.filters).toMatchObject({ sortField, sortDirection: 'desc' });
+
+      const other = await save('title', 'none');
+      const updated = await repository.updateView(other.id ?? 0, { filters: created.filters });
+      expect(updated?.filters).toMatchObject({ sortField, sortDirection: 'desc' });
+
+      const renamed = await repository.updateView(created.id ?? 0, { name: 'Renamed' });
+      expect(renamed?.filters.sortField).toBe(sortField);
     });
   });
 

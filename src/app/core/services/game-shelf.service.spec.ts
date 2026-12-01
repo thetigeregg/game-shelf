@@ -3568,26 +3568,28 @@ describe('GameShelfService', () => {
     expect(repository.listByType).toHaveBeenCalledTimes(1);
 
     repository.listByType.mockClear();
-    repository.listTags.mockResolvedValue([
-      { id: 1, name: 'Backlog', color: '#111111', createdAt: 'x', updatedAt: 'x' },
-    ]);
-    repository.updateGameTags.mockResolvedValueOnce(base).mockResolvedValueOnce(undefined);
-    await expect(
-      service.updateGameTagsForGames(
-        [
-          { igdbGameId: '123', platformIgdbId: 130 },
-          { igdbGameId: '456', platformIgdbId: 6 },
-        ],
-        { addTagIds: [1, 99], removeTagIds: [2] }
-      )
-    ).rejects.toThrow('Game entry no longer exists (456:6).');
-    // Tag 99 no longer exists, so it isn't added.
-    expect(repository.updateGameTags).toHaveBeenCalledWith('123', 130, {
-      addTagIds: [1],
-      removeTagIds: [2],
-    });
+    const tagChanges = { addTagIds: [1], removeTagIds: [2] };
+    const tagGames = [
+      { igdbGameId: '123', platformIgdbId: 130 },
+      { igdbGameId: '456', platformIgdbId: 6 },
+    ];
+    repository.listByType.mockClear();
+    repository.updateGameTags.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('boom'));
+    await expect(service.updateGameTagsForGames(tagGames, tagChanges)).rejects.toThrow('boom');
+    expect(repository.updateGameTags).toHaveBeenCalledWith('123', 130, tagChanges);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(repository.listByType).toHaveBeenCalledTimes(1);
+
+    repository.listByType.mockClear();
+    repository.updateGameTags.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await expect(service.updateGameTagsForGames(tagGames, tagChanges)).resolves.toBe(1);
+
+    repository.updateGameTags.mockResolvedValue(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    repository.listByType.mockClear();
+    await expect(service.updateGameTagsForGames(tagGames, tagChanges)).resolves.toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(repository.listByType).not.toHaveBeenCalled();
 
     subscription.unsubscribe();
   });

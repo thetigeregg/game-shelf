@@ -50,6 +50,7 @@ import {
 })
 export class BulkTagModalComponent implements OnChanges {
   @Input() isOpen = false;
+  @Input() isApplying = false;
   @Input() tags: readonly Tag[] = [];
   @Input() games: readonly GameEntry[] = [];
   @Output() dismiss = new EventEmitter<void>();
@@ -89,7 +90,7 @@ export class BulkTagModalComponent implements OnChanges {
   }
 
   onApply(): void {
-    if (this.hasChanges) {
+    if (this.hasChanges && !this.isApplying) {
       this.applyChanges.emit(collectTagChanges(this.rows));
     }
   }

@@ -305,6 +305,8 @@ export class ListPageComponent implements AfterViewInit {
         stripQuery(event.url) !== stripQuery(this.router.url)
       ) {
         this.openGameRequestId += 1;
+        // Ionic caches the page with its modals: the picker would stay up over the next page.
+        this.gameListComponent?.closeBulkTagModalOnLeave();
       }
     });
     toObservable(this.syncBootstrapProgress.progress)

@@ -737,6 +737,36 @@ describe('game-list review actions', () => {
     expect(await run('cancel')).not.toHaveBeenCalled();
   });
 
+  it('reports a failed bulk status update and keeps the selection', async () => {
+    const page = Object.create(GameListComponent.prototype) as GameListComponent;
+    const clearSelectionMode = vi.fn();
+    const presentToast = vi.fn(() => Promise.resolve(undefined));
+    Object.assign(page, {
+      displayedGames: [createGame({ igdbGameId: '25', platformIgdbId: 6 })],
+      selectedGameKeys: new Set(['25::6']),
+      gameShelfService: { setGameStatusForGames: vi.fn().mockRejectedValue(new Error('gone')) },
+      alertController: {
+        create: () =>
+          Promise.resolve({
+            present: () => Promise.resolve(),
+            onDidDismiss: () => Promise.resolve({ role: 'destructive' }),
+          }),
+      },
+      statusOptions: [],
+      clearSelectionMode,
+      presentToast,
+      debugLogService: { trace: vi.fn() },
+    });
+
+    await page.setStatusForSelectedGames();
+
+    expect(presentToast).toHaveBeenCalledExactlyOnceWith(
+      'Unable to update status for every selected game.',
+      'danger'
+    );
+    expect(clearSelectionMode).not.toHaveBeenCalled();
+  });
+
   describe('bulk tags', () => {
     const tag = { id: 1, name: 'Favorite', color: '#ff0000', createdAt: 'x', updatedAt: 'x' };
     const changes = { addTagIds: [1], removeTagIds: [2] };
@@ -749,21 +779,23 @@ describe('game-list review actions', () => {
       ];
       const mocks = {
         listTags: vi.fn().mockResolvedValue(tags),
-        updateGameTagsForGames: vi.fn().mockResolvedValue(undefined),
+        updateGameTagsForGames: vi.fn().mockResolvedValue(2),
         clearSelectionMode: vi.fn(),
         presentToast: vi.fn(() => Promise.resolve(undefined)),
       };
+      const detectChanges = vi.fn();
       Object.assign(page, {
         displayedGames: games,
         selectedGameKeys: new Set(['30::6', '31::130']),
         gameShelfService: mocks,
         clearSelectionMode: mocks.clearSelectionMode,
         presentToast: mocks.presentToast,
-        changeDetectorRef: { markForCheck: vi.fn() },
+        changeDetectorRef: { markForCheck: vi.fn(), detectChanges },
         debugLogService: { trace: vi.fn() },
         isBulkTagModalOpen: false,
+        isBulkTagApplying: false,
       });
-      return { page, games, ...mocks };
+      return { page, games, detectChanges, ...mocks };
     }
 
     it('opens the picker on the selected games, then applies only the changes', async () => {
@@ -812,17 +844,66 @@ describe('game-list review actions', () => {
       expect(noGames.page.isBulkTagModalOpen).toBe(false);
     });
 
-    it('reports a failed update and keeps the selection for a retry', async () => {
+    it('keeps the picker, its picks and the selection when an update fails', async () => {
       const t = setup();
       t.updateGameTagsForGames.mockRejectedValueOnce(new Error('gone'));
       await t.page.setTagsForSelectedGames();
       await t.page.applyBulkTagChanges(changes);
 
+      expect(t.page.isBulkTagModalOpen).toBe(true);
+      expect(t.page.isBulkTagApplying).toBe(false);
       expect(t.presentToast).toHaveBeenCalledExactlyOnceWith(
         'Unable to update tags for every selected game.',
         'danger'
       );
       expect(t.clearSelectionMode).not.toHaveBeenCalled();
+    });
+
+    it('stays up and ignores a second apply while an update is running', async () => {
+      const t = setup();
+      let finish: (count: number) => void = () => undefined;
+      t.updateGameTagsForGames.mockReturnValueOnce(
+        new Promise<number>((resolve) => {
+          finish = resolve;
+        })
+      );
+      await t.page.setTagsForSelectedGames();
+      const applying = t.page.applyBulkTagChanges(changes);
+
+      t.page.closeBulkTagModal();
+      await t.page.applyBulkTagChanges(changes);
+      expect(t.page.isBulkTagModalOpen).toBe(true);
+      expect(t.updateGameTagsForGames).toHaveBeenCalledOnce();
+
+      finish(0);
+      await applying;
+      expect(t.page.isBulkTagModalOpen).toBe(false);
+      expect(t.presentToast).toHaveBeenCalledExactlyOnceWith('No games needed updating.');
+    });
+
+    it('closes when its page is left mid-update, and reopens only once that is done', async () => {
+      const t = setup();
+      let finish: (count: number) => void = () => undefined;
+      t.updateGameTagsForGames.mockReturnValueOnce(
+        new Promise<number>((resolve) => {
+          finish = resolve;
+        })
+      );
+      await t.page.setTagsForSelectedGames();
+      const applying = t.page.applyBulkTagChanges(changes);
+
+      t.page.closeBulkTagModalOnLeave();
+      expect(t.page.isBulkTagModalOpen).toBe(false);
+      expect(t.detectChanges).toHaveBeenCalledOnce();
+
+      await t.page.setTagsForSelectedGames();
+      expect(t.page.isBulkTagModalOpen).toBe(false);
+
+      finish(2);
+      await applying;
+      expect(t.presentToast).toHaveBeenLastCalledWith('Tags updated.');
+      await t.page.setTagsForSelectedGames();
+      expect(t.page.isBulkTagModalOpen).toBe(true);
     });
   });
 

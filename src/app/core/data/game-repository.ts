@@ -51,11 +51,7 @@ export interface GameRepository {
     platformIgdbId: number,
     priority: GamePriority | null
   ): Promise<GameEntry | undefined>;
-  updateGameTags(
-    igdbGameId: string,
-    platformIgdbId: number,
-    changes: TagChanges
-  ): Promise<GameEntry | undefined>;
+  updateGameTags(igdbGameId: string, platformIgdbId: number, changes: TagChanges): Promise<boolean>;
   setGameTags(
     igdbGameId: string,
     platformIgdbId: number,

@@ -646,30 +646,55 @@ describe('LocalGameRepository', () => {
     expect(stored?.tagIds).toEqual([2, 3]);
   });
 
-  it('adds and removes tags while keeping the others', async () => {
-    await repository.upsertFromCatalog(mario, 'collection');
-    await repository.setGameTags('101', 18, [1, 2, 3]);
+  describe('updateGameTags', () => {
+    let ids: number[];
 
-    await repository.updateGameTags('101', 18, { addTagIds: [2, 4], removeTagIds: [1, 9] });
-
-    expect((await repository.exists('101', 18))?.tagIds).toEqual([2, 3, 4]);
-  });
-
-  it('does not write or sync a game whose tags already match the changes', async () => {
-    await repository.upsertFromCatalog(mario, 'collection');
-    const before = await repository.setGameTags('101', 18, [1, 2]);
-    const setGameTags = vi.spyOn(repository, 'setGameTags');
-
-    const result = await repository.updateGameTags('101', 18, {
-      addTagIds: [1],
-      removeTagIds: [9],
+    beforeEach(async () => {
+      await repository.upsertFromCatalog(mario, 'collection');
+      ids = [];
+      for (const name of ['A', 'B', 'C', 'D']) {
+        ids.push(requireValue((await repository.upsertTag({ name, color: '#000000' })).id));
+      }
     });
 
-    expect(setGameTags).not.toHaveBeenCalled();
-    expect(result?.updatedAt).toBe(before?.updatedAt);
-    expect(
-      await repository.updateGameTags('999', 999, { addTagIds: [1], removeTagIds: [] })
-    ).toBeUndefined();
+    const storedTagIds = async () => (await repository.exists('101', 18))?.tagIds;
+
+    it('adds and removes tags while keeping the others', async () => {
+      const [a, b, c, d] = ids;
+      await repository.setGameTags('101', 18, [a, b, c]);
+
+      expect(
+        await repository.updateGameTags('101', 18, { addTagIds: [b, d], removeTagIds: [a, 99] })
+      ).toBe(true);
+      expect(await storedTagIds()).toEqual([b, c, d]);
+    });
+
+    it('writes nothing for a matching or missing game, or a tag that was deleted', async () => {
+      const [a, b] = ids;
+      const before = await repository.setGameTags('101', 18, [a]);
+      await repository.deleteTag(b);
+
+      const add = (tagId: number, gameId = '101') =>
+        repository.updateGameTags(gameId, 18, { addTagIds: [tagId], removeTagIds: [] });
+      expect(await add(a)).toBe(false);
+      expect(await add(b)).toBe(false);
+      expect(await add(a, '999')).toBe(false);
+
+      expect((await repository.exists('101', 18))?.updatedAt).toBe(before?.updatedAt);
+      expect(await storedTagIds()).toEqual([a]);
+    });
+
+    it('keeps changes from other writers running at the same time', async () => {
+      const [a, b, c, d] = ids;
+      await repository.setGameTags('101', 18, [a]);
+
+      await Promise.all([
+        repository.updateGameTags('101', 18, { addTagIds: [b], removeTagIds: [] }),
+        repository.updateGameTags('101', 18, { addTagIds: [c], removeTagIds: [a] }),
+        repository.updateGameTags('101', 18, { addTagIds: [d], removeTagIds: [] }),
+      ]);
+      expect(await storedTagIds()).toEqual([b, c, d]);
+    });
   });
 
   it('stores and resets custom metadata without overwriting IGDB metadata', async () => {

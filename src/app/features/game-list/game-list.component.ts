@@ -428,6 +428,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   hasPricingPickerSearched = false;
   isExternalMetadataModalOpen = false;
   isBulkTagModalOpen = false;
+  isBulkTagApplying = false;
   bulkTagModalTags: Tag[] = [];
   bulkTagModalGames: GameEntry[] = [];
   externalMetadataPendingAction: ExternalMetadataAction | null = null;
@@ -1074,13 +1075,20 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    await this.gameShelfService.setGameStatusForGames(
-      selectedGames.map((game) => ({
-        igdbGameId: game.igdbGameId,
-        platformIgdbId: game.platformIgdbId,
-      })),
-      nextStatus
-    );
+    try {
+      await this.gameShelfService.setGameStatusForGames(
+        selectedGames.map((game) => ({
+          igdbGameId: game.igdbGameId,
+          platformIgdbId: game.platformIgdbId,
+        })),
+        nextStatus
+      );
+    } catch {
+      // Some games may already be updated; the selection stays so the rest can be retried.
+      await this.presentToast('Unable to update status for every selected game.', 'danger');
+      return;
+    }
+
     this.clearSelectionMode();
     await this.presentToast('Status updated.');
   }
@@ -1147,6 +1155,11 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
+    if (this.isBulkTagApplying) {
+      await this.presentToast('Tags are still updating. Please wait a moment.', 'warning');
+      return;
+    }
+
     this.bulkTagModalTags = tags;
     this.bulkTagModalGames = selectedGames;
     this.isBulkTagModalOpen = true;
@@ -1155,30 +1168,58 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   closeBulkTagModal(): void {
+    // Stays up until a running update finishes, so the list can't change underneath it.
+    if (!this.isBulkTagModalOpen || this.isBulkTagApplying) {
+      return;
+    }
+
+    this.hideBulkTagModal();
+  }
+
+  /** Closes even during an update, which carries on: a left page could not close it later. */
+  closeBulkTagModalOnLeave(): void {
+    if (this.isBulkTagModalOpen) {
+      this.hideBulkTagModal();
+      // Render now: Ionic stops change detection on the page before the next scheduled pass.
+      this.changeDetectorRef.detectChanges();
+    }
+  }
+
+  private hideBulkTagModal(): void {
     this.isBulkTagModalOpen = false;
+    this.debugLogService.trace('modal.bulk_tags.closed');
     this.changeDetectorRef.markForCheck();
   }
 
   async applyBulkTagChanges(changes: TagChanges): Promise<void> {
-    const games = this.bulkTagModalGames;
-    this.closeBulkTagModal();
+    if (this.isBulkTagApplying) {
+      return;
+    }
+
+    let updatedCount: number;
+    this.isBulkTagApplying = true;
+    this.debugLogService.trace('modal.bulk_tags.apply', { ...changes });
 
     try {
-      await this.gameShelfService.updateGameTagsForGames(
-        games.map((game) => ({
+      updatedCount = await this.gameShelfService.updateGameTagsForGames(
+        this.bulkTagModalGames.map((game) => ({
           igdbGameId: game.igdbGameId,
           platformIgdbId: game.platformIgdbId,
         })),
         changes
       );
     } catch {
-      // Some games may already be updated; the selection stays so the rest can be retried.
+      // The picker stays open with its picks: applying again only touches the games left.
+      this.isBulkTagApplying = false;
+      this.changeDetectorRef.markForCheck();
       await this.presentToast('Unable to update tags for every selected game.', 'danger');
       return;
     }
 
+    this.isBulkTagApplying = false;
+    this.closeBulkTagModal();
     this.clearSelectionMode();
-    await this.presentToast('Tags updated.');
+    await this.presentToast(updatedCount > 0 ? 'Tags updated.' : 'No games needed updating.');
   }
 
   async refreshMetadataForSelectedGames(): Promise<void> {

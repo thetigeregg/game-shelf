@@ -1397,34 +1397,29 @@ export class GameShelfService {
     return this.attachTags([updated], tags)[0];
   }
 
-  /** Adds and removes tags on each game; tags in neither list are left alone. */
-  async updateGameTagsForGames(games: readonly GameIdentity[], changes: TagChanges): Promise<void> {
-    let mutatedAny = false;
+  /**
+   * Adds and removes tags on each game; tags in neither list are left alone. Returns how many
+   * games changed: ones that already match or no longer exist are skipped.
+   */
+  async updateGameTagsForGames(
+    games: readonly GameIdentity[],
+    changes: TagChanges
+  ): Promise<number> {
+    let updatedCount = 0;
 
     try {
-      // A tag deleted while the picker was open must not be added back as a dangling id.
-      const tagIds = new Set((await this.repository.listTags()).map((tag) => tag.id));
-      const addTagIds = changes.addTagIds.filter((tagId) => tagIds.has(tagId));
-
       for (const game of games) {
-        const updated = await this.repository.updateGameTags(game.igdbGameId, game.platformIgdbId, {
-          addTagIds,
-          removeTagIds: changes.removeTagIds,
-        });
-
-        if (!updated) {
-          throw new Error(
-            `Game entry no longer exists (${game.igdbGameId}:${String(game.platformIgdbId)}).`
-          );
+        if (await this.repository.updateGameTags(game.igdbGameId, game.platformIgdbId, changes)) {
+          updatedCount += 1;
         }
-
-        mutatedAny = true;
       }
     } finally {
-      if (mutatedAny) {
+      if (updatedCount > 0) {
         this.listRefresh$.next();
       }
     }
+
+    return updatedCount;
   }
 
   async setGameNotes(

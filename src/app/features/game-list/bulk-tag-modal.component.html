@@ -1,13 +1,13 @@
-<ion-modal [isOpen]="isOpen" (didDismiss)="dismiss.emit()">
+<ion-modal [canDismiss]="!isApplying || !isOpen" [isOpen]="isOpen" (didDismiss)="dismiss.emit()">
   <ng-template>
     <ion-header>
       <ion-toolbar>
         <ion-buttons slot="start">
-          <ion-button (click)="dismiss.emit()">Cancel</ion-button>
+          <ion-button [disabled]="isApplying" (click)="dismiss.emit()">Cancel</ion-button>
         </ion-buttons>
         <ion-title>Set Tags</ion-title>
         <ion-buttons slot="end">
-          <ion-button [strong]="true" [disabled]="!hasChanges" (click)="onApply()">
+          <ion-button [strong]="true" [disabled]="!hasChanges || isApplying" (click)="onApply()">
             Apply
           </ion-button>
         </ion-buttons>
@@ -27,6 +27,7 @@
               justify="start"
               [checked]="row.state === 'checked'"
               [indeterminate]="row.state === 'mixed'"
+              [disabled]="isApplying"
               (ionChange)="onRowToggle(row, $event)"
             >
               <div class="bulk-tag-name">{{ row.name }}</div>

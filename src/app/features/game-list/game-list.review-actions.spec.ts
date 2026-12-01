@@ -698,6 +698,45 @@ describe('game-list review actions', () => {
     expect(presentToast).toHaveBeenCalledWith('Status updated.');
   });
 
+  it('stays open on Apply with no status picked, and clears only through Clear', async () => {
+    const handlerResults: unknown[] = [];
+
+    async function run(role: string, picked?: string) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const setGameStatusForGames = vi.fn().mockResolvedValue(undefined);
+      type Button = { role?: string; handler?: (value?: string) => unknown };
+      Object.assign(page, {
+        displayedGames: [createGame({ igdbGameId: '25', platformIgdbId: 6 })],
+        selectedGameKeys: new Set(['25::6']),
+        gameShelfService: { setGameStatusForGames },
+        alertController: {
+          create: (options: { buttons: Button[] }) =>
+            Promise.resolve({
+              present: () => Promise.resolve(),
+              onDidDismiss: () => {
+                const button = options.buttons.find((entry) => entry.role === role);
+                handlerResults.push(button?.handler?.(picked));
+                // Ionic keeps the alert open when a handler returns false.
+                return Promise.resolve({ role: handlerResults.at(-1) === false ? 'cancel' : role });
+              },
+            }),
+        },
+        statusOptions: [{ value: 'playing', label: 'Playing' }],
+        clearSelectionMode: vi.fn(),
+        presentToast: vi.fn(() => Promise.resolve(undefined)),
+        debugLogService: { trace: vi.fn() },
+      });
+      await page.setStatusForSelectedGames();
+      return setGameStatusForGames;
+    }
+
+    expect(await run('confirm')).not.toHaveBeenCalled();
+    expect(handlerResults).toEqual([false]);
+    expect(await run('confirm', 'playing')).toHaveBeenCalledWith(expect.anything(), 'playing');
+    expect(await run('destructive')).toHaveBeenCalledWith(expect.anything(), null);
+    expect(await run('cancel')).not.toHaveBeenCalled();
+  });
+
   describe('bulk tags', () => {
     const tag = { id: 1, name: 'Favorite', color: '#ff0000', createdAt: 'x', updatedAt: 'x' };
     const changes = { addTagIds: [1], removeTagIds: [2] };

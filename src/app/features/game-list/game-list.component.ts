@@ -1059,6 +1059,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
           role: 'confirm',
           handler: (value: string | null | undefined) => {
             nextStatus = normalizeGameStatus(value);
+            // Nothing picked: stay open instead of clearing. Clear is its own button.
+            return nextStatus !== null;
           },
         },
       ],

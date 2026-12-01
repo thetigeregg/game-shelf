@@ -544,7 +544,13 @@
               <ion-label>More Like This</ion-label>
             </ion-list-header>
             <ion-toolbar class="segment-toolbar">
+              <!--
+                swipeGesture is off so the mode changes on click. With it on, the mode changes on
+                touchend, the shorter loading row shrinks the page, and the click that follows
+                lands on whichever metadata row moved under the finger.
+              -->
               <ion-segment
+                [swipeGesture]="false"
                 [value]="similarDetailMode"
                 (ionChange)="onSimilarDetailModeChange($any($event).detail.value)"
               >

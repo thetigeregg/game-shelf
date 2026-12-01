@@ -1777,6 +1777,7 @@ export class LocalGameRepository implements GameRepository {
       value === 'platform' ||
       value === 'developer' ||
       value === 'franchise' ||
+      value === 'collection' ||
       value === 'tag' ||
       value === 'genre' ||
       value === 'publisher' ||
@@ -1883,6 +1884,7 @@ export class LocalGameRepository implements GameRepository {
       (value === 'ptas' && isTasFeatureEnabled() && listType === 'wishlist') ||
       (value === 'price' && listType === 'wishlist') ||
       (value === 'releasingSoon' && listType === 'wishlist') ||
+      value === 'review' ||
       value === 'metacritic' ||
       value === 'priority' ||
       value === 'platform'

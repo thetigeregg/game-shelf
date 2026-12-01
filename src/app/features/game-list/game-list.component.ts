@@ -153,6 +153,10 @@ import { AddToLibraryWorkflowService } from '../game-search/add-to-library-workf
 import { RecommendationIgnoreService } from '../../core/services/recommendation-ignore.service';
 import { sanitizeExternalHttpUrlString } from '../../core/utils/url-host.util';
 import { GameSearchComponent } from '../game-search/game-search.component';
+import {
+  getDetailMediaPlaceholderSrc,
+  toDetailMediaRenderUrl,
+} from '../game-detail/detail-media-url.utils';
 import { GameDetailContentComponent } from '../game-detail/game-detail-content.component';
 import { BulkTagModalComponent } from './bulk-tag-modal.component';
 import { DetailVideosModalComponent } from '../game-detail/detail-videos-modal.component';
@@ -2942,6 +2946,11 @@ export class GameListComponent implements OnChanges, OnDestroy {
   onPricingPickerQueryChange(event: Event): void {
     const customEvent = event as CustomEvent<{ value?: string | null }>;
     this.pricingPickerQuery = customEvent.detail.value ?? '';
+  }
+
+  /** Display only: TheGamesDB blocks direct image requests on iOS. The original URL is saved. */
+  getBoxArtOptionSrc(url: string): string {
+    return toDetailMediaRenderUrl(url) ?? getDetailMediaPlaceholderSrc();
   }
 
   async applySelectedImage(url: string): Promise<void> {

@@ -4428,3 +4428,7 @@
 ## v1.100.1 - 2026-12-01
 
 - b7e25f1e fix(recommendations): stop similar games taking over Discovery (#707)
+
+## v1.100.2 - 2026-12-01
+
+- 3c00e346 fix(explore): show TheGamesDB covers in rows on iOS (#708)

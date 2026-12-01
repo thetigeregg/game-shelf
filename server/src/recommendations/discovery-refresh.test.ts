@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { RecommendationService, RecommendationServiceOptions } from './service.js';
+import { DiscoveryIgdbClient } from './discovery-igdb-client.js';
+import { RECOMMENDATION_SCORING_DEFAULTS } from './scoring-defaults.js';
+import { normalizeDbGameRow } from './normalize.js';
+import { DiscoverySource, NormalizedGameRecord } from './types.js';
+
+const HOUR = 60 * 60 * 1000;
+type Candidate = Awaited<ReturnType<DiscoveryIgdbClient['fetchDiscoveryCandidatesByIds']>>[number];
+interface StoredRow {
+  igdb_game_id: string;
+  platform_igdb_id: number;
+  payload: Record<string, unknown>;
+}
+
+/** Keeps rows, labels, prunes and settings like the real tables do. */
+function createHarness() {
+  const rows = new Map<string, StoredRow>();
+  const settings = new Map<string, string>();
+  const feeds: Record<DiscoverySource, string[]> = { popular: [], recent: [], similar: [] };
+  const state = { now: Date.UTC(2026, 11, 1), similarFetches: 0, similarError: '', reverse: false };
+  const key = (id: string, platform: number): string => `${id}::${String(platform)}`;
+  const addLibrary = (id: string, rating: number, similarGameIgdbIds: string[]): void => {
+    rows.set(key(id, 6), {
+      igdb_game_id: id,
+      platform_igdb_id: 6,
+      payload: {
+        listType: 'collection',
+        title: id,
+        status: 'completed',
+        rating,
+        similarGameIgdbIds,
+      },
+    });
+  };
+  const candidates = (source: DiscoverySource): Candidate[] =>
+    feeds[source].map((entry) => {
+      const [id, platform] = entry.split('::');
+      return {
+        igdbGameId: id,
+        platformIgdbId: Number(platform),
+        payload: { title: id },
+        source,
+        sourceScore: 1,
+      };
+    });
+  const repository = {
+    withTargetLock: async (_target: string, callback: (client: object) => Promise<unknown>) => ({
+      acquired: true as const,
+      value: await callback({}),
+    }),
+    getLatestRun: () => Promise.resolve(null),
+    getLatestSuccessfulRun: () => Promise.resolve(null),
+    listRecommendationHistory: () => Promise.resolve(new Map()),
+    createRun: () => Promise.resolve(1),
+    finalizeRunSuccess: () => Promise.resolve(),
+    markRunFailed: () => Promise.resolve(),
+    listNormalizedGames: () => {
+      const stored = [...rows.values()]
+        .map((row) => normalizeDbGameRow(row))
+        .filter((game): game is NormalizedGameRecord => game !== null);
+      return Promise.resolve(state.reverse ? stored.reverse() : stored);
+    },
+    getDiscoveryPoolLatestUpdatedAt: () => Promise.resolve(null),
+    getSetting: (settingKey: string) => Promise.resolve(settings.get(settingKey) ?? null),
+    upsertSetting: (params: { settingKey: string; settingValue: string }) => {
+      settings.set(params.settingKey, params.settingValue);
+      return Promise.resolve();
+    },
+    upsertDiscoveryGames: (params: {
+      rows: Array<{ igdbGameId: string; platformIgdbId: number; payload: Record<string, unknown> }>;
+    }) => {
+      for (const row of params.rows) {
+        const rowKey = key(row.igdbGameId, row.platformIgdbId);
+        const existing = rows.get(rowKey);
+        if (!existing || existing.payload['listType'] === 'discovery') {
+          rows.set(rowKey, {
+            igdb_game_id: row.igdbGameId,
+            platform_igdb_id: row.platformIgdbId,
+            payload: row.payload,
+          });
+        }
+      }
+      return Promise.resolve();
+    },
+    pruneDiscoveryGamesBySource: (params: { source: DiscoverySource; keepKeys: string[] }) => {
+      for (const [rowKey, row] of rows) {
+        if (row.payload['discoverySource'] === params.source && !params.keepKeys.includes(rowKey)) {
+          rows.delete(rowKey);
+        }
+      }
+      return Promise.resolve();
+    },
+  };
+  const discoveryClient = {
+    fetchDiscoveryCandidatesBySource: (params: { source: 'popular' | 'recent' }) =>
+      Promise.resolve(candidates(params.source)),
+    fetchDiscoveryCandidatesByIds: () => {
+      state.similarFetches += 1;
+      return state.similarError
+        ? Promise.reject(new Error(state.similarError))
+        : Promise.resolve(candidates('similar'));
+    },
+  };
+  const options = {
+    ...RECOMMENDATION_SCORING_DEFAULTS,
+    topLimit: 50,
+    laneLimit: 10,
+    similarityK: 5,
+    staleHours: 24,
+    failureBackoffMinutes: 60,
+    embeddingModel: 'test',
+    embeddingDimensions: 3,
+    embeddingBatchSize: 32,
+    runtimeModeDefault: 'NEUTRAL',
+    keywordsStructuredMax: 100,
+    keywordsEmbeddingMax: 40,
+    keywordsGlobalMaxRatio: 0.7,
+    keywordsStructuredMaxRatio: 0.3,
+    keywordsMinLibraryCount: 3,
+    similarityThemeWeight: 0.35,
+    similarityGenreWeight: 0.25,
+    similaritySeriesWeight: 0.2,
+    similarityDeveloperWeight: 0.1,
+    similarityPublisherWeight: 0.05,
+    similarityKeywordWeight: 0.05,
+    discoveryEnabled: true,
+    discoveryPoolSize: 100,
+    discoveryRefreshHours: 24,
+    discoveryPopularRefreshHours: 24,
+    discoveryRecentRefreshHours: 6,
+    discoveryIgdbRequestTimeoutMs: 1000,
+    discoveryIgdbMaxRequestsPerSecond: 1,
+  } as unknown as RecommendationServiceOptions;
+  const service = new RecommendationService(repository as never, options, {
+    embeddingRepository: {
+      listGameEmbeddings: () => Promise.resolve([]),
+      upsertGameEmbeddings: () => Promise.resolve(),
+    } as never,
+    embeddingClient: {
+      generateEmbeddings: (input: string[]) => Promise.resolve(input.map((_, i) => [1, i, 0.5])),
+    },
+    discoveryClient: discoveryClient as never,
+    nowProvider: () => state.now,
+  });
+  const run = async (advanceHours = 0): Promise<string> => {
+    state.now += advanceHours * HOUR;
+    return (await service.rebuild({ target: 'DISCOVERY', force: false })).status;
+  };
+  const pool = (): Record<string, unknown> => {
+    const labels: Record<string, unknown> = {};
+    for (const [rowKey, row] of rows) {
+      if (row.payload['listType'] === 'discovery') {
+        labels[rowKey] = row.payload['discoverySource'];
+      }
+    }
+    return labels;
+  };
+
+  addLibrary('1', 5, ['100', '200']);
+  return { feeds, state, settings, rows, addLibrary, run, pool };
+}
+
+void test('a similar game comes back after a feed relabelled and then dropped it', async () => {
+  const h = createHarness();
+  h.feeds.similar = ['100::6'];
+  await h.run();
+  assert.deepEqual(h.pool(), { '100::6': 'similar' });
+
+  h.feeds.recent = ['100::6'];
+  await h.run(7);
+  assert.deepEqual(h.pool(), { '100::6': 'recent' });
+
+  h.feeds.recent = [];
+  await h.run(7);
+  assert.deepEqual(h.pool(), { '100::6': 'similar' });
+});
+
+void test('a similar refresh restores its rows even when the fetch is unchanged', async () => {
+  const h = createHarness();
+  h.feeds.similar = ['100::6'];
+  await h.run();
+  h.rows.delete('100::6');
+
+  await h.run(25);
+  assert.deepEqual(h.pool(), { '100::6': 'similar' });
+});
+
+void test('a game a feed fetched but does not store stays in the similar source', async () => {
+  const h = createHarness();
+  h.feeds.popular = ['100::6'];
+  h.feeds.similar = ['100::6'];
+  await h.run();
+  assert.deepEqual(h.pool(), { '100::6': 'popular' });
+
+  // Lost since; popular's unchanged hash means the feed will not store it again.
+  h.rows.delete('100::6');
+  await h.run(25);
+  assert.deepEqual(h.pool(), { '100::6': 'similar' });
+  await h.run(25);
+  assert.deepEqual(h.pool(), { '100::6': 'similar' });
+});
+
+void test('a game held by a feed is not stored again on another platform', async () => {
+  const h = createHarness();
+  h.feeds.similar = ['100::130', '200::6'];
+  await h.run();
+  assert.deepEqual(h.pool(), { '100::130': 'similar', '200::6': 'similar' });
+
+  // Only the recent feed is due, but the overlap is resolved in the same run.
+  h.feeds.recent = ['100::6'];
+  await h.run(7);
+  assert.deepEqual(h.pool(), { '100::6': 'recent', '200::6': 'similar' });
+});
+
+void test('a failed similar fetch keeps its rows, ranks the pool and retries', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => undefined);
+  const h = createHarness();
+  h.feeds.similar = ['100::6'];
+  await h.run();
+
+  h.state.similarError = 'IGDB timed out';
+  h.addLibrary('2', 5, ['300']);
+  assert.equal(await h.run(1), 'SUCCESS');
+  assert.deepEqual(h.pool(), { '100::6': 'similar' });
+  assert.equal(warn.mock.callCount(), 1);
+
+  h.state.similarError = '';
+  h.feeds.similar = ['100::6', '300::6'];
+  assert.equal(await h.run(1), 'SUCCESS');
+  assert.deepEqual(h.pool(), { '100::6': 'similar', '300::6': 'similar' });
+});
+
+void test('a failed fetch after a feed rewrite is retried on the next rebuild', async (t) => {
+  t.mock.method(console, 'warn', () => undefined);
+  const h = createHarness();
+  h.feeds.similar = ['100::130'];
+  await h.run();
+
+  h.feeds.recent = ['100::6'];
+  h.state.similarError = 'throttled';
+  await h.run(7);
+  h.state.similarError = '';
+  await h.run(1);
+  assert.deepEqual(h.pool(), { '100::6': 'recent' });
+});
+
+void test('a new rating or a different row order alone does not refetch', async () => {
+  const h = createHarness();
+  h.addLibrary('2', 4.5, ['100']);
+  h.addLibrary('3', 4, ['200']);
+  await h.run();
+  assert.equal(h.state.similarFetches, 1);
+
+  // Shifts the mean-centred neutral point, so every weight changes.
+  h.addLibrary('4', 1, []);
+  await h.run(1);
+  h.state.reverse = true;
+  await h.run(1);
+  assert.equal(h.state.similarFetches, 1);
+
+  h.addLibrary('5', 5, ['300']);
+  await h.run(1);
+  assert.equal(h.state.similarFetches, 2);
+});

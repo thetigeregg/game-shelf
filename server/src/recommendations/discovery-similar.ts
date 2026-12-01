@@ -51,7 +51,9 @@ export function buildSimilarDiscoverySeeds(params: {
   }
 
   const weightById = new Map<string, number>();
-  for (const [likedId, liked] of likedById) {
+  // Fixed order and rounding: row order must not change weights or near-ties.
+  const likedInOrder = [...likedById].sort(([left], [right]) => compareNumericIds(left, right));
+  for (const [likedId, liked] of likedInOrder) {
     const signal = liked.signalSum / liked.count;
     if (signal <= 0) {
       continue;
@@ -66,7 +68,7 @@ export function buildSimilarDiscoverySeeds(params: {
   }
 
   return [...weightById.entries()]
-    .map(([igdbGameId, weight]) => ({ igdbGameId, weight }))
+    .map(([igdbGameId, weight]) => ({ igdbGameId, weight: Math.round(weight * 10000) / 10000 }))
     .sort(
       (left, right) =>
         right.weight - left.weight || compareNumericIds(left.igdbGameId, right.igdbGameId)

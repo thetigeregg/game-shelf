@@ -97,3 +97,18 @@ void test('replayed games seed through status signals', () => {
     [{ igdbGameId: '10', weight: 0.75 }]
   );
 });
+
+void test('weights do not depend on row order', () => {
+  // 0.1 + 0.2 + 0.3 and 0.3 + 0.2 + 0.1 differ in floating point.
+  const signals: Record<string, number> = { '1': 0.1, '2': 0.2, '3': 0.3 };
+  const games = Object.keys(signals).map((id) => game(id, { similarGameIgdbIds: ['10'] }));
+  const seedsFor = (ordered: NormalizedGameRecord[]) =>
+    buildSimilarDiscoverySeeds({
+      games: ordered,
+      signalModel: { center: 3, signalOf: (entry) => signals[entry.igdbGameId] },
+      excludedGameIds: new Set(),
+    });
+
+  assert.deepEqual(seedsFor(games), [{ igdbGameId: '10', weight: 0.6 }]);
+  assert.deepEqual(seedsFor([...games].reverse()), [{ igdbGameId: '10', weight: 0.6 }]);
+});

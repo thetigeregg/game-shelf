@@ -898,33 +898,9 @@ export class RecommendationService implements RecommendationServiceApi {
         .map((game) => game.igdbGameId.trim())
     );
     const nowIso = new Date(this.nowProvider()).toISOString();
-    // The "similar" source follows the user's favourites, so it also refreshes
-    // as soon as the set of liked games (and so the seeds) changes.
-    const similarSeeds = buildSimilarDiscoverySeeds({
-      games,
-      signalModel: buildTasteSignalModel(games, this.options),
-      excludedGameIds: strictExcludedGameIds,
-    });
-    const similarSeedHashKey = 'recommendations.discovery.similar_seed_hash';
-    const similarSeedHash = sha256(similarSeeds);
-    // A row has one source label. The feeds keep theirs: relabelling it "similar"
-    // would drop the game from its feed lane, and a later similar prune would
-    // delete it while the feed's unchanged hash stops it being stored again.
-    const feedKeys: Record<'popular' | 'recent', Set<string>> = {
-      popular: new Set(),
-      recent: new Set(),
-    };
-    for (const game of games) {
-      if (
-        game.listType === 'discovery' &&
-        game.discoverySource &&
-        game.discoverySource !== 'similar'
-      ) {
-        feedKeys[game.discoverySource].add(buildGameKey(game.igdbGameId, game.platformIgdbId));
-      }
-    }
+    let feedsRewritten = false;
 
-    for (const source of ['popular', 'recent', 'similar'] as const) {
+    for (const source of ['popular', 'recent'] as const) {
       const refreshMarkerKey = `recommendations.discovery.source_last_refreshed.${source}`;
       const refreshMarker = await this.repository.getSetting(refreshMarkerKey, client);
       const latestUpdatedAt = await this.repository.getDiscoveryPoolLatestUpdatedAt({
@@ -934,14 +910,10 @@ export class RecommendationService implements RecommendationServiceApi {
 
       const referenceTimestamp = Date.parse(refreshMarker ?? latestUpdatedAt ?? '');
       const refreshHours =
-        source === 'recent'
-          ? this.options.discoveryRecentRefreshHours
-          : this.options.discoveryPopularRefreshHours;
-      const seedsChanged =
-        source === 'similar' &&
-        (await this.repository.getSetting(similarSeedHashKey, client)) !== similarSeedHash;
+        source === 'popular'
+          ? this.options.discoveryPopularRefreshHours
+          : this.options.discoveryRecentRefreshHours;
       const stale =
-        seedsChanged ||
         !Number.isFinite(referenceTimestamp) ||
         this.nowProvider() - referenceTimestamp >= refreshHours * 60 * 60 * 1000;
 
@@ -949,35 +921,19 @@ export class RecommendationService implements RecommendationServiceApi {
         continue;
       }
 
-      const fetched =
-        source === 'similar'
-          ? await this.discoveryClient.fetchDiscoveryCandidatesByIds({
-              seeds: similarSeeds,
-              preferredPlatformIds,
-            })
-          : await this.discoveryClient.fetchDiscoveryCandidatesBySource({
-              source,
-              poolSize: this.options.discoveryPoolSize,
-              preferredPlatformIds,
-            });
+      const fetched = await this.discoveryClient.fetchDiscoveryCandidatesBySource({
+        source,
+        poolSize: this.options.discoveryPoolSize,
+        preferredPlatformIds,
+      });
 
       const upsertRows = fetched
         .filter((row) => !strictExcludedGameIds.has(row.igdbGameId.trim()))
-        .filter((row) => {
-          const key = buildGameKey(row.igdbGameId, row.platformIgdbId);
-          return source !== 'similar' || !(feedKeys.popular.has(key) || feedKeys.recent.has(key));
-        })
         .map((row) => ({
           igdbGameId: row.igdbGameId,
           platformIgdbId: row.platformIgdbId,
           payload: buildDiscoveryPayload(row),
         }));
-
-      if (source !== 'similar') {
-        feedKeys[source] = new Set(
-          upsertRows.map((row) => buildGameKey(row.igdbGameId, row.platformIgdbId))
-        );
-      }
 
       const sourceHash = sha256(
         upsertRows
@@ -1006,6 +962,7 @@ export class RecommendationService implements RecommendationServiceApi {
           settingKey: sourceHashKey,
           settingValue: sourceHash,
         });
+        feedsRewritten = true;
       }
 
       await this.repository.upsertSetting({
@@ -1013,20 +970,106 @@ export class RecommendationService implements RecommendationServiceApi {
         settingKey: refreshMarkerKey,
         settingValue: nowIso,
       });
-      if (source === 'similar') {
-        await this.repository.upsertSetting({
-          queryable: client,
-          settingKey: similarSeedHashKey,
-          settingValue: similarSeedHash,
-        });
-      }
     }
+
+    await this.refreshSimilarDiscoverySource({
+      client,
+      force: force || feedsRewritten,
+      games,
+      preferredPlatformIds,
+      excludedGameIds: strictExcludedGameIds,
+    });
 
     if (this.discoveryEnrichmentService) {
       await this.discoveryEnrichmentService.enrichNow({
         limit: this.options.discoveryPoolSize,
         queryable: client,
       });
+    }
+  }
+
+  /**
+   * The "similar" source: games IGDB lists as similar to the user's favourites.
+   * Runs after the feeds and works from what they actually stored, so a game
+   * held by a feed keeps its feed label and is never stored twice. Unlike the
+   * feeds it always writes: another source may have relabelled or pruned its
+   * rows since, which an unchanged fetch hash would hide.
+   */
+  private async refreshSimilarDiscoverySource(params: {
+    client: PoolClient;
+    force: boolean;
+    games: NormalizedGameRecord[];
+    preferredPlatformIds: number[];
+    excludedGameIds: Set<string>;
+  }): Promise<void> {
+    const { client, force, games, preferredPlatformIds, excludedGameIds } = params;
+    const refreshMarkerKey = 'recommendations.discovery.source_last_refreshed.similar';
+    const seedHashKey = 'recommendations.discovery.similar_seed_hash';
+    const seeds = buildSimilarDiscoverySeeds({
+      games,
+      signalModel: buildTasteSignalModel(games, this.options),
+      excludedGameIds,
+    });
+    // Ids only: with mean-centred ratings any new rating shifts every weight.
+    const seedHash = sha256(seeds.map((seed) => seed.igdbGameId).sort());
+    const refreshedAt = Date.parse(
+      (await this.repository.getSetting(refreshMarkerKey, client)) ?? ''
+    );
+    const stale =
+      !Number.isFinite(refreshedAt) ||
+      this.nowProvider() - refreshedAt >=
+        this.options.discoveryPopularRefreshHours * 60 * 60 * 1000;
+    const seedsChanged = (await this.repository.getSetting(seedHashKey, client)) !== seedHash;
+
+    if (!force && !stale && !seedsChanged) {
+      return;
+    }
+
+    let fetched: DiscoveryCandidateRecord[];
+    try {
+      fetched = await this.discoveryClient.fetchDiscoveryCandidatesByIds({
+        seeds,
+        preferredPlatformIds,
+      });
+    } catch (error) {
+      // Optional source: rank the existing pool and retry on the next rebuild.
+      console.warn('[recommendations] similar_discovery_fetch_failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      await this.repository.upsertSetting({
+        queryable: client,
+        settingKey: seedHashKey,
+        settingValue: '',
+      });
+      return;
+    }
+
+    // By game, not platform: ranking dedupes by game, so a second platform row
+    // could outrank the feed's row and take the game out of its lane.
+    const feedGameIds = new Set(
+      (await this.repository.listNormalizedGames(client))
+        .filter((game) => game.listType === 'discovery' && game.discoverySource !== 'similar')
+        .map((game) => game.igdbGameId)
+    );
+    const rows = fetched
+      .filter((row) => !excludedGameIds.has(row.igdbGameId) && !feedGameIds.has(row.igdbGameId))
+      .map((row) => ({
+        igdbGameId: row.igdbGameId,
+        platformIgdbId: row.platformIgdbId,
+        payload: buildDiscoveryPayload(row),
+      }));
+
+    await this.repository.upsertDiscoveryGames({ client, rows });
+    await this.repository.pruneDiscoveryGamesBySource({
+      client,
+      source: 'similar',
+      keepKeys: rows.map((row) => buildGameKey(row.igdbGameId, row.platformIgdbId)),
+    });
+    for (const [settingKey, settingValue] of [
+      [refreshMarkerKey, new Date(this.nowProvider()).toISOString()],
+      [seedHashKey, seedHash],
+    ]) {
+      await this.repository.upsertSetting({ queryable: client, settingKey, settingValue });
     }
   }
 

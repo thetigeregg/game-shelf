@@ -894,8 +894,8 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
       );
       return Promise.resolve([
         { igdbGameId: '40', platformIgdbId: 6, payload: {}, source: 'similar', sourceScore: 0.75 },
-        // Just fetched by the popular feed: keeps its popular label.
-        { igdbGameId: '21', platformIgdbId: 6, payload: {}, source: 'similar', sourceScore: 0.5 },
+        // Stored by the popular feed: keeps its popular label.
+        { igdbGameId: '20', platformIgdbId: 6, payload: {}, source: 'similar', sourceScore: 0.5 },
       ]);
     },
   };
@@ -1078,7 +1078,8 @@ void test('service discovery rebuild skips source refresh when markers are fresh
   await service.rebuild({ target: 'DISCOVERY', force: false });
   assert.equal(similarFetchCalls, 2);
   assert.equal(discoveryFetchCalls, 0);
-  assert.deepEqual(similarKeepKeys, [['50::6']]);
+  // Written on both refreshes, even though the second fetch is unchanged.
+  assert.deepEqual(similarKeepKeys, [['50::6'], ['50::6']]);
 });
 
 void test('service rebuild records only the first page and decays old repeat history', async () => {

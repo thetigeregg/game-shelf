@@ -433,6 +433,7 @@ describe('ExplorePage explore modes UX', () => {
     findGameByIdentity: vi.fn().mockResolvedValue(null),
     setGameStatus: vi.fn(),
     setGameRating: vi.fn(),
+    setGamePriority: vi.fn(),
     listTags: vi.fn().mockResolvedValue([]),
     setGameTags: vi.fn(),
     isGameOnDiscount: vi.fn().mockReturnValue(false),
@@ -2052,6 +2053,18 @@ describe('ExplorePage explore modes UX', () => {
     gameShelfServiceMock.setGameStatus.mockResolvedValue({ ...libraryGame, status: null });
     await page.clearDetailStatus();
     expect(gameShelfServiceMock.setGameStatus).toHaveBeenCalledWith('100', 6, null);
+
+    gameShelfServiceMock.setGamePriority.mockResolvedValueOnce({
+      ...libraryGame,
+      priority: 'high',
+    });
+    await page.onDetailPriorityChange('high');
+    expect(gameShelfServiceMock.setGamePriority).toHaveBeenCalledWith('100', 6, 'high');
+    expect(page.selectedGameDetail).toMatchObject({ priority: 'high' });
+
+    gameShelfServiceMock.setGamePriority.mockRejectedValueOnce(new Error('failed'));
+    await page.onDetailPriorityChange(null);
+    expect(page.selectedGameDetail).toMatchObject({ priority: 'high' });
 
     gameShelfServiceMock.setGameRating.mockResolvedValue({ ...libraryGame, rating: 4.5 });
     page.ratingDraft = 4.5;

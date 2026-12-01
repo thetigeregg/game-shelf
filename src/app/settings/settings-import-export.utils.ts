@@ -14,6 +14,7 @@ import {
   normalizeCompatibilityFilterList,
   normalizeReleaseStatusFilter,
 } from '../core/utils/game-filter-utils';
+import { normalizeGamePriorityFilterList } from '../core/utils/game-priority.util';
 import { sanitizeExternalHttpUrlString } from '../core/utils/url-host.util';
 import { normalizeTagIds } from '../features/game-list/game-list-detail-actions';
 
@@ -199,7 +200,8 @@ export function normalizeGroupBy(value: string): GameGroupByField | null {
     value === 'tag' ||
     value === 'genre' ||
     value === 'publisher' ||
-    value === 'releaseYear'
+    value === 'releaseYear' ||
+    value === 'priority'
   ) {
     return value;
   }
@@ -356,6 +358,7 @@ export function parseFilters(
             .map((value) => (value === 'none' ? 'none' : normalizeRating(String(value))))
             .filter((value): value is GameRating | 'none' => value === 'none' || value !== null)
         : [],
+      priorities: normalizeGamePriorityFilterList(parsed.priorities),
       compatibility: normalizeCompatibilityFilterList(parsed.compatibility),
       sortField:
         parsed.sortField === 'title' ||
@@ -367,6 +370,7 @@ export function parseFilters(
         (parsed.sortField === 'price' && allowPriceSort) ||
         (parsed.sortField === 'releasingSoon' && allowPriceSort) ||
         parsed.sortField === 'review' ||
+        parsed.sortField === 'priority' ||
         parsed.sortField === 'metacritic' ||
         parsed.sortField === 'platform'
           ? parsed.sortField === 'metacritic'
@@ -434,6 +438,7 @@ export interface ExportCsvRow {
   similarGameIgdbIds: string;
   status: string;
   rating: string;
+  priority: string;
   developers: string;
   franchises: string;
   genres: string;
@@ -485,6 +490,7 @@ export const CSV_HEADERS: Array<keyof ExportCsvRow> = [
   'similarGameIgdbIds',
   'status',
   'rating',
+  'priority',
   'developers',
   'franchises',
   'genres',
@@ -604,6 +610,7 @@ export function mapGameEntryToExportRow(game: GameEntry, tagById: Map<number, Ta
     similarGameIgdbIds: JSON.stringify(game.similarGameIgdbIds ?? []),
     status: game.status ?? '',
     rating: game.rating !== null && game.rating !== undefined ? String(game.rating) : '',
+    priority: game.priority ?? '',
     developers: JSON.stringify(game.developers ?? []),
     franchises: JSON.stringify(game.franchises ?? []),
     genres: JSON.stringify(game.genres ?? []),

@@ -13,6 +13,7 @@ import {
   normalizeStringList,
   normalizeTagFilterList,
 } from '../core/utils/game-filter-utils';
+import { normalizeGamePriorityFilterList } from '../core/utils/game-priority.util';
 import { isTasFeatureEnabled } from '../core/config/runtime-config';
 
 const VALID_GROUP_BY_VALUES: readonly GameGroupByField[] = [
@@ -25,6 +26,7 @@ const VALID_GROUP_BY_VALUES: readonly GameGroupByField[] = [
   'genre',
   'publisher',
   'releaseYear',
+  'priority',
 ];
 
 export interface ListPagePreferences {
@@ -76,6 +78,7 @@ export function normalizeListPageStoredFilters(
     excludedGameTypes: normalizeGameTypeList(parsed['excludedGameTypes']),
     excludedCompatibility: normalizeCompatibilityFilterList(parsed['excludedCompatibility']),
     ratings: normalizeGameRatingFilterList(parsed['ratings']),
+    priorities: normalizeGamePriorityFilterList(parsed['priorities']),
     compatibility: normalizeCompatibilityFilterList(parsed['compatibility']),
     hltbMainHoursMin:
       hltbMainHoursMin !== null && hltbMainHoursMax !== null && hltbMainHoursMin > hltbMainHoursMax
@@ -151,6 +154,7 @@ function isValidSortField(
     (value === 'price' && allowWishlistOnlySorts) ||
     (value === 'releasingSoon' && allowWishlistOnlySorts) ||
     value === 'review' ||
+    value === 'priority' ||
     value === 'metacritic' ||
     value === 'platform'
   );

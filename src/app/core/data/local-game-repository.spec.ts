@@ -522,6 +522,52 @@ describe('LocalGameRepository', () => {
     expect(stored?.rating).toBe(4.5);
   });
 
+  it('sets, clears and normalizes priority, keeping it across moves and refreshes', async () => {
+    await repository.upsertFromCatalog(mario, 'wishlist');
+
+    await expect(repository.setGamePriority('101', 18, 'high')).resolves.toMatchObject({
+      priority: 'high',
+    });
+
+    await repository.moveToList('101', 18, 'collection');
+    expect((await repository.exists('101', 18))?.priority).toBe('high');
+
+    await repository.upsertFromCatalog(mario, 'collection');
+    expect((await repository.exists('101', 18))?.priority).toBe('high');
+
+    await repository.setGameStatus('101', 18, 'completed');
+    expect((await repository.exists('101', 18))?.priority).toBe('high');
+
+    await repository.setGamePriority('101', 18, 'max' as never);
+    expect((await repository.exists('101', 18))?.priority).toBeNull();
+
+    await repository.setGamePriority('101', 18, null);
+    expect((await repository.exists('101', 18))?.priority).toBeNull();
+
+    await expect(repository.setGamePriority('999', 999, 'low')).resolves.toBeUndefined();
+  });
+
+  it('stores priority filters, sort and grouping in views', async () => {
+    const view = await repository.createView({
+      name: 'Play next',
+      listType: 'collection',
+      filters: {
+        ...DEFAULT_GAME_LIST_FILTERS,
+        sortField: 'priority',
+        sortDirection: 'desc',
+        priorities: ['high', 'high', 'none'],
+      },
+      groupBy: 'priority',
+    });
+
+    expect(view.groupBy).toBe('priority');
+    expect(view.filters).toMatchObject({
+      sortField: 'priority',
+      sortDirection: 'desc',
+      priorities: ['high', 'none'],
+    });
+  });
+
   it('deduplicates and normalizes tag assignments', async () => {
     await repository.upsertFromCatalog(mario, 'collection');
     await repository.setGameTags('101', 18, [2, 2, -1, 3]);

@@ -81,6 +81,9 @@ vi.mock('ionicons/icons', () => ({
   chevronBack: {},
   documentText: {},
   book: {},
+  arrowUp: {},
+  arrowDown: {},
+  remove: {},
 }));
 vi.mock('ngx-tiptap', () => ({
   TiptapEditorDirective: class {
@@ -119,6 +122,8 @@ function createGame(partial: Partial<GameEntry> = {}): GameEntry {
     listType: partial.listType ?? 'collection',
     createdAt: partial.createdAt ?? now,
     updatedAt: partial.updatedAt ?? now,
+    status: partial.status ?? null,
+    priority: partial.priority ?? null,
     reviewScore: partial.reviewScore ?? null,
     metacriticScore: partial.metacriticScore ?? null,
     priceAmount: partial.priceAmount ?? null,
@@ -456,6 +461,152 @@ describe('game-list review actions', () => {
     ]);
     expect(clearSelectionMode).toHaveBeenCalledOnce();
     expect(presentToast).toHaveBeenCalledWith('2 games deleted.');
+  });
+
+  describe('priority', () => {
+    type AlertOptions = {
+      message: string;
+      inputs: Array<{ value: string; checked: boolean }>;
+      buttons: Array<{ role?: string; handler?: (value?: string | null) => unknown }>;
+    };
+    const identity = (game: GameEntry): string =>
+      `${game.igdbGameId}::${String(game.platformIgdbId)}`;
+
+    function setup(games: GameEntry[], role: string, picked?: string) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const handlerResults: unknown[] = [];
+      const create = vi.fn((options: AlertOptions) =>
+        Promise.resolve({
+          present: vi.fn(() => Promise.resolve()),
+          onDidDismiss: vi.fn(() => {
+            const button = options.buttons.find((entry) => entry.role === role);
+            handlerResults.push(button?.handler?.(picked));
+            return Promise.resolve({ role });
+          }),
+        })
+      );
+      const mocks = {
+        setGamePriorityForGames: vi.fn().mockResolvedValue(undefined),
+        setGamePriority: vi.fn((_id: string, _platform: number, priority: string | null) =>
+          Promise.resolve({ ...games[0], priority })
+        ),
+        clearSelectionMode: vi.fn(),
+        presentToast: vi.fn(() => Promise.resolve(undefined)),
+        applyUpdatedGame: vi.fn(),
+      };
+      Object.assign(page, {
+        displayedGames: games,
+        selectedGameKeys: new Set(games.map(identity)),
+        selectedGame: games[0],
+        gameShelfService: mocks,
+        alertController: { create },
+        popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
+        getGameDisplayTitle: (game: GameEntry) => game.title,
+        clearSelectionMode: mocks.clearSelectionMode,
+        presentToast: mocks.presentToast,
+        applyUpdatedGame: mocks.applyUpdatedGame,
+        debugLogService: { trace: vi.fn() },
+      });
+      return { page, create, handlerResults, ...mocks };
+    }
+
+    it('sets priority for selected games, skipping completed and dropped ones', async () => {
+      const t = setup(
+        [
+          createGame({ igdbGameId: '25', platformIgdbId: 6 }),
+          createGame({ igdbGameId: '26', platformIgdbId: 6, status: 'completed' }),
+          createGame({ igdbGameId: '27', platformIgdbId: 6, status: 'dropped' }),
+        ],
+        'confirm',
+        'high'
+      );
+
+      await t.page.setPriorityForSelectedGames();
+
+      expect(t.setGamePriorityForGames).toHaveBeenCalledWith(
+        [{ igdbGameId: '25', platformIgdbId: 6 }],
+        'high'
+      );
+      expect(t.create.mock.calls[0][0].message).toContain('1 selected game.');
+      expect(t.clearSelectionMode).toHaveBeenCalledOnce();
+      expect(t.presentToast).toHaveBeenCalledWith(
+        'Priority updated. Skipped 2 completed or dropped.'
+      );
+    });
+
+    it('does nothing when no selected game can have a priority', async () => {
+      const t = setup([createGame({ status: 'completed' })], 'confirm', 'high');
+      await t.page.setPriorityForSelectedGames();
+
+      expect(t.create).not.toHaveBeenCalled();
+      expect(t.setGamePriorityForGames).not.toHaveBeenCalled();
+
+      const empty = setup([], 'confirm', 'high');
+      await empty.page.setPriorityForSelectedGames();
+      expect(empty.presentToast).not.toHaveBeenCalled();
+    });
+
+    it('clears only through Clear, and stays open on Apply with nothing picked', async () => {
+      const games = [createGame({ igdbGameId: '25', platformIgdbId: 6 })];
+
+      const cleared = setup(games, 'destructive');
+      await cleared.page.setPriorityForSelectedGames();
+      expect(cleared.setGamePriorityForGames).toHaveBeenCalledWith(expect.anything(), null);
+      expect(cleared.presentToast).toHaveBeenCalledWith('Priority updated.');
+
+      const cancelled = setup(games, 'cancel');
+      await cancelled.page.setPriorityForSelectedGames();
+      expect(cancelled.setGamePriorityForGames).not.toHaveBeenCalled();
+
+      const unpicked = setup(games, 'confirm', undefined);
+      await unpicked.page.setPriorityForSelectedGames();
+      expect(unpicked.handlerResults).toEqual([false]);
+    });
+
+    it('edits one game from the row menu, starting from its priority', async () => {
+      const game = createGame({ priority: 'low' });
+      const t = setup([game], 'confirm', 'medium');
+
+      await t.page.openPriorityForGameFromPopover(game);
+
+      expect(t.create.mock.calls[0][0].inputs.map((input) => input.checked)).toEqual([
+        false,
+        false,
+        true,
+      ]);
+      expect(t.setGamePriority).toHaveBeenCalledWith(
+        game.igdbGameId,
+        game.platformIgdbId,
+        'medium'
+      );
+      expect(t.applyUpdatedGame).toHaveBeenCalledOnce();
+      expect(t.presentToast).toHaveBeenCalledWith('Game priority updated.');
+
+      const cancelled = setup([game], 'cancel');
+      await cancelled.page.openPriorityForGameFromPopover(game);
+      expect(cancelled.setGamePriority).not.toHaveBeenCalled();
+    });
+
+    it('updates from the detail page and reports failures', async () => {
+      const t = setup([createGame({})], 'confirm');
+
+      await t.page.onSelectedGamePriorityChange(null);
+      expect(t.presentToast).toHaveBeenCalledWith('Game priority cleared.');
+
+      t.setGamePriority.mockRejectedValueOnce(new Error('gone'));
+      await t.page.onSelectedGamePriorityChange('high');
+      expect(t.presentToast).toHaveBeenCalledWith('Unable to update game priority.', 'danger');
+    });
+
+    it('shows the row indicator only for an effective priority', () => {
+      const { page } = setup([], 'cancel');
+
+      expect(page.getPriorityIndicator(createGame({ priority: 'high' }))?.label).toBe('High');
+      expect(page.getPriorityIndicator(createGame({}))).toBeNull();
+      const completed = createGame({ priority: 'high', status: 'completed' });
+      expect(page.getPriorityIndicator(completed)).toBeNull();
+      expect(page.canSetPriority(completed)).toBe(false);
+    });
   });
 
   it('sets status for selected games using batched service call', async () => {

@@ -1032,6 +1032,10 @@ describe('ListPageComponent', () => {
 
     expect(component.getActiveFilterCount()).toBe(17);
 
+    component.filters = { ...component.filters, priorities: ['high'] };
+    expect(component.getActiveFilterCount()).toBe(18);
+    component.filters = { ...component.filters, priorities: [] };
+
     component.filters = { ...component.filters, releaseStatus: 'released' };
     expect(component.getActiveFilterCount()).toBe(18);
 

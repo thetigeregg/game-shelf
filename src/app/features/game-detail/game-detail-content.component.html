@@ -79,6 +79,30 @@
               }
               <ion-icon name="chevron-down" aria-hidden="true"></ion-icon>
             </button>
+            @if (showPriority) {
+              <button
+                type="button"
+                class="detail-chip detail-priority-chip"
+                [class.detail-priority-chip-set]="selectedPriority !== null"
+                [style.--detail-priority-color]="selectedPriority?.color"
+                [attr.aria-label]="
+                  'Priority: ' + (selectedPriority?.label ?? 'none') + '. Change priority'
+                "
+                (click)="openPriorityPicker()"
+              >
+                @if (selectedPriority; as priority) {
+                  <ion-icon
+                    class="detail-priority-icon"
+                    [name]="priority.icon"
+                    aria-hidden="true"
+                  ></ion-icon>
+                  {{ priority.label }}
+                } @else {
+                  Set priority
+                }
+                <ion-icon name="chevron-down" aria-hidden="true"></ion-icon>
+              </button>
+            }
             <button
               type="button"
               class="detail-chip detail-rating-chip"
@@ -129,6 +153,20 @@
               }
               <ion-select-option [value]="noStatusValue">None</ion-select-option>
             </ion-select>
+            @if (showPriority) {
+              <ion-select
+                #prioritySelect
+                class="detail-priority-select"
+                [interfaceOptions]="{ header: 'Priority' }"
+                [value]="prioritySelectValue"
+                (ionChange)="onPrioritySelectChange($any($event).detail.value)"
+              >
+                @for (option of priorityOptions; track option.value) {
+                  <ion-select-option [value]="option.value">{{ option.label }}</ion-select-option>
+                }
+                <ion-select-option [value]="noPriorityValue">None</ion-select-option>
+              </ion-select>
+            }
           </div>
         }
 

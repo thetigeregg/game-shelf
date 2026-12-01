@@ -6,6 +6,7 @@ import {
   GameGroupByField,
   GameListFilters,
   GameListView,
+  GamePriority,
   GameRating,
   GameStatus,
   ListType,
@@ -43,6 +44,11 @@ export interface GameRepository {
     igdbGameId: string,
     platformIgdbId: number,
     rating: GameRating | null
+  ): Promise<GameEntry | undefined>;
+  setGamePriority(
+    igdbGameId: string,
+    platformIgdbId: number,
+    priority: GamePriority | null
   ): Promise<GameEntry | undefined>;
   setGameTags(
     igdbGameId: string,

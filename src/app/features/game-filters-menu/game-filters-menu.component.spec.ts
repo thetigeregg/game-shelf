@@ -326,4 +326,32 @@ describe('GameFiltersMenuComponent', () => {
     expect(component.getGameTypeLabel('expanded_game')).toBe('Expanded Game');
     expect(component.getGameTypeLabel('mod')).toBe('Mod');
   });
+
+  it('offers priority as a sort, group and filter', () => {
+    const component = createComponent();
+    component.filters = createFilters('priority');
+    component.ngOnChanges();
+    expect(component.sortOption).toBe('priority:asc');
+
+    component.onSortOptionChange('priority:desc');
+    expect(component.draftFilters).toMatchObject({ sortField: 'priority', sortDirection: 'desc' });
+
+    const groupSpy = vi.spyOn(component.groupByChange, 'emit');
+    component.onGroupBySelectionChange('priority');
+    expect(groupSpy).toHaveBeenCalledWith('priority');
+
+    expect(component.priorityOptions.map((option) => component.getPriorityLabel(option))).toEqual([
+      'None',
+      'High',
+      'Medium',
+      'Low',
+    ]);
+
+    component.onPrioritySelectionChange(['high', 'none']);
+    expect(component.draftFilters.priorities).toEqual(['high', 'none']);
+    component.onPrioritySelectionChange('low');
+    expect(component.draftFilters.priorities).toEqual(['low']);
+    component.onPrioritySelectionChange(null);
+    expect(component.draftFilters.priorities).toEqual([]);
+  });
 });

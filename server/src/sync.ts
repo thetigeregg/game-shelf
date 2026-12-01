@@ -266,6 +266,7 @@ async function applyGameOperation(
         'coverUrl', COALESCE(EXCLUDED.payload -> 'coverUrl', games.payload -> 'coverUrl'),
         'coverSource', COALESCE(EXCLUDED.payload -> 'coverSource', games.payload -> 'coverSource'),
         'customCoverUrl', COALESCE(EXCLUDED.payload -> 'customCoverUrl', games.payload -> 'customCoverUrl'),
+        'priority', COALESCE(EXCLUDED.payload -> 'priority', games.payload -> 'priority'),
         'websites', COALESCE(EXCLUDED.payload -> 'websites', games.payload -> 'websites'),
         'steamAppId', COALESCE(EXCLUDED.payload -> 'steamAppId', games.payload -> 'steamAppId'),
         'priceSource', COALESCE(EXCLUDED.payload -> 'priceSource', games.payload -> 'priceSource'),
@@ -705,6 +706,10 @@ function parseFiniteNumber(value: unknown): number {
   return Number.NaN;
 }
 
+function normalizeGamePriority(value: unknown): 'high' | 'medium' | 'low' | null {
+  return value === 'high' || value === 'medium' || value === 'low' ? value : null;
+}
+
 function normalizePriceSource(
   value: unknown
 ): 'steam_store' | 'playstation_store' | 'nintendo_eshop' | 'psprices' | null {
@@ -1039,6 +1044,7 @@ function normalizeGamePayload(
   const hasCoverUrl = Object.prototype.hasOwnProperty.call(payload, 'coverUrl');
   const hasCoverSource = Object.prototype.hasOwnProperty.call(payload, 'coverSource');
   const hasCustomCoverUrl = Object.prototype.hasOwnProperty.call(payload, 'customCoverUrl');
+  const hasPriority = Object.prototype.hasOwnProperty.call(payload, 'priority');
   const priceSource = normalizePriceSource(payload.priceSource);
   const priceFetchedAt = normalizeFetchedAt(payload.priceFetchedAt);
   const hltbFetchedAt = normalizeFetchedAt(payload.hltbFetchedAt);
@@ -1090,6 +1096,7 @@ function normalizeGamePayload(
     ...(hasCoverUrl ? { coverUrl } : {}),
     ...(hasCoverSource ? { coverSource } : {}),
     ...(hasCustomCoverUrl ? { customCoverUrl } : {}),
+    ...(hasPriority ? { priority: normalizeGamePriority(payload.priority) } : {}),
     notes,
     mobyScore,
     mobygamesGameId,

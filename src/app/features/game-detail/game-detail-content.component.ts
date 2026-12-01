@@ -30,10 +30,21 @@ import {
   IonToolbar,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { add, ban, chevronDown, star, starHalf, starOutline } from 'ionicons/icons';
+import {
+  add,
+  arrowDown,
+  ban,
+  chevronDown,
+  arrowUp,
+  remove,
+  star,
+  starHalf,
+  starOutline,
+} from 'ionicons/icons';
 import {
   GameCatalogResult,
   GameEntry,
+  GamePriority,
   GameRating,
   GameScreenshot,
   GameStatus,
@@ -43,6 +54,14 @@ import { Pagination, Zoom } from 'swiper/modules';
 import { PlatformCustomizationService } from '../../core/services/platform-customization.service';
 import { detectReviewSourceFromUrl } from '../../core/utils/url-host.util';
 import { getReviewScoreBand, ReviewScoreBand } from '../../core/utils/review-score-band';
+import {
+  GAME_PRIORITY_OPTIONS,
+  GamePriorityOption,
+  getGamePriorityOption,
+  isGamePriorityApplicable,
+  normalizeGamePriority,
+  resolveEffectiveGamePriority,
+} from '../../core/utils/game-priority.util';
 import { canOpenMetadataFilter } from './game-detail-metadata.utils';
 import { DetailMediaSlideComponent } from './detail-media-slide.component';
 import { toDetailMediaRenderUrl } from './detail-media-url.utils';
@@ -66,6 +85,8 @@ type HltbBreakdownSegment = {
 
 /** Sentinel select value for "no status": picking it clears the status. */
 const NO_STATUS_VALUE = 'none';
+/** Sentinel select value for "no priority": picking it clears the priority. */
+const NO_PRIORITY_VALUE = 'none';
 
 @Component({
   selector: 'app-game-detail-content',
@@ -115,6 +136,8 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
 
   @Output() statusChange = new EventEmitter<GameStatus | null | undefined>();
   @Output() clearStatus = new EventEmitter<void>();
+  /** Emits null when the priority is cleared. */
+  @Output() priorityChange = new EventEmitter<GamePriority | null>();
   @Output() editRating = new EventEmitter<void>();
   @Output() openTags = new EventEmitter<void>();
   @Output() developerClick = new EventEmitter<void>();
@@ -129,9 +152,13 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
   @ViewChild('storylineText') private storylineTextRef?: ElementRef<HTMLElement>;
   @ViewChild('statusSelect', { read: ElementRef })
   private statusSelectRef?: ElementRef<HTMLIonSelectElement>;
+  @ViewChild('prioritySelect', { read: ElementRef })
+  private prioritySelectRef?: ElementRef<HTMLIonSelectElement>;
   @ViewChild('titleText') private titleTextRef?: ElementRef<HTMLElement>;
 
   readonly noStatusValue = NO_STATUS_VALUE;
+  readonly noPriorityValue = NO_PRIORITY_VALUE;
+  readonly priorityOptions = GAME_PRIORITY_OPTIONS;
 
   detailTextExpanded = {
     summary: false,
@@ -168,7 +195,7 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
   private readonly ngZone = inject(NgZone, { optional: true });
 
   constructor() {
-    addIcons({ add, ban, chevronDown, star, starHalf, starOutline });
+    addIcons({ add, arrowDown, arrowUp, ban, chevronDown, remove, star, starHalf, starOutline });
   }
 
   ngAfterViewInit(): void {
@@ -556,6 +583,38 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
     }
 
     this.emitStatusChange(value);
+  }
+
+  /** Hidden for games the priority doesn't apply to, such as completed ones. */
+  get showPriority(): boolean {
+    return this.showLibrarySections && isGamePriorityApplicable(this.game as Partial<GameEntry>);
+  }
+
+  get selectedPriority(): GamePriorityOption | null {
+    const priority = resolveEffectiveGamePriority(this.game as Partial<GameEntry>);
+    return priority !== null ? getGamePriorityOption(priority) : null;
+  }
+
+  get prioritySelectValue(): GamePriority | typeof NO_PRIORITY_VALUE {
+    return this.selectedPriority?.value ?? NO_PRIORITY_VALUE;
+  }
+
+  /** Resets the hidden select first, for the same reason as openStatusPicker. */
+  openPriorityPicker(): void {
+    const select = this.prioritySelectRef?.nativeElement;
+    if (!select) {
+      return;
+    }
+
+    select.value = this.prioritySelectValue;
+    void select.open();
+  }
+
+  onPrioritySelectChange(value: unknown): void {
+    const priority = normalizeGamePriority(value);
+    if (priority !== (this.selectedPriority?.value ?? null)) {
+      this.priorityChange.emit(priority);
+    }
   }
 
   get releaseDateLabel(): string | null {

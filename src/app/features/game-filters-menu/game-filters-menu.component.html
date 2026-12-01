@@ -18,6 +18,8 @@
         <ion-select-option value="createdAt:desc">Date added ↓</ion-select-option>
         <ion-select-option value="hltb:asc">Completion time ↑</ion-select-option>
         <ion-select-option value="hltb:desc">Completion time ↓</ion-select-option>
+        <ion-select-option value="priority:asc">Priority ↑</ion-select-option>
+        <ion-select-option value="priority:desc">Priority ↓</ion-select-option>
         <ion-select-option value="review:asc">Review score ↑</ion-select-option>
         <ion-select-option value="review:desc">Review score ↓</ion-select-option>
         @if (tasEnabled) {
@@ -96,6 +98,23 @@
         @for (status of statusOptions; track status) {
           <ion-select-option [value]="status">
             {{ getStatusLabel(status) }}
+          </ion-select-option>
+        }
+      </ion-select>
+    </ion-item>
+
+    <ion-item>
+      <ion-select
+        label="Priority"
+        labelPlacement="stacked"
+        placeholder="All priorities"
+        [multiple]="true"
+        [ngModel]="draftFilters.priorities"
+        (ngModelChange)="onPrioritySelectionChange($event)"
+      >
+        @for (priority of priorityOptions; track priority) {
+          <ion-select-option [value]="priority">
+            {{ getPriorityLabel(priority) }}
           </ion-select-option>
         }
       </ion-select>

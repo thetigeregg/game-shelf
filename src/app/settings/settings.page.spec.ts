@@ -153,6 +153,7 @@ function makeGameRow(overrides: Record<string, string> = {}): Record<string, str
     mobygamesGameId: '',
     metacriticScore: '',
     metacriticUrl: '',
+    priority: '',
     similarGameIgdbIds: '[]',
     status: '',
     rating: '',
@@ -805,6 +806,36 @@ describe('SettingsPage CSV review fields', () => {
     expect(setGameStatus.mock.invocationCallOrder[0]).toBeLessThan(timestampCallOrder);
     expect(setGameRating.mock.invocationCallOrder[0]).toBeLessThan(timestampCallOrder);
     expect(setGameNotes.mock.invocationCallOrder[0]).toBeLessThan(timestampCallOrder);
+  });
+
+  it('imports priority, accepts files without the column and rejects bad values', async () => {
+    const page = createPage();
+    const parse = async (
+      row: Record<string, string>
+    ): Promise<{ error: string | null; parsed: Record<string, unknown> | null }> => {
+      const csv = [Object.keys(row).join(','), Object.values(row).join(',')].join('\n');
+      return ((await page['parseImportCsv'](csv)) as never[])[0];
+    };
+
+    const withoutColumn = makeGameRow();
+    delete withoutColumn['priority'];
+    expect(await parse(withoutColumn)).toMatchObject({ error: null, parsed: { priority: null } });
+    expect((await parse(makeGameRow({ priority: 'max' }))).error).toBe('Invalid priority value.');
+
+    const preview = await parse(makeGameRow({ priority: 'high' }));
+    expect(preview).toMatchObject({ error: null, parsed: { priority: 'high' } });
+
+    const setGamePriority = vi.fn().mockResolvedValue(undefined);
+    page['gameShelfService'] = {
+      addGame: vi.fn().mockResolvedValue(undefined),
+      setGamePriority,
+      setGameTimestamps: vi.fn().mockResolvedValue(undefined),
+    };
+    page.importPreviewRows = [preview] as never;
+
+    await page.applyImport();
+
+    expect(setGamePriority).toHaveBeenCalledWith('1234', 19, 'high');
   });
 
   it('includes release date display settings in exported settings even when defaults are not stored', () => {

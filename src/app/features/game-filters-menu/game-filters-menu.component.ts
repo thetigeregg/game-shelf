@@ -37,6 +37,7 @@ import {
   GAME_RATING_VALUES,
   GameGroupByField,
   GameListFilters,
+  GamePriorityFilterOption,
   GameRatingFilterOption,
   GameStatusFilterOption,
   GameType,
@@ -52,6 +53,11 @@ import {
   normalizeReleaseStatusFilter,
   normalizeStringList,
 } from '../../core/utils/game-filter-utils';
+import {
+  GAME_PRIORITY_OPTIONS,
+  getGamePriorityFilterLabel,
+  normalizeGamePriorityFilterList,
+} from '../../core/utils/game-priority.util';
 import { isTasFeatureEnabled } from '../../core/config/runtime-config';
 
 type SortOption =
@@ -70,6 +76,8 @@ type SortOption =
   | 'ptas:desc'
   | 'price:asc'
   | 'price:desc'
+  | 'priority:asc'
+  | 'priority:desc'
   | 'review:asc'
   | 'review:desc'
   | 'metacritic:asc'
@@ -123,6 +131,11 @@ export class GameFiltersMenuComponent implements OnChanges {
     (status) => status !== 'none'
   );
   readonly ratingOptions: GameRatingFilterOption[] = ['none', ...GAME_RATING_VALUES];
+  readonly priorityOptions: GamePriorityFilterOption[] = [
+    'none',
+    ...GAME_PRIORITY_OPTIONS.map((option) => option.value),
+  ];
+  readonly getPriorityLabel = getGamePriorityFilterLabel;
   readonly compatibilityOptions: CompatibilityFilterOption[] = [
     'guaranteed',
     'perfect',
@@ -139,6 +152,7 @@ export class GameFiltersMenuComponent implements OnChanges {
     { value: 'genre', label: 'Genre' },
     { value: 'publisher', label: 'Publisher' },
     { value: 'releaseYear', label: 'Release Year' },
+    { value: 'priority', label: 'Priority' },
   ];
   readonly releaseStatusOptions: { value: ReleaseStatusFilterOption; label: string }[] = [
     { value: 'all', label: 'All' },
@@ -371,6 +385,18 @@ export class GameFiltersMenuComponent implements OnChanges {
     this.draftFilters = {
       ...this.draftFilters,
       statuses: normalized,
+    };
+    this.updateFilters();
+  }
+
+  onPrioritySelectionChange(
+    value: GamePriorityFilterOption[] | GamePriorityFilterOption | null | undefined
+  ): void {
+    this.draftFilters = {
+      ...this.draftFilters,
+      priorities: normalizeGamePriorityFilterList(
+        Array.isArray(value) ? value : value ? [value] : []
+      ),
     };
     this.updateFilters();
   }
@@ -613,6 +639,8 @@ export class GameFiltersMenuComponent implements OnChanges {
       (this.tasEnabled && (value === 'tas:asc' || value === 'tas:desc')) ||
       (this.showPtasSort && (value === 'ptas:asc' || value === 'ptas:desc')) ||
       (this.showPriceSort && (value === 'price:asc' || value === 'price:desc')) ||
+      value === 'priority:asc' ||
+      value === 'priority:desc' ||
       value === 'review:asc' ||
       value === 'review:desc' ||
       value === 'metacritic:asc' ||

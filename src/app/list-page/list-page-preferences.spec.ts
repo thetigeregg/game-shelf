@@ -61,6 +61,7 @@ describe('list-page-preferences', () => {
         excludedTags: ['__none__', 'Spoilers'],
         excludedCompatibility: ['incomplete', 'incomplete', 'invalid'],
         ratings: [1, 4.5, 5, 'none', 8],
+        priorities: ['high', 'none', 'high', 'max'],
         compatibility: ['perfect', 'playable', 'perfect', 'guaranteed', 'invalid'],
         hltbMainHoursMin: 25,
         hltbMainHoursMax: 10,
@@ -89,6 +90,7 @@ describe('list-page-preferences', () => {
       excludedGameTypes: [],
       excludedCompatibility: ['incomplete'],
       ratings: [1, 4.5, 5, 'none'],
+      priorities: ['high', 'none'],
       compatibility: ['perfect', 'playable', 'guaranteed'],
       hltbMainHoursMin: 10,
       hltbMainHoursMax: 25,
@@ -251,5 +253,16 @@ describe('list-page-preferences', () => {
     expect(normalizeListPageGroupBy('genre')).toBe('genre');
     expect(normalizeListPageGroupBy('not-a-group')).toBe('none');
     expect(normalizeListPageGroupBy(null)).toBe('none');
+  });
+
+  it('keeps priority sort and grouping on both lists', () => {
+    for (const listType of ['collection', 'wishlist'] as const) {
+      const filters = normalizeListPageStoredFilters({ sortField: 'priority' }, '__none__', {
+        listType,
+      });
+      expect(filters.sortField).toBe('priority');
+    }
+
+    expect(normalizeListPageGroupBy('priority')).toBe('priority');
   });
 });

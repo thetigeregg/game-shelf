@@ -28,6 +28,9 @@ vi.mock('ionicons/icons', () => ({
   add: {},
   ban: {},
   chevronDown: {},
+  arrowUp: {},
+  arrowDown: {},
+  remove: {},
   star: {},
   starHalf: {},
   starOutline: {},
@@ -289,6 +292,73 @@ describe('GameDetailContentComponent rating display', () => {
       component.openStatusPicker();
 
       expect(select.value).toBe('playing');
+      expect(select.open).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('priority picker', () => {
+    it('shows for library games the priority applies to', () => {
+      const component = createComponent();
+      component.context = 'library';
+
+      component.game = makeLibraryGame({ listType: 'collection', status: null });
+      expect(component.showPriority).toBe(true);
+
+      component.game = makeLibraryGame({ listType: 'collection', status: 'completed' });
+      expect(component.showPriority).toBe(false);
+
+      component.game = makeLibraryGame({ listType: 'collection', status: 'dropped' });
+      expect(component.showPriority).toBe(false);
+
+      component.game = makeLibraryGame({ listType: 'wishlist', status: 'completed' });
+      expect(component.showPriority).toBe(true);
+
+      component.context = 'explore';
+      expect(component.showPriority).toBe(false);
+    });
+
+    it('selects the current priority, or none', () => {
+      const component = createComponent();
+      component.context = 'library';
+      component.game = makeLibraryGame({ priority: 'medium' });
+
+      expect(component.selectedPriority?.label).toBe('Medium');
+      expect(component.prioritySelectValue).toBe('medium');
+
+      component.game = makeLibraryGame({ priority: null });
+      expect(component.selectedPriority).toBeNull();
+      expect(component.prioritySelectValue).toBe(component.noPriorityValue);
+    });
+
+    it('emits picks and clears, but not the value it already has', () => {
+      const component = createComponent();
+      component.context = 'library';
+      component.game = makeLibraryGame({ priority: 'low' });
+      const emit = vi.spyOn(component.priorityChange, 'emit');
+
+      component.onPrioritySelectChange('low');
+      expect(emit).not.toHaveBeenCalled();
+
+      component.onPrioritySelectChange('high');
+      component.onPrioritySelectChange(component.noPriorityValue);
+      expect(emit.mock.calls).toEqual([['high'], [null]]);
+    });
+
+    it('opens the hidden select reset to the current priority', () => {
+      const component = createComponent();
+      component.context = 'library';
+      component.game = makeLibraryGame({ priority: 'high' });
+
+      // Nothing rendered yet.
+      component.openPriorityPicker();
+
+      const select = { value: 'low', open: vi.fn(() => Promise.resolve()) };
+      (
+        component as unknown as { prioritySelectRef: { nativeElement: typeof select } }
+      ).prioritySelectRef = { nativeElement: select };
+      component.openPriorityPicker();
+
+      expect(select.value).toBe('high');
       expect(select.open).toHaveBeenCalledOnce();
     });
   });

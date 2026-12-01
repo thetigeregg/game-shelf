@@ -1058,6 +1058,55 @@ void test('sync game upsert SQL preserves unified pricing fields on conflict', a
   assert.equal(capturedInsertSql.includes("'coverUrl'"), true);
   assert.equal(capturedInsertSql.includes("'coverSource'"), true);
   assert.equal(capturedInsertSql.includes("'customCoverUrl'"), true);
+  assert.equal(
+    capturedInsertSql.includes(
+      "'priority', COALESCE(EXCLUDED.payload -> 'priority', games.payload -> 'priority')"
+    ),
+    true
+  );
+
+  await app.close();
+});
+
+void test('sync push normalizes priority and leaves a missing one out of the payload', async () => {
+  const app = await createSyncApp();
+  const push = async (fields: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/sync/push',
+      payload: {
+        operations: [
+          {
+            opId: `op-priority-${JSON.stringify(fields)}`,
+            entityType: 'game',
+            operation: 'upsert',
+            payload: {
+              igdbGameId: '126',
+              platformIgdbId: 6,
+              title: 'Game',
+              platform: 'PC (Microsoft Windows)',
+              listType: 'collection',
+              ...fields,
+            },
+            clientTimestamp: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+    });
+    assert.equal(response.statusCode, 200);
+    const body = JSON.parse(response.body) as {
+      results: Array<{ normalizedPayload?: Record<string, unknown> }>;
+    };
+    return body.results[0]?.normalizedPayload ?? {};
+  };
+
+  for (const priority of ['high', 'medium', 'low', null]) {
+    assert.equal((await push({ priority }))['priority'], priority);
+  }
+
+  assert.equal((await push({ priority: 'max' }))['priority'], null);
+  // An outdated client sends no priority: the upsert must see it as absent, not cleared.
+  assert.equal('priority' in (await push({})), false);
 
   await app.close();
 });

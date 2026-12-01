@@ -12,6 +12,7 @@ import {
   GameListFilters,
   GameWebsite,
   GameListView,
+  GamePriority,
   GameRating,
   GameStatus,
   ListType,
@@ -27,6 +28,10 @@ import {
   normalizeReleaseStatusFilter,
   normalizeStringList,
 } from '../utils/game-filter-utils';
+import {
+  normalizeGamePriority,
+  normalizeGamePriorityFilterList,
+} from '../utils/game-priority.util';
 import { detectReviewSourceFromUrl, sanitizeExternalHttpUrlString } from '../utils/url-host.util';
 import { SYNC_OUTBOX_WRITER, SyncOutboxWriter } from './sync-outbox-writer';
 import { HtmlSanitizerService } from '../security/html-sanitizer.service';
@@ -326,6 +331,7 @@ export class LocalGameRepository implements GameRepository {
       releaseYear: result.releaseYear,
       status: null,
       rating: null,
+      priority: null,
       listType: targetList,
       enteredCollectionAt: targetList === 'collection' ? now : null,
       createdAt: now,
@@ -516,6 +522,29 @@ export class LocalGameRepository implements GameRepository {
     const updated: GameEntry = {
       ...existing,
       rating: this.normalizeRating(rating),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await this.withOutboxTransaction(['games'], () =>
+      this.engine.putGame(updated).then(() => this.queueGameUpsert(updated))
+    );
+    return updated;
+  }
+
+  async setGamePriority(
+    igdbGameId: string,
+    platformIgdbId: number,
+    priority: GamePriority | null
+  ): Promise<GameEntry | undefined> {
+    const existing = await this.exists(igdbGameId, platformIgdbId);
+
+    if (existing?.id === undefined) {
+      return undefined;
+    }
+
+    const updated: GameEntry = {
+      ...existing,
+      priority: normalizeGamePriority(priority),
       updatedAt: new Date().toISOString(),
     };
 
@@ -1751,7 +1780,8 @@ export class LocalGameRepository implements GameRepository {
       value === 'tag' ||
       value === 'genre' ||
       value === 'publisher' ||
-      value === 'releaseYear'
+      value === 'releaseYear' ||
+      value === 'priority'
     ) {
       return value;
     }
@@ -1786,6 +1816,7 @@ export class LocalGameRepository implements GameRepository {
     const excludedGameTypes = normalizeGameTypeList(source.excludedGameTypes);
     const excludedCompatibility = normalizeCompatibilityFilterList(source.excludedCompatibility);
     const ratings = normalizeGameRatingFilterList(source.ratings);
+    const priorities = normalizeGamePriorityFilterList(source.priorities);
     const compatibility = normalizeCompatibilityFilterList(source.compatibility);
     const hltbMainHoursMin = normalizeNonNegativeNumber(source.hltbMainHoursMin);
     const hltbMainHoursMax = normalizeNonNegativeNumber(source.hltbMainHoursMax);
@@ -1817,6 +1848,7 @@ export class LocalGameRepository implements GameRepository {
       excludedGameTypes,
       excludedCompatibility,
       ratings,
+      priorities,
       compatibility,
       hltbMainHoursMin:
         hltbMainHoursMin !== null &&
@@ -1852,6 +1884,7 @@ export class LocalGameRepository implements GameRepository {
       (value === 'price' && listType === 'wishlist') ||
       (value === 'releasingSoon' && listType === 'wishlist') ||
       value === 'metacritic' ||
+      value === 'priority' ||
       value === 'platform'
     ) {
       return value;

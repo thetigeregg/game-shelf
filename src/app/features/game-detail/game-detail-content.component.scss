@@ -161,7 +161,8 @@
   cursor: pointer;
 }
 
-.detail-status-chip ion-icon {
+.detail-status-chip ion-icon,
+.detail-priority-chip ion-icon {
   font-size: 1rem;
 }
 
@@ -177,6 +178,16 @@
   background: var(--ion-color-primary);
 }
 
+.detail-priority-chip-set {
+  border-color: color-mix(in srgb, var(--detail-priority-color) 50%, transparent);
+  background: color-mix(in srgb, var(--detail-priority-color) 14%, transparent);
+}
+
+.detail-priority-icon {
+  color: var(--detail-priority-color);
+}
+
+.detail-priority-select,
 .detail-status-select {
   display: none;
 }

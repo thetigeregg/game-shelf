@@ -86,6 +86,15 @@ ion-item-sliding ion-item {
   justify-content: flex-end;
 }
 
+.priority-indicator {
+  font-size: 1.1rem;
+
+  // The rating and status that may follow; status brings its own margin.
+  & + .rating-indicator {
+    margin-left: 6px;
+  }
+}
+
 .status-indicator {
   min-height: 20px;
   margin-left: 8px;

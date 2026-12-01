@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildProxyImageUrl,
+  buildThumbImageUrl,
   isDataOrBlobUrl,
   normalizeImageSourceUrl,
   toProxyEligibleImageUrl,
@@ -62,5 +63,31 @@ describe('image-url utils', () => {
     expect(isDataOrBlobUrl('data:image/png;base64,AAA')).toBe(true);
     expect(isDataOrBlobUrl('blob:https://example.com/id')).toBe(true);
     expect(isDataOrBlobUrl('https://example.com/image.jpg')).toBe(false);
+  });
+
+  it('proxies small TheGamesDB box art for thumbs', () => {
+    const small = 'https://cdn.thegamesdb.net/images/small/boxart/front/1-1.jpg';
+
+    for (const size of ['original', 'large', 'medium', 'small']) {
+      expect(
+        buildThumbImageUrl(
+          `https://cdn.thegamesdb.net/images/${size}/boxart/front/1-1.jpg`,
+          'https://api.example.com'
+        )
+      ).toBe(`https://api.example.com/v1/images/proxy?url=${encodeURIComponent(small)}`);
+    }
+  });
+
+  it('keeps other thumbs direct and rejects unusable sources', () => {
+    const api = 'https://api.example.com';
+
+    expect(
+      buildThumbImageUrl('https://images.igdb.com/igdb/image/upload/t_cover_big/a.jpg', api)
+    ).toBe('https://images.igdb.com/igdb/image/upload/t_cover_big_2x/a.jpg');
+    expect(buildThumbImageUrl('data:image/png;base64,AAA', api)).toBe('data:image/png;base64,AAA');
+    expect(buildThumbImageUrl('https://example.com/a.jpg', api)).toBe('https://example.com/a.jpg');
+    expect(buildThumbImageUrl(null, api)).toBeNull();
+    expect(buildThumbImageUrl('  ', api)).toBeNull();
+    expect(buildThumbImageUrl('javascript:alert(1)', api)).toBeNull();
   });
 });

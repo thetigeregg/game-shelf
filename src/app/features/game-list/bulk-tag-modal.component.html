@@ -1,0 +1,42 @@
+<ion-modal [isOpen]="isOpen" (didDismiss)="dismiss.emit()">
+  <ng-template>
+    <ion-header>
+      <ion-toolbar>
+        <ion-buttons slot="start">
+          <ion-button (click)="dismiss.emit()">Cancel</ion-button>
+        </ion-buttons>
+        <ion-title>Set Tags</ion-title>
+        <ion-buttons slot="end">
+          <ion-button [strong]="true" [disabled]="!hasChanges" (click)="onApply()">
+            Apply
+          </ion-button>
+        </ion-buttons>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content class="gs-safe-bottom">
+      <p class="bulk-tag-hint">
+        {{ games.length }} selected game{{ games.length === 1 ? '' : 's' }}. Tags you don't change
+        stay as they are.
+      </p>
+      <ion-list>
+        @for (row of rows; track row.tagId) {
+          <ion-item>
+            <ion-checkbox
+              labelPlacement="end"
+              justify="start"
+              [checked]="row.state === 'checked'"
+              [indeterminate]="row.state === 'mixed'"
+              (ionChange)="onRowToggle(row, $event)"
+            >
+              <div class="bulk-tag-name">{{ row.name }}</div>
+              <div class="bulk-tag-detail" [class.bulk-tag-detail-changed]="isRowChanged(row)">
+                {{ describeRow(row) }}
+              </div>
+            </ion-checkbox>
+          </ion-item>
+        }
+      </ion-list>
+    </ion-content>
+  </ng-template>
+</ion-modal>

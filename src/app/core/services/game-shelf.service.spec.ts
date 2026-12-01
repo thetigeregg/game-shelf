@@ -43,6 +43,7 @@ describe('GameShelfService', () => {
       setGameRating: vi.fn(),
       setGamePriority: vi.fn(),
       setGameTags: vi.fn(),
+      updateGameTags: vi.fn(),
       setGameNotes: vi.fn(),
       setGameCustomCover: vi.fn(),
       promoteLegacyCoverToCustomCover: vi.fn(),
@@ -3567,16 +3568,24 @@ describe('GameShelfService', () => {
     expect(repository.listByType).toHaveBeenCalledTimes(1);
 
     repository.listByType.mockClear();
-    repository.setGameTags.mockResolvedValueOnce(base).mockResolvedValueOnce(undefined);
+    repository.listTags.mockResolvedValue([
+      { id: 1, name: 'Backlog', color: '#111111', createdAt: 'x', updatedAt: 'x' },
+    ]);
+    repository.updateGameTags.mockResolvedValueOnce(base).mockResolvedValueOnce(undefined);
     await expect(
-      service.setGameTagsForGames(
+      service.updateGameTagsForGames(
         [
           { igdbGameId: '123', platformIgdbId: 130 },
           { igdbGameId: '456', platformIgdbId: 6 },
         ],
-        [1]
+        { addTagIds: [1, 99], removeTagIds: [2] }
       )
     ).rejects.toThrow('Game entry no longer exists (456:6).');
+    // Tag 99 no longer exists, so it isn't added.
+    expect(repository.updateGameTags).toHaveBeenCalledWith('123', 130, {
+      addTagIds: [1],
+      removeTagIds: [2],
+    });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(repository.listByType).toHaveBeenCalledTimes(1);
 

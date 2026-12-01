@@ -54,6 +54,7 @@ vi.mock('@ionic/angular', () => {
     IonFabButton: Stub,
     IonFabList: Stub,
     IonInput: Stub,
+    IonCheckbox: Stub,
     IonMenu: Stub,
     IonSplitPane: Stub,
     IonInfiniteScroll: Stub,
@@ -697,74 +698,93 @@ describe('game-list review actions', () => {
     expect(presentToast).toHaveBeenCalledWith('Status updated.');
   });
 
-  it('sets tags for selected games using batched service call', async () => {
-    const page = Object.create(GameListComponent.prototype) as GameListComponent & {
-      displayedGames: GameEntry[];
-      selectedGameKeys: Set<string>;
-    };
-    const first = createGame({ igdbGameId: '30', platformIgdbId: 6 });
-    const second = createGame({ igdbGameId: '31', platformIgdbId: 130 });
-    const setGameTagsForGames = vi.fn().mockResolvedValue(undefined);
-    const listTags = vi.fn().mockResolvedValue([
-      {
-        id: 1,
-        name: 'Favorite',
-        color: '#ff0000',
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
-      {
-        id: 2,
-        name: 'Backlog',
-        color: '#00ff00',
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
-    ]);
-    const clearSelectionMode = vi.fn();
-    const presentToast = vi.fn(() => Promise.resolve(undefined));
-    const alertController = {
-      create: vi.fn(
-        (options: {
-          buttons: Array<{
-            role?: string;
-            handler?: (value: string[] | string | null | undefined) => void;
-          }>;
-        }) =>
-          Promise.resolve({
-            present: vi.fn(() => Promise.resolve()),
-            onDidDismiss: vi.fn(() => {
-              const confirmButton = options.buttons.find((button) => button.role === 'confirm');
-              confirmButton?.handler?.(['1', '2']);
-              return Promise.resolve({ role: 'confirm' });
-            }),
-          })
-      ),
-    };
+  describe('bulk tags', () => {
+    const tag = { id: 1, name: 'Favorite', color: '#ff0000', createdAt: 'x', updatedAt: 'x' };
+    const changes = { addTagIds: [1], removeTagIds: [2] };
 
-    Object.assign(page, {
-      displayedGames: [first, second],
-      selectedGameKeys: new Set(['30::6', '31::130']),
-      gameShelfService: { listTags, setGameTagsForGames },
-      alertController,
-      clearSelectionMode,
-      presentToast,
-      debugLogService: { trace: vi.fn() },
+    function setup(tags: unknown[] = [tag]) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const games = [
+        createGame({ igdbGameId: '30', platformIgdbId: 6 }),
+        createGame({ igdbGameId: '31', platformIgdbId: 130 }),
+      ];
+      const mocks = {
+        listTags: vi.fn().mockResolvedValue(tags),
+        updateGameTagsForGames: vi.fn().mockResolvedValue(undefined),
+        clearSelectionMode: vi.fn(),
+        presentToast: vi.fn(() => Promise.resolve(undefined)),
+      };
+      Object.assign(page, {
+        displayedGames: games,
+        selectedGameKeys: new Set(['30::6', '31::130']),
+        gameShelfService: mocks,
+        clearSelectionMode: mocks.clearSelectionMode,
+        presentToast: mocks.presentToast,
+        changeDetectorRef: { markForCheck: vi.fn() },
+        debugLogService: { trace: vi.fn() },
+        isBulkTagModalOpen: false,
+      });
+      return { page, games, ...mocks };
+    }
+
+    it('opens the picker on the selected games, then applies only the changes', async () => {
+      const t = setup();
+      await t.page.setTagsForSelectedGames();
+
+      expect(t.page.isBulkTagModalOpen).toBe(true);
+      expect(t.page.hasSelectedGameModalOpen).toBe(true);
+      expect(t.page.bulkTagModalTags).toEqual([tag]);
+      expect(t.page.bulkTagModalGames).toEqual(t.games);
+      expect(t.updateGameTagsForGames).not.toHaveBeenCalled();
+
+      await t.page.applyBulkTagChanges(changes);
+
+      expect(t.page.isBulkTagModalOpen).toBe(false);
+      expect(t.updateGameTagsForGames).toHaveBeenCalledWith(
+        [
+          { igdbGameId: '30', platformIgdbId: 6 },
+          { igdbGameId: '31', platformIgdbId: 130 },
+        ],
+        changes
+      );
+      expect(t.clearSelectionMode).toHaveBeenCalledOnce();
+      expect(t.presentToast).toHaveBeenCalledExactlyOnceWith('Tags updated.');
     });
 
-    await (
-      page as unknown as { setTagsForSelectedGames: () => Promise<void> }
-    ).setTagsForSelectedGames();
+    it('changes nothing when cancelled', async () => {
+      const t = setup();
+      await t.page.setTagsForSelectedGames();
+      t.page.closeBulkTagModal();
 
-    expect(setGameTagsForGames).toHaveBeenCalledWith(
-      [
-        { igdbGameId: '30', platformIgdbId: 6 },
-        { igdbGameId: '31', platformIgdbId: 130 },
-      ],
-      [1, 2]
-    );
-    expect(clearSelectionMode).toHaveBeenCalledOnce();
-    expect(presentToast).toHaveBeenCalledWith('Tags updated.');
+      expect(t.page.isBulkTagModalOpen).toBe(false);
+      expect(t.updateGameTagsForGames).not.toHaveBeenCalled();
+      expect(t.clearSelectionMode).not.toHaveBeenCalled();
+    });
+
+    it('does not open without tags or selected games', async () => {
+      const noTags = setup([]);
+      await noTags.page.setTagsForSelectedGames();
+      expect(noTags.page.isBulkTagModalOpen).toBe(false);
+      expect(noTags.presentToast).toHaveBeenCalledWith('Create a tag first from the Tags page.');
+
+      const noGames = setup();
+      Object.assign(noGames.page, { selectedGameKeys: new Set() });
+      await noGames.page.setTagsForSelectedGames();
+      expect(noGames.page.isBulkTagModalOpen).toBe(false);
+    });
+
+    it('reports a failed update and keeps the selection for a retry', async () => {
+      const t = setup();
+      t.updateGameTagsForGames.mockRejectedValueOnce(new Error('gone'));
+      await t.page.setTagsForSelectedGames();
+      await t.page.applyBulkTagChanges(changes);
+
+      expect(t.presentToast).toHaveBeenCalledExactlyOnceWith(
+        'Unable to update tags for every selected game.',
+        'danger'
+      );
+      expect(t.clearSelectionMode).not.toHaveBeenCalled();
+    });
   });
 
   it('single review refresh allows unsupported legacy platforms and uses review messages', async () => {
@@ -1238,6 +1258,7 @@ describe('game-list review actions', () => {
       'isExternalMetadataModalOpen',
       'isEmulatorJsModalOpen',
       'isNotesModalOpen',
+      'isBulkTagModalOpen',
     ] as const;
     const page = Object.create(GameListComponent.prototype) as GameListComponent;
     const closeAll = (): void => {

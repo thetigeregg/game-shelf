@@ -23,6 +23,7 @@ import {
   GameTag,
   ListType,
   Tag,
+  TagChanges,
   TagSummary,
 } from '../models/game.models';
 import { SyncEventsService } from './sync-events.service';
@@ -1396,16 +1397,20 @@ export class GameShelfService {
     return this.attachTags([updated], tags)[0];
   }
 
-  async setGameTagsForGames(games: readonly GameIdentity[], tagIds: number[]): Promise<void> {
+  /** Adds and removes tags on each game; tags in neither list are left alone. */
+  async updateGameTagsForGames(games: readonly GameIdentity[], changes: TagChanges): Promise<void> {
     let mutatedAny = false;
 
     try {
+      // A tag deleted while the picker was open must not be added back as a dangling id.
+      const tagIds = new Set((await this.repository.listTags()).map((tag) => tag.id));
+      const addTagIds = changes.addTagIds.filter((tagId) => tagIds.has(tagId));
+
       for (const game of games) {
-        const updated = await this.repository.setGameTags(
-          game.igdbGameId,
-          game.platformIgdbId,
-          tagIds
-        );
+        const updated = await this.repository.updateGameTags(game.igdbGameId, game.platformIgdbId, {
+          addTagIds,
+          removeTagIds: changes.removeTagIds,
+        });
 
         if (!updated) {
           throw new Error(

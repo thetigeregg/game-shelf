@@ -11,6 +11,7 @@ import {
   GameStatus,
   ListType,
   Tag,
+  TagChanges,
 } from '../models/game.models';
 
 export interface GameRepository {
@@ -49,6 +50,11 @@ export interface GameRepository {
     igdbGameId: string,
     platformIgdbId: number,
     priority: GamePriority | null
+  ): Promise<GameEntry | undefined>;
+  updateGameTags(
+    igdbGameId: string,
+    platformIgdbId: number,
+    changes: TagChanges
   ): Promise<GameEntry | undefined>;
   setGameTags(
     igdbGameId: string,

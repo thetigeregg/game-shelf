@@ -646,6 +646,32 @@ describe('LocalGameRepository', () => {
     expect(stored?.tagIds).toEqual([2, 3]);
   });
 
+  it('adds and removes tags while keeping the others', async () => {
+    await repository.upsertFromCatalog(mario, 'collection');
+    await repository.setGameTags('101', 18, [1, 2, 3]);
+
+    await repository.updateGameTags('101', 18, { addTagIds: [2, 4], removeTagIds: [1, 9] });
+
+    expect((await repository.exists('101', 18))?.tagIds).toEqual([2, 3, 4]);
+  });
+
+  it('does not write or sync a game whose tags already match the changes', async () => {
+    await repository.upsertFromCatalog(mario, 'collection');
+    const before = await repository.setGameTags('101', 18, [1, 2]);
+    const setGameTags = vi.spyOn(repository, 'setGameTags');
+
+    const result = await repository.updateGameTags('101', 18, {
+      addTagIds: [1],
+      removeTagIds: [9],
+    });
+
+    expect(setGameTags).not.toHaveBeenCalled();
+    expect(result?.updatedAt).toBe(before?.updatedAt);
+    expect(
+      await repository.updateGameTags('999', 999, { addTagIds: [1], removeTagIds: [] })
+    ).toBeUndefined();
+  });
+
   it('stores and resets custom metadata without overwriting IGDB metadata', async () => {
     await repository.upsertFromCatalog(mario, 'collection');
 

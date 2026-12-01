@@ -1210,6 +1210,28 @@ describe('game-list review actions', () => {
     expect(presentToast).toHaveBeenCalledWith('Game image updated.');
   });
 
+  it('shows box art options through the image proxy but saves the original URL', async () => {
+    const page = Object.create(GameListComponent.prototype) as GameListComponent;
+    const url = 'https://cdn.thegamesdb.net/images/large/boxart/front/25718-1.jpg';
+    const game = { igdbGameId: '10148', platformIgdbId: 46 } as GameEntry;
+    const setGameCustomCover = vi.fn().mockResolvedValue(game);
+    Object.assign(page, {
+      selectedGame: game,
+      gameShelfService: { setGameCustomCover },
+      applyUpdatedGame: vi.fn(),
+      presentToast: vi.fn().mockResolvedValue(undefined),
+      closeImagePickerModal: vi.fn(),
+    });
+
+    expect(page.getBoxArtOptionSrc(url)).toContain(
+      `/v1/images/proxy?url=${encodeURIComponent(url)}`
+    );
+    expect(page.getBoxArtOptionSrc('javascript:alert(1)')).toBe('assets/icon/placeholder.png');
+
+    await page.applySelectedImage(url);
+    expect(setGameCustomCover).toHaveBeenCalledWith('10148', 46, url);
+  });
+
   it('single pricing refresh is blocked for non-wishlist games', async () => {
     const page = Object.create(GameListComponent.prototype) as GameListComponent & {
       selectedGame: GameEntry | null;

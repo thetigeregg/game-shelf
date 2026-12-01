@@ -1130,7 +1130,7 @@
                   class="box-art-option"
                   (click)="applySelectedImage(imageUrl)"
                 >
-                  <img [src]="imageUrl" alt="Box art option" />
+                  <img [src]="getBoxArtOptionSrc(imageUrl)" alt="Box art option" loading="lazy" />
                 </ion-button>
               </ion-col>
             }

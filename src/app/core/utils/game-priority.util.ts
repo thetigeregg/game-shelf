@@ -48,13 +48,18 @@ export function getGamePriorityFilterLabel(priority: GamePriorityFilterOption): 
   return priority === 'none' ? 'None' : (getGamePriorityOption(priority)?.label ?? priority);
 }
 
+/** Completed or dropped: worth a rating, but no longer something to prioritize. */
+export function isDoneGameStatus(status: GameEntry['status']): boolean {
+  return status === 'completed' || status === 'dropped';
+}
+
 /** Every wishlist game, and collection games the user isn't done with. */
 export function isGamePriorityApplicable(game: GamePriorityFields): boolean {
   if (game.listType === 'wishlist') {
     return true;
   }
 
-  return game.listType === 'collection' && game.status !== 'completed' && game.status !== 'dropped';
+  return game.listType === 'collection' && !isDoneGameStatus(game.status);
 }
 
 /**

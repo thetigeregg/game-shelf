@@ -317,6 +317,24 @@ describe('GameDetailContentComponent rating display', () => {
       expect(component.showPriority).toBe(false);
     });
 
+    it('shows the rating only for completed and dropped games, in place of the priority', () => {
+      const component = createComponent();
+      component.context = 'library';
+
+      for (const status of [null, 'playing', 'wantToPlay', 'paused', 'replay'] as const) {
+        component.game = makeLibraryGame({ listType: 'collection', status, rating: 4 });
+        expect([component.showRating, component.showPriority]).toEqual([false, true]);
+      }
+
+      for (const status of ['completed', 'dropped'] as const) {
+        component.game = makeLibraryGame({ listType: 'collection', status });
+        expect([component.showRating, component.showPriority]).toEqual([true, false]);
+      }
+
+      component.context = 'explore';
+      expect(component.showRating).toBe(false);
+    });
+
     it('selects the current priority, or none', () => {
       const component = createComponent();
       component.context = 'library';

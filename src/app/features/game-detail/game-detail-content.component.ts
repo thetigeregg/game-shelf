@@ -58,6 +58,7 @@ import {
   GAME_PRIORITY_OPTIONS,
   GamePriorityOption,
   getGamePriorityOption,
+  isDoneGameStatus,
   isGamePriorityApplicable,
   normalizeGamePriority,
   resolveEffectiveGamePriority,
@@ -533,6 +534,11 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
 
     const value = (this.game as Partial<GameEntry>).rating;
     return value ?? undefined;
+  }
+
+  /** Only games the user is done with get rated, so the chip stays out of the way until then. */
+  get showRating(): boolean {
+    return isDoneGameStatus(this.statusValue);
   }
 
   get ratingLabel(): string {

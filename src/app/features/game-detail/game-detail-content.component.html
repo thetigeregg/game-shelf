@@ -103,23 +103,25 @@
                 <ion-icon name="chevron-down" aria-hidden="true"></ion-icon>
               </button>
             }
-            <button
-              type="button"
-              class="detail-chip detail-rating-chip"
-              [attr.aria-label]="
-                ratingValue !== undefined
-                  ? 'Your rating: ' + ratingLabel + ' of 5. Edit rating'
-                  : 'Set rating'
-              "
-              (click)="editRating.emit()"
-            >
-              @for (icon of ratingStars; track $index) {
-                <ion-icon [name]="icon" aria-hidden="true"></ion-icon>
-              }
-              <span class="detail-rating-value">
-                {{ ratingValue !== undefined ? ratingLabel : 'Rate' }}
-              </span>
-            </button>
+            @if (showRating) {
+              <button
+                type="button"
+                class="detail-chip detail-rating-chip"
+                [attr.aria-label]="
+                  ratingValue !== undefined
+                    ? 'Your rating: ' + ratingLabel + ' of 5. Edit rating'
+                    : 'Set rating'
+                "
+                (click)="editRating.emit()"
+              >
+                @for (icon of ratingStars; track $index) {
+                  <ion-icon [name]="icon" aria-hidden="true"></ion-icon>
+                }
+                <span class="detail-rating-value">
+                  {{ ratingValue !== undefined ? ratingLabel : 'Rate' }}
+                </span>
+              </button>
+            }
             <button
               type="button"
               class="detail-tags-button"

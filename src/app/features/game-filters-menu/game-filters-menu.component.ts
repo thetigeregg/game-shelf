@@ -132,8 +132,8 @@ export class GameFiltersMenuComponent implements OnChanges {
   );
   readonly ratingOptions: GameRatingFilterOption[] = ['none', ...GAME_RATING_VALUES];
   readonly priorityOptions: GamePriorityFilterOption[] = [
-    'none',
     ...GAME_PRIORITY_OPTIONS.map((option) => option.value),
+    'none',
   ];
   readonly getPriorityLabel = getGamePriorityFilterLabel;
   readonly compatibilityOptions: CompatibilityFilterOption[] = [

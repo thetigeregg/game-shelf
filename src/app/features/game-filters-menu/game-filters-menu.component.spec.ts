@@ -341,10 +341,10 @@ describe('GameFiltersMenuComponent', () => {
     expect(groupSpy).toHaveBeenCalledWith('priority');
 
     expect(component.priorityOptions.map((option) => component.getPriorityLabel(option))).toEqual([
-      'None',
       'High',
       'Medium',
       'Low',
+      'None',
     ]);
 
     component.onPrioritySelectionChange(['high', 'none']);

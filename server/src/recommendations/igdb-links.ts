@@ -29,7 +29,12 @@ interface SignalledGame {
  */
 export function buildIgdbLinkEvidence(
   games: NormalizedGameRecord[],
-  signalModel: TasteSignalModel
+  signalModel: TasteSignalModel,
+  /**
+   * Games that became candidates *because* of a link to a liked game. Their
+   * strongest liked link got them in, so only further links count as evidence.
+   */
+  selectedByLink: ReadonlySet<string> = new Set()
 ): Map<string, IgdbLinkEvidence> {
   // One entry per IGDB game: platform copies of a rated game average out.
   const signalled = new Map<string, SignalledGame>();
@@ -105,8 +110,10 @@ export function buildIgdbLinkEvidence(
     liked.sort(
       (left, right) => right.signal - left.signal || left.title.localeCompare(right.title, 'en')
     );
+    const entryLink = selectedByLink.has(gameId) ? liked.at(0) : undefined;
+    const linkCount = linked.size - (entryLink ? 1 : 0);
     evidence.set(gameId, {
-      score: sum / (linked.size + IGDB_LINK_SHRINKAGE),
+      score: (sum - (entryLink?.signal ?? 0)) / (linkCount + IGDB_LINK_SHRINKAGE),
       likedTitles: liked.slice(0, MAX_LIKED_TITLES).map((entry) => entry.title),
     });
   }

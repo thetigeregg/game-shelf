@@ -4,7 +4,12 @@ import { RecommendationService, RecommendationServiceOptions } from './service.j
 import { DiscoveryIgdbClient } from './discovery-igdb-client.js';
 import { RECOMMENDATION_SCORING_DEFAULTS } from './scoring-defaults.js';
 import { normalizeDbGameRow } from './normalize.js';
-import { DiscoverySource, NormalizedGameRecord } from './types.js';
+import {
+  DiscoverySource,
+  NormalizedGameRecord,
+  RankedRecommendationItem,
+  RecommendationLaneCollection,
+} from './types.js';
 
 const HOUR = 60 * 60 * 1000;
 type Candidate = Awaited<ReturnType<DiscoveryIgdbClient['fetchDiscoveryCandidatesByIds']>>[number];
@@ -18,8 +23,13 @@ interface StoredRow {
 function createHarness() {
   const rows = new Map<string, StoredRow>();
   const settings = new Map<string, string>();
+  const extra: Record<string, Record<string, unknown>> = {};
   const feeds: Record<DiscoverySource, string[]> = { popular: [], recent: [], similar: [] };
   const state = { now: Date.UTC(2026, 11, 1), similarFetches: 0, similarError: '', reverse: false };
+  let finalized: {
+    lanesByMode: Record<'NEUTRAL', RecommendationLaneCollection>;
+    recommendationsByMode: Record<'NEUTRAL', RankedRecommendationItem[]>;
+  } | null = null;
   const key = (id: string, platform: number): string => `${id}::${String(platform)}`;
   const addLibrary = (id: string, rating: number, similarGameIgdbIds: string[]): void => {
     rows.set(key(id, 6), {
@@ -40,7 +50,7 @@ function createHarness() {
       return {
         igdbGameId: id,
         platformIgdbId: Number(platform),
-        payload: { title: id },
+        payload: { title: id, ...extra[id] },
         source,
         sourceScore: 1,
       };
@@ -54,7 +64,10 @@ function createHarness() {
     getLatestSuccessfulRun: () => Promise.resolve(null),
     listRecommendationHistory: () => Promise.resolve(new Map()),
     createRun: () => Promise.resolve(1),
-    finalizeRunSuccess: () => Promise.resolve(),
+    finalizeRunSuccess: (params: typeof finalized) => {
+      finalized = params;
+      return Promise.resolve();
+    },
     markRunFailed: () => Promise.resolve(),
     listNormalizedGames: () => {
       const stored = [...rows.values()]
@@ -159,7 +172,12 @@ function createHarness() {
   };
 
   addLibrary('1', 5, ['100', '200']);
-  return { feeds, state, settings, rows, addLibrary, run, pool };
+  const result = () => {
+    assert.ok(finalized);
+    return finalized;
+  };
+
+  return { feeds, state, settings, rows, addLibrary, run, pool, options, extra, result };
 }
 
 void test('a similar game comes back after a feed relabelled and then dropped it', async () => {
@@ -263,4 +281,104 @@ void test('a new rating or a different row order alone does not refetch', async 
   h.addLibrary('5', 5, ['300']);
   await h.run(1);
   assert.equal(h.state.similarFetches, 2);
+});
+
+void test('ranked lanes keep the feeds when similar games win the whole top list', async () => {
+  const h = createHarness();
+  h.options.topLimit = 6;
+  h.options.laneLimit = 10;
+  // Keep the default link weight: tuning on so few ratings would zero it.
+  h.options.tuningMinRated = 99;
+  // Every similar game is linked to three loved games, so all outrank the feeds.
+  const similar = Array.from({ length: 8 }, (_, index) => String(500 + index));
+  for (const id of ['1', '2', '3', '4', '5']) {
+    h.addLibrary(id, 5, similar);
+  }
+  h.addLibrary('6', 1, []);
+  h.addLibrary('7', 2, []);
+  h.addLibrary('8', 3, []);
+  h.feeds.similar = similar.map((id) => `${id}::6`);
+  h.feeds.popular = ['601::6', '601::48', '602::6', '603::6'];
+  h.feeds.recent = ['701::6', '702::6', '703::6'];
+  await h.run();
+
+  const { lanesByMode, recommendationsByMode } = h.result();
+  const ids = (lane: RankedRecommendationItem[]): string[] => lane.map((item) => item.igdbGameId);
+  // The combined list is all similar, as it was in production.
+  assert.ok(ids(recommendationsByMode.NEUTRAL).every((id) => id.startsWith('5')));
+
+  const { blended, popular, recent } = lanesByMode.NEUTRAL;
+  assert.deepEqual(ids(popular).slice(0, 3).sort(), ['601', '602', '603']);
+  assert.deepEqual(ids(recent).slice(0, 3).sort(), ['701', '702', '703']);
+  assert.ok([...ids(popular), ...ids(recent)].every((id) => !id.startsWith('5')));
+  assert.equal(
+    ids(blended)
+      .slice(0, 5)
+      .filter((id) => id.startsWith('5')).length,
+    1
+  );
+});
+
+void test('a similar game with one link to a liked game gets no link boost', async () => {
+  const h = createHarness();
+  for (const [id, rating] of [
+    ['1', 5],
+    ['2', 5],
+    ['3', 4],
+    ['4', 2],
+    ['5', 1],
+  ] as const) {
+    h.addLibrary(id, rating, { '1': ['500', '501', '600'], '2': ['501'] }[id as string] ?? []);
+  }
+  h.feeds.similar = ['500::6', '501::6'];
+  h.feeds.popular = ['600::6'];
+  await h.run();
+
+  const boost = new Map(
+    h
+      .result()
+      .recommendationsByMode.NEUTRAL.map((item) => [
+        item.igdbGameId,
+        item.scoreComponents.igdbSimilar,
+      ])
+  );
+  assert.equal(boost.get('500'), 0);
+  assert.ok((boost.get('501') ?? 0) > 0);
+  // A feed game was not chosen for its link, so the same single link counts.
+  assert.ok((boost.get('600') ?? 0) > 0);
+});
+
+void test('ranked lanes hold back the third game of a series, whatever the spelling', async () => {
+  const h = createHarness();
+  h.options.diversityPenaltyWeight = 0;
+  h.options.explorationWeight = 0;
+  h.options.semanticWeight = 0;
+  // Many distinct themes keep the shared-tag penalty small, and critic scores
+  // put every Duel game above 604, so only the series limit can move 604 up.
+  const duel = (id: string, series: Record<string, string[]>): void => {
+    h.extra[id] = {
+      ...series,
+      themes: Array.from({ length: 30 }, (_, index) => `${id} theme ${String(index)}`),
+      reviewScore: 95,
+    };
+  };
+  duel('601', { franchises: ['Duel'] });
+  duel('602', { franchises: [' DUEL '] });
+  duel('603', { franchises: ['duel'], collections: ['Other'] });
+  h.extra['604'] = { reviewScore: 40 };
+  duel('605', { collections: ['Saga'] });
+  duel('606', { collections: ['SAGA'] });
+  duel('607', { collections: ['saga'] });
+  h.feeds.popular = ['601::6', '602::6', '603::6', '604::6', '605::6', '606::6', '607::6'];
+  await h.run();
+
+  const { lanesByMode, recommendationsByMode } = h.result();
+  const ids = (lane: RankedRecommendationItem[]): string[] => lane.map((item) => item.igdbGameId);
+  assert.equal(ids(recommendationsByMode.NEUTRAL).at(-1), '604');
+  for (const lane of [lanesByMode.NEUTRAL.popular, lanesByMode.NEUTRAL.blended]) {
+    const beforePlain = ids(lane).slice(0, ids(lane).indexOf('604'));
+    assert.equal(beforePlain.length, 4);
+    assert.equal(beforePlain.filter((id) => ['601', '602', '603'].includes(id)).length, 2);
+    assert.equal(ids(lane).length, 7);
+  }
 });

@@ -45,15 +45,10 @@ export const POPULARITY_FEED_SIGNALS: Readonly<Record<PopularityFeed, readonly n
   ],
 };
 
-/** IGDB's values for these only encode a position, so gaps between them mean nothing. */
-const RANK_ONLY_SIGNALS: readonly number[] = [
-  POPULARITY_TYPE.steamTopSellers,
-  POPULARITY_TYPE.steamMostWishlisted,
-];
-
 /**
- * A score averages a game's strongest signals. Two, so that a game can't reach
- * the top on one list alone, yet isn't marked down for lists it can't be on.
+ * A score averages a game's strongest signals. Two is the fewest that keeps a
+ * game from reaching the top on one list alone; each further signal makes
+ * IGDB's missing data count for more.
  */
 const SIGNALS_PER_SCORE = 2;
 
@@ -72,10 +67,9 @@ const NUMERIC_PATTERN = '^[0-9]+(\\.[0-9]+)?$';
  * Rebuilds every feed's scores (0-100) from the latest fetch of each popularity
  * type.
  *
- * Raw values can't be compared across types, so each is turned into a 0-1
- * strength within its type: half its log-scaled rank, half how close its value
- * is to the type's highest, so a runaway leader stays ahead. Games that have
- * dropped out of every list lose their score.
+ * Raw values can't be compared across types, so only a game's rank within each
+ * type counts. Ranks are log-scaled: the top of a list is worth far more than
+ * its tail. Games that have dropped out of every list lose their score.
  */
 export async function rebuildFeedScores(queryable: Queryable, now: Date): Promise<number> {
   const feedSignals = Object.entries(POPULARITY_FEED_SIGNALS).flatMap(([feed, signals]) =>
@@ -100,7 +94,7 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
         ON lf.popularity_type = gp.popularity_type
        AND lf.fetched_at = gp.fetched_at
       WHERE COALESCE(gp.calculated_at, gp.fetched_at)
-        > $4::timestamptz - make_interval(days => $5::integer)
+        > $3::timestamptz - make_interval(days => $4::integer)
     ),
     unreleased_hypes AS (
       SELECT
@@ -116,7 +110,7 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
         AND CASE
           WHEN BTRIM(COALESCE(g.payload->>'first_release_date', '')) ~ '^[0-9]+$'
           THEN BTRIM(g.payload->>'first_release_date')::bigint
-            > EXTRACT(EPOCH FROM $4::timestamptz)
+            > EXTRACT(EPOCH FROM $3::timestamptz)
           ELSE TRUE
         END
       GROUP BY g.igdb_game_id
@@ -126,29 +120,16 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
       UNION ALL
       SELECT game_id, ${String(HYPES_SIGNAL)}, value FROM unreleased_hypes WHERE value > 0
     ),
-    ranked AS (
-      SELECT
-        game_id,
-        signal,
-        LN(value) AS log_value,
-        LN(MIN(value) OVER (PARTITION BY signal)) AS log_lowest,
-        LN(MAX(value) OVER (PARTITION BY signal)) AS log_highest,
-        GREATEST(
-          0,
-          1 - LN((RANK() OVER (PARTITION BY signal ORDER BY value DESC))::double precision)
-            / LN(${String(RANK_FLOOR)}::double precision)
-        ) AS rank_strength
-      FROM signals
-    ),
     strengths AS (
       SELECT
         game_id,
         signal,
-        CASE
-          WHEN signal = ANY($3::integer[]) OR log_highest = log_lowest THEN rank_strength
-          ELSE (rank_strength + (log_value - log_lowest) / (log_highest - log_lowest)) / 2
-        END AS strength
-      FROM ranked
+        GREATEST(
+          0,
+          1 - LN((RANK() OVER (PARTITION BY signal ORDER BY value DESC))::double precision)
+            / LN(${String(RANK_FLOOR)}::double precision)
+        ) AS strength
+      FROM signals
     ),
     strongest_first AS (
       SELECT
@@ -180,7 +161,7 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
         )
     )
     INSERT INTO game_popularity_feed_scores AS fs (feed, game_id, score, signal_count, computed_at)
-    SELECT feed, game_id, score, signal_count, $4::timestamptz
+    SELECT feed, game_id, score, signal_count, $3::timestamptz
     FROM scored
     WHERE score > 0
     ON CONFLICT (feed, game_id)
@@ -192,7 +173,6 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
     [
       feedSignals.map((entry) => entry.feed),
       feedSignals.map((entry) => entry.signal),
-      RANK_ONLY_SIGNALS,
       now.toISOString(),
       MAX_SIGNAL_AGE_DAYS,
     ]

@@ -266,7 +266,7 @@ void test('runOnce resolves type ids, dedupes primitives, and rebuilds feed scor
 
   // Scores are rebuilt from exactly the rows this run fetched.
   assert.equal(rebuildParams.length, 1);
-  assert.equal(rebuildParams[0]?.[3], fetchedAt);
+  assert.equal(rebuildParams[0]?.[2], fetchedAt);
 
   assert.equal(pruneSql.length, 2);
   assert.ok(pruneSql[0]?.startsWith('delete from game_popularity_history'));

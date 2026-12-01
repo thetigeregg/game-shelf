@@ -13,7 +13,7 @@ export const SIMILAR_DISCOVERY_MAX_IDS = 250;
 /**
  * Games IGDB lists as similar to the user's liked library games, strongest
  * first: the "similar" discovery source. Popular and recent feeds know nothing
- * about the user; these are chosen from their own favourites.
+ * about the user; these are chosen from their own favorites.
  */
 export function buildSimilarDiscoverySeeds(params: {
   games: NormalizedGameRecord[];

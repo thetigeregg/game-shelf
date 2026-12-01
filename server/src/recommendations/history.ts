@@ -69,9 +69,9 @@ export interface RecommendationHistoryUpdate {
 
 /**
  * One history entry per game actually shown: the first page of every lane, per
- * runtime mode. Recording the whole top 200 penalised every candidate equally
+ * runtime mode. Recording the whole top 200 penalized every candidate equally
  * within a week, while recording only the top of the overall list let Hidden
- * Gems and Exploration (which reach deep into the ranking) repeat unpenalised.
+ * Gems and Exploration (which reach deep into the ranking) repeat unpenalized.
  */
 export function buildDisplayedHistoryUpdates(
   target: RecommendationTarget,

@@ -157,9 +157,12 @@ function createHarness() {
     discoveryClient: discoveryClient as never,
     nowProvider: () => state.now,
   });
-  const run = async (advanceHours = 0): Promise<string> => {
+  const run = async (
+    advanceHours = 0,
+    target: 'DISCOVERY' | 'WISHLIST' = 'DISCOVERY'
+  ): Promise<string> => {
     state.now += advanceHours * HOUR;
-    return (await service.rebuild({ target: 'DISCOVERY', force: false })).status;
+    return (await service.rebuild({ target, force: false })).status;
   };
   const pool = (): Record<string, unknown> => {
     const labels: Record<string, unknown> = {};
@@ -180,7 +183,7 @@ function createHarness() {
   return { feeds, state, settings, rows, addLibrary, run, pool, options, extra, result };
 }
 
-void test('a similar game comes back after a feed relabelled and then dropped it', async () => {
+void test('a similar game comes back after a feed relabeled and then dropped it', async () => {
   const h = createHarness();
   h.feeds.similar = ['100::6'];
   await h.run();
@@ -271,7 +274,7 @@ void test('a new rating or a different row order alone does not refetch', async 
   await h.run();
   assert.equal(h.state.similarFetches, 1);
 
-  // Shifts the mean-centred neutral point, so every weight changes.
+  // Shifts the mean-centered neutral point, so every weight changes.
   h.addLibrary('4', 1, []);
   await h.run(1);
   h.state.reverse = true;
@@ -310,7 +313,14 @@ void test('ranked lanes keep the feeds when similar games win the whole top list
   const { blended, popular, recent } = lanesByMode.NEUTRAL;
   assert.deepEqual(ids(popular).slice(0, 3).sort(), ['601', '602', '603']);
   assert.deepEqual(ids(recent).slice(0, 3).sort(), ['701', '702', '703']);
-  assert.ok([...ids(popular), ...ids(recent)].every((id) => !id.startsWith('5')));
+  // Similar games only appear once both feeds (six games) have run out.
+  for (const lane of [popular, recent]) {
+    assert.ok(
+      ids(lane)
+        .slice(0, 6)
+        .every((id) => !id.startsWith('5'))
+    );
+  }
   assert.equal(
     ids(blended)
       .slice(0, 5)
@@ -381,4 +391,111 @@ void test('ranked lanes hold back the third game of a series, whatever the spell
     assert.equal(beforePlain.filter((id) => ['601', '602', '603'].includes(id)).length, 2);
     assert.equal(ids(lane).length, 7);
   }
+});
+
+void test('a leftover similar row does not cost a list game its link boost', async () => {
+  const h = createHarness();
+  for (const [id, rating] of [
+    ['1', 5],
+    ['2', 5],
+    ['3', 4],
+    ['4', 2],
+    ['5', 1],
+  ] as const) {
+    h.addLibrary(id, rating, id === '1' ? ['500'] : []);
+  }
+  h.rows.set('500::48', {
+    igdb_game_id: '500',
+    platform_igdb_id: 48,
+    payload: { listType: 'wishlist', title: '500' },
+  });
+  const boost = async (): Promise<number | undefined> => {
+    await h.run(0, 'WISHLIST');
+    return h.result().recommendationsByMode.NEUTRAL.find((item) => item.igdbGameId === '500')
+      ?.scoreComponents.igdbSimilar;
+  };
+  const before = await boost();
+  h.rows.set('500::6', {
+    igdb_game_id: '500',
+    platform_igdb_id: 6,
+    payload: { listType: 'discovery', discoverySource: 'similar', title: '500' },
+  });
+
+  assert.ok((before ?? 0) > 0);
+  assert.equal(await boost(), before);
+});
+
+void test("lanes use a game's best platform row and rank each game once", async () => {
+  const h = createHarness();
+  // Fake embeddings score by position, so leave them out of it.
+  h.options.semanticWeight = 0;
+  h.options.explorationWeight = 0;
+  h.feeds.popular = ['601::6', '601::48', '602::6'];
+  await h.run();
+  // Critic data on one platform only: that row must represent the game.
+  const row = h.rows.get('601::48');
+  assert.ok(row);
+  row.payload['reviewScore'] = 95;
+  await h.run(1);
+
+  const popular = h.result().lanesByMode.NEUTRAL.popular;
+  assert.deepEqual(popular.map((item) => item.igdbGameId).sort(), ['601', '602']);
+  assert.equal(popular.find((item) => item.igdbGameId === '601')?.platformIgdbId, 48);
+});
+
+void test('Blended does not penalize feed games for resembling similar games', async () => {
+  const h = createHarness();
+  // Fake embeddings score by position, so leave them out of it.
+  h.options.semanticWeight = 0;
+  h.options.explorationWeight = 0;
+  h.feeds.popular = ['601::6'];
+  h.feeds.similar = ['501::6', '502::6'];
+  for (const id of ['501', '502', '601']) {
+    h.extra[id] = { genres: ['Puzzle'], themes: ['Cozy'], reviewScore: id === '601' ? 20 : 95 };
+  }
+  await h.run();
+
+  const { lanesByMode, recommendationsByMode } = h.result();
+  const components = (items: RankedRecommendationItem[]) =>
+    items.find((item) => item.igdbGameId === '601')?.scoreComponents;
+  assert.ok((components(recommendationsByMode.NEUTRAL)?.novelty ?? 0) < 0);
+  assert.equal(Math.abs(components(lanesByMode.NEUTRAL.blended)?.novelty ?? 1), 0);
+});
+
+void test('platform copies of one game do not crowd other games out of a feed ranking', async () => {
+  const h = createHarness();
+  h.options.semanticWeight = 0;
+  h.options.explorationWeight = 0;
+  h.options.diversityPenaltyWeight = 0;
+  h.options.topLimit = 2;
+  // More copies than the row limit (topLimit + 25), all outscoring 602.
+  h.feeds.popular = Array.from({ length: 40 }, (_, index) => `601::${String(index + 1)}`);
+  h.feeds.popular.push('602::6');
+  h.extra['601'] = { reviewScore: 95 };
+  await h.run();
+
+  const popular = h.result().lanesByMode.NEUTRAL.popular.map((item) => item.igdbGameId);
+  assert.deepEqual(popular, ['601', '602']);
+});
+
+void test('a game stored by both feeds on different platforms competes in both lanes', async () => {
+  const h = createHarness();
+  h.options.semanticWeight = 0;
+  h.options.explorationWeight = 0;
+  h.options.laneLimit = 1;
+  h.extra['601'] = { reviewScore: 60 };
+  h.extra['602'] = { reviewScore: 95 };
+  h.feeds.popular = ['601::6', '602::6'];
+  h.feeds.recent = ['601::48'];
+  await h.run();
+
+  const { popular, recent } = h.result().lanesByMode.NEUTRAL;
+  assert.deepEqual(
+    popular.map((item) => item.igdbGameId),
+    ['602']
+  );
+  assert.deepEqual(
+    recent.map((item) => [item.igdbGameId, item.platformIgdbId]),
+    [['601', 48]]
+  );
 });

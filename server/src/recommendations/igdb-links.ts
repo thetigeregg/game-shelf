@@ -33,6 +33,7 @@ export function buildIgdbLinkEvidence(
   /**
    * Games that became candidates *because* of a link to a liked game. Their
    * strongest liked link got them in, so only further links count as evidence.
+   * This can take a boost away but never create or deepen a penalty.
    */
   selectedByLink: ReadonlySet<string> = new Set()
 ): Map<string, IgdbLinkEvidence> {
@@ -111,9 +112,10 @@ export function buildIgdbLinkEvidence(
       (left, right) => right.signal - left.signal || left.title.localeCompare(right.title, 'en')
     );
     const entryLink = selectedByLink.has(gameId) ? liked.at(0) : undefined;
-    const linkCount = linked.size - (entryLink ? 1 : 0);
+    const score = sum / (linked.size + IGDB_LINK_SHRINKAGE);
+    const furtherScore = (sum - (entryLink?.signal ?? 0)) / (linked.size - 1 + IGDB_LINK_SHRINKAGE);
     evidence.set(gameId, {
-      score: (sum - (entryLink?.signal ?? 0)) / (linkCount + IGDB_LINK_SHRINKAGE),
+      score: entryLink ? Math.max(furtherScore, Math.min(0, score)) : score,
       likedTitles: liked.slice(0, MAX_LIKED_TITLES).map((entry) => entry.title),
     });
   }

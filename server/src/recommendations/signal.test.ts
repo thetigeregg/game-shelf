@@ -36,7 +36,7 @@ void test('default model maps 1..5 half-step ratings to (rating - 3) / 2 and ign
   assert.equal(signalOf(null, 'dropped'), null);
 });
 
-void test('mean centring moves neutral to the shrunk personal mean and keeps the ends at ±1', () => {
+void test('mean centering moves neutral to the shrunk personal mean and keeps the ends at ±1', () => {
   // Twenty 4.5★ ratings: shrunk mean = (20 × 4.5 + 5 × 3) / 25 = 4.2.
   const library = ratings(Array.from({ length: 20 }, () => 4.5));
   const full = buildTasteSignalModel(library, { ratingMeanCenterWeight: 1, statusSignalWeight: 0 });
@@ -65,7 +65,7 @@ void test('mean centring moves neutral to the shrunk personal mean and keeps the
   assert.equal(off.center, 3);
 });
 
-void test('mean centring shrinks small libraries toward 3★ and stays inside the scale', () => {
+void test('mean centering shrinks small libraries toward 3★ and stays inside the scale', () => {
   const single = buildTasteSignalModel(ratings([5]), {
     ratingMeanCenterWeight: 1,
     statusSignalWeight: 0,

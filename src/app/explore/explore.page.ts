@@ -655,7 +655,7 @@ export class ExplorePage implements OnInit {
     }
 
     if (this.selectedTarget === 'DISCOVERY' && this.selectedLaneKey === 'blended') {
-      return 'Blended combines popular and recent discovery candidates into one ranked lane.';
+      return 'Blended combines popular and recent games with a few similar to your favorites.';
     }
 
     if (this.selectedLaneKey === 'hiddenGems') {

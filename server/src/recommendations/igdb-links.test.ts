@@ -121,7 +121,10 @@ void test('a game selected by a link is only scored on its further links', () =>
   assert.equal(evidenceFor([5]), 0);
   assert.equal(evidenceFor([4, 5]), 0.5 / 2);
   assert.equal(evidenceFor([5, 5, 5, 5]), 3 / 4);
-  // A disliked link still counts against it.
-  assert.equal(evidenceFor([5, 1]), -0.5);
+  // Dropping a liked link may cost a boost, but must not create a penalty...
+  assert.equal(evidenceFor([5, 1]), 0);
+  assert.equal(evidenceFor([4, 2.5]), 0);
+  // ...or deepen one the links already add up to.
+  assert.equal(evidenceFor([5, 1, 1]), -0.25);
   assert.equal(evidenceFor([1]), -0.5);
 });

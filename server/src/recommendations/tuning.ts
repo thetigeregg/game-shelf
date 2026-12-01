@@ -53,7 +53,7 @@ export function tuneRecommendationWeights(params: {
     tokenFamilyWeight,
     igdbLinksByGame,
   } = params;
-  // The mean-centred neutral point is computed from all ratings, the target's
+  // The mean-centered neutral point is computed from all ratings, the target's
   // included. Accepted: it is a shrunk mean, so one rating barely moves it, and
   // recomputing it per target isn't worth the cost.
   const signalModel = params.signalModel ?? DEFAULT_TASTE_SIGNAL_MODEL;
@@ -172,7 +172,7 @@ interface CentroidAccumulator {
   totalWeight: number;
 }
 
-/** Unnormalised signal-weighted sum of liked games' embeddings (same inputs as the taste centroid). */
+/** Unnormalized signal-weighted sum of liked games' embeddings (same inputs as the taste centroid). */
 function buildCentroidAccumulator(
   games: NormalizedGameRecord[],
   embeddingsByGame: Map<string, number[]>,

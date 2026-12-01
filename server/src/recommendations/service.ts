@@ -15,12 +15,16 @@ import { buildSimilarDiscoverySeeds } from './discovery-similar.js';
 import { DiscoveryEnrichmentService } from './discovery-enrichment-service.js';
 import { RecommendationRepository } from './repository.js';
 import { parseRecommendationRuntimeMode, RECOMMENDATION_RUNTIME_MODES } from './runtime.js';
-import { prepareScoringContext, rankCandidates, RecommendationScoringContext } from './pipeline.js';
+import {
+  prepareScoringContext,
+  rankCandidates,
+  RecommendationScoringContext,
+  scoreCandidatesBase,
+} from './pipeline.js';
 import { buildGameKey } from './semantic.js';
 import { buildTasteSignalModel } from './signal.js';
 import { buildSimilarityGraph } from './similarity.js';
 import {
-  DiscoverySource,
   GameEmbeddingUpsertInput,
   NormalizedGameRecord,
   RankedRecommendationItem,
@@ -765,33 +769,49 @@ export class RecommendationService implements RecommendationServiceApi {
     );
     const gameOf = (item: RankedRecommendationItem): NormalizedGameRecord | undefined =>
       gameByKey.get(buildGameKey(item.igdbGameId, item.platformIgdbId));
-    const rankSource = (
-      source: DiscoverySource,
-      runtimeMode: RecommendationRuntimeMode
-    ): RankedRecommendationItem[] =>
-      this.rankItems({
-        candidates: candidates.filter((game) => game.discoverySource === source),
+    return createModeRecord((runtimeMode) => {
+      const historyByGame = histories[runtimeMode];
+      // Feeds store a row per platform. Ranking is quadratic and lanes show each
+      // game once, so only a game's best-scoring row competes.
+      const bestRowByGame = new Map<string, { game: NormalizedGameRecord; total: number }>();
+      for (const row of scoreCandidatesBase({
+        context: scoringContext,
+        candidates,
         target,
         runtimeMode,
-        scoringContext,
-        historyByGame: histories[runtimeMode],
-        // Feeds store a row per platform, so a row limit would cut games.
-        rowLimit: candidates.length,
-      });
+        historyByGame,
+        options: this.options,
+      })) {
+        // A game's rows can carry different sources; keep one row for each.
+        const key = `${row.game.igdbGameId}::${row.game.discoverySource ?? ''}`;
+        const best = bestRowByGame.get(key);
+        if (!best || row.total > best.total) {
+          bestRowByGame.set(key, row);
+        }
+      }
+      const rows = [...bestRowByGame.values()].map((row) => row.game);
+      const rank = (include: (game: NormalizedGameRecord) => boolean): RankedRecommendationItem[] =>
+        this.rankItems({
+          candidates: rows.filter(include),
+          target,
+          runtimeMode,
+          scoringContext,
+          historyByGame,
+          rowLimit: this.options.topLimit + RANKING_DEDUPE_BUFFER,
+        });
 
-    return createModeRecord((runtimeMode) =>
-      buildDiscoveryRecommendationLanes({
-        items: recommendationsByMode[runtimeMode],
-        popularItems: rankSource('popular', runtimeMode),
-        recentItems: rankSource('recent', runtimeMode),
+      return buildDiscoveryRecommendationLanes({
+        feedItems: rank((game) => game.discoverySource !== 'similar'),
+        similarItems: rank((game) => game.discoverySource === 'similar'),
+        popularItems: rank((game) => game.discoverySource === 'popular'),
+        recentItems: rank((game) => game.discoverySource === 'recent'),
         laneLimit: this.options.laneLimit,
-        sourceOf: (item) => gameOf(item)?.discoverySource ?? undefined,
         seriesOf: (item) => {
           const game = gameOf(item);
           return [...(game?.franchises ?? []), ...(game?.collections ?? [])].map(normalizeTokenKey);
         },
-      })
-    );
+      });
+    });
   }
 
   private computeSettingsHash(): string {
@@ -1026,10 +1046,10 @@ export class RecommendationService implements RecommendationServiceApi {
   }
 
   /**
-   * The "similar" source: games IGDB lists as similar to the user's favourites.
+   * The "similar" source: games IGDB lists as similar to the user's favorites.
    * Runs after the feeds and works from what they actually stored, so a game
    * held by a feed keeps its feed label and is never stored twice. Unlike the
-   * feeds it always writes: another source may have relabelled or pruned its
+   * feeds it always writes: another source may have relabeled or pruned its
    * rows since, which an unchanged fetch hash would hide.
    */
   private async refreshSimilarDiscoverySource(params: {
@@ -1047,7 +1067,7 @@ export class RecommendationService implements RecommendationServiceApi {
       signalModel: buildTasteSignalModel(games, this.options),
       excludedGameIds,
     });
-    // Ids only: with mean-centred ratings any new rating shifts every weight.
+    // Ids only: with mean-centered ratings any new rating shifts every weight.
     const seedHash = sha256(seeds.map((seed) => seed.igdbGameId).sort());
     const refreshedAt = Date.parse(
       (await this.repository.getSetting(refreshMarkerKey, client)) ?? ''

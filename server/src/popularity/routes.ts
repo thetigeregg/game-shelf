@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { applyRouteRateLimit } from '../rate-limit.js';
+import type { PopularityFeed } from './feed-scoring.js';
 
 interface PopularityGameRow extends QueryResultRow {
   igdb_game_id: string;
@@ -11,7 +12,6 @@ interface PopularityGameRow extends QueryResultRow {
 
 interface PopularityRouteOptions {
   rowLimit: number;
-  threshold: number;
 }
 
 interface PlatformOption {
@@ -69,7 +69,6 @@ export function registerPopularityRoutes(
       const page = parsePageQuery(request.query);
       const feed = await fetchFeedRows(pool, {
         rowLimit: options.rowLimit,
-        scoreThreshold: options.threshold,
         nowSec: Math.trunc(Date.now() / 1000),
         feedType: 'trending',
         offset: page.offset,
@@ -87,7 +86,6 @@ export function registerPopularityRoutes(
       const page = parsePageQuery(request.query);
       const feed = await fetchFeedRows(pool, {
         rowLimit: options.rowLimit,
-        scoreThreshold: options.threshold,
         nowSec: Math.trunc(Date.now() / 1000),
         feedType: 'upcoming',
         offset: page.offset,
@@ -105,7 +103,6 @@ export function registerPopularityRoutes(
       const page = parsePageQuery(request.query);
       const feed = await fetchFeedRows(pool, {
         rowLimit: options.rowLimit,
-        scoreThreshold: options.threshold,
         nowSec: Math.trunc(Date.now() / 1000),
         feedType: 'recent',
         offset: page.offset,
@@ -122,9 +119,8 @@ async function fetchFeedRows(
   pool: Pool,
   params: {
     rowLimit: number;
-    scoreThreshold: number;
     nowSec: number;
-    feedType: 'trending' | 'upcoming' | 'recent';
+    feedType: PopularityFeed;
     offset: number;
     limit: number;
   }
@@ -136,13 +132,13 @@ async function fetchFeedRows(
 
   let limitPlaceholder = '$2';
   let offsetPlaceholder = '$3';
-  let queryParams: number[] = [params.scoreThreshold];
+  let queryParams: Array<string | number> = [params.feedType];
   if (params.feedType === 'upcoming') {
-    queryParams = [params.scoreThreshold, nowSec];
+    queryParams = [params.feedType, nowSec];
     limitPlaceholder = '$3';
     offsetPlaceholder = '$4';
   } else if (params.feedType === 'recent') {
-    queryParams = [params.scoreThreshold, nowSec, cutoffRecentSec];
+    queryParams = [params.feedType, nowSec, cutoffRecentSec];
     limitPlaceholder = '$4';
     offsetPlaceholder = '$5';
   }
@@ -156,10 +152,12 @@ async function fetchFeedRows(
       SELECT
         g.igdb_game_id,
         g.platform_igdb_id,
-        g.popularity_score,
+        fs.score AS popularity_score,
         g.payload
-      FROM games g
-      WHERE ${sqlFeedCandidatePredicate('g', gameFeedWindowPredicate)}
+      FROM game_popularity_feed_scores fs
+      INNER JOIN games g ON g.igdb_game_id = fs.game_id
+      WHERE fs.feed = $1
+        AND ${sqlFeedCandidatePredicate('g', gameFeedWindowPredicate)}
         AND NOT EXISTS (
           SELECT 1
           FROM games owned
@@ -402,12 +400,10 @@ function sqlTypedNumericPayload(payloadRef: string, field: string): string {
 }
 
 function sqlFeedCandidatePredicate(alias: string, feedWindowPredicate: string): string {
-  return `${alias}.popularity_score > $1
-      AND (
+  return `(
         ${sqlNumericPayload('total_rating_count', `${alias}.payload`)} >= 20
         OR ${sqlNumericPayload('totalRatingCount', `${alias}.payload`)} >= 20
         OR ${sqlNumericPayload('hypes', `${alias}.payload`)} >= 10
-        OR ${sqlNumericPayload('follows', `${alias}.payload`)} >= 200
       )
       AND COALESCE(NULLIF(BTRIM(${alias}.payload->>'parent_game'), ''), NULLIF(BTRIM(${alias}.payload->>'parentGame'), '')) IS NULL
       AND COALESCE(NULLIF(BTRIM(${alias}.payload->>'version_parent'), ''), NULLIF(BTRIM(${alias}.payload->>'versionParent'), '')) IS NULL
@@ -415,10 +411,7 @@ function sqlFeedCandidatePredicate(alias: string, feedWindowPredicate: string): 
       AND ${feedWindowPredicate}`;
 }
 
-function sqlFeedWindowPredicate(
-  alias: string,
-  feedType: 'trending' | 'upcoming' | 'recent'
-): string {
+function sqlFeedWindowPredicate(alias: string, feedType: PopularityFeed): string {
   const firstReleaseDateSql = sqlFirstReleaseDatePayload(`${alias}.payload`);
 
   if (feedType === 'upcoming') {

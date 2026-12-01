@@ -3997,6 +3997,64 @@ describe('ExplorePage explore modes UX', () => {
     expect(hydrateSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('ignores a feed response that arrives after another feed was selected', async () => {
+    const page = createPage();
+    const trending$ = new Subject<typeof mockPopularityFeedResponse>();
+    const upcoming$ = new Subject<typeof mockPopularityFeedResponse>();
+    const feedOf = (id: string) => ({
+      items: [{ ...mockPopularityFeedItem, id }],
+      page: { ...mockPopularityFeedResponse.page, hasMore: false, nextOffset: null },
+    });
+    igdbProxyServiceMock.getPopularityFeed.mockImplementation(
+      ({ feedType }: { feedType: string }) => (feedType === 'upcoming' ? upcoming$ : trending$)
+    );
+    const respond = (subject: typeof trending$, id: string) => {
+      subject.next(feedOf(id));
+      subject.complete();
+    };
+
+    const trendingLoad = page.onExploreModeChange('popularity');
+    const upcomingLoad = page.onPopularityFeedChange('upcoming');
+    respond(trending$, '701');
+    await trendingLoad;
+
+    expect(page.isLoadingPopularity).toBe(true);
+    expect(page.activePopularityItems).toEqual([]);
+
+    respond(upcoming$, '702');
+    await upcomingLoad;
+
+    expect(page.isLoadingPopularity).toBe(false);
+    expect(page.activePopularityItems.map((item) => item.id)).toEqual(['702']);
+    const cache = (page as unknown as { popularityFeedCache: Map<string, unknown> })
+      .popularityFeedCache;
+    expect([...cache.keys()]).toEqual(['upcoming']);
+  });
+
+  it('ignores a feed error that arrives after another feed was selected', async () => {
+    const page = createPage();
+    const trending$ = new Subject<typeof mockPopularityFeedResponse>();
+    const internals = page as unknown as {
+      popularityFeedCache: Map<string, typeof mockPopularityFeedResponse>;
+    };
+    const cachedFeed = {
+      items: [{ ...mockPopularityFeedItem, id: '703' }],
+      page: { ...mockPopularityFeedResponse.page, hasMore: false, nextOffset: null },
+    };
+    internals.popularityFeedCache.set('upcoming', cachedFeed);
+    igdbProxyServiceMock.getPopularityFeed.mockReturnValueOnce(trending$);
+
+    const trendingLoad = page.onExploreModeChange('popularity');
+    await page.onPopularityFeedChange('upcoming');
+    expect(page.isLoadingPopularity).toBe(false);
+
+    trending$.error(new Error('too late'));
+    await trendingLoad;
+
+    expect(page.popularityError).toBe('');
+    expect(page.activePopularityItems).toEqual(cachedFeed.items);
+  });
+
   it('force refreshes popularity feed after clearing attempted hydration ids', async () => {
     const page = createPage() as unknown as {
       selectedExploreMode: 'recommendations' | 'popularity';

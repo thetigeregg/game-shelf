@@ -1,4 +1,5 @@
 import type { Pool, QueryResult, QueryResultRow } from 'pg';
+import { rebuildFeedScores } from './feed-scoring.js';
 import { PopularityRepository } from './repository.js';
 import {
   createProviderLimiter,
@@ -19,6 +20,8 @@ const GAME_INSERT_BATCH_SIZE = 250;
 const POPULARITY_INGEST_LOCK_NAMESPACE = 77411;
 const POPULARITY_INGEST_LOCK_KEY = 1;
 const IGDB_RATE_LIMIT_COOLDOWN_FALLBACK_MS = 60_000;
+// Kept so a later feed can rank games by how their popularity changes over time.
+const HISTORY_RETENTION_DAYS = 90;
 const SOURCE_NAME_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 interface Queryable {
@@ -36,6 +39,8 @@ interface PopularityPrimitiveItem {
   gameId: string;
   popularityType: number;
   value: number;
+  /** When IGDB computed the value; a repeated fetch can return an old one. */
+  calculatedAt: string | null;
 }
 
 interface SourceNameCache {
@@ -51,7 +56,6 @@ interface RawIgdbGame {
   rating?: unknown;
   total_rating_count?: unknown;
   hypes?: unknown;
-  follows?: unknown;
   first_release_date?: unknown;
   parent_game?: unknown;
   version_parent?: unknown;
@@ -93,7 +97,6 @@ interface WorkerGameItem {
   rating: number | null;
   totalRatingCount: number | null;
   hypes: number | null;
-  follows: number | null;
   parentGame: string | null;
   versionParent: string | null;
   gameType: string | null;
@@ -122,10 +125,6 @@ interface MissingGamePlatform {
 interface ExistingGamePlatform {
   gameId: string;
   platformId: number;
-}
-
-interface PopularityScoreRow extends QueryResultRow {
-  popularity_score: string | number | null;
 }
 
 interface TwitchTokenResponse {
@@ -244,7 +243,9 @@ export class PopularityIngestService {
         }
 
         const dedupedSignals = dedupeSignals(signalRows);
-        await this.upsertSignals(dedupedSignals, client);
+        const fetchedAt = new Date();
+        await this.upsertSignals(dedupedSignals, fetchedAt, client);
+        await this.pruneSignals(fetchedAt, client);
 
         const uniqueGameIds = [...new Set(dedupedSignals.map((row) => row.gameId))];
         let gameMap = new Map<string, WorkerGameItem>();
@@ -263,7 +264,7 @@ export class PopularityIngestService {
         await this.refreshExistingGames(existingGamePlatforms, gameMap, client);
         const missingGameIds = [...new Set(missingGamePlatforms.map((pair) => pair.gameId))];
         const gamesInserted = await this.insertMissingGames(missingGamePlatforms, gameMap, client);
-        const scoresUpdated = await this.recomputeScores(uniqueGameIds, client);
+        const scoresUpdated = await rebuildFeedScores(client, fetchedAt);
 
         return {
           enabled: true,
@@ -355,7 +356,7 @@ export class PopularityIngestService {
         },
         body: [
           `where popularity_type = ${String(popularityTypeId)} & game_id != null;`,
-          'fields game_id,popularity_type,value;',
+          'fields game_id,popularity_type,value,calculated_at;',
           'sort value desc;',
           `limit ${String(normalizedLimit)};`,
         ].join(' '),
@@ -399,6 +400,7 @@ export class PopularityIngestService {
           gameId,
           popularityType: parsedType,
           value: score,
+          calculatedAt: toIsoFromUnix(value.calculated_at),
         };
       })
       .filter((item): item is PopularityPrimitiveItem => item !== null);
@@ -427,7 +429,7 @@ export class PopularityIngestService {
           },
           body: [
             `where id = (${batch.join(',')});`,
-            'fields id,name,summary,storyline,rating,total_rating_count,hypes,follows,first_release_date,parent_game,version_parent,game_type.type,cover.image_id,platforms.id,platforms.name,genres.name,collections.name,franchises.name,similar_games,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,websites.type,websites.category,websites.url,websites.trusted;',
+            'fields id,name,summary,storyline,rating,total_rating_count,hypes,first_release_date,parent_game,version_parent,game_type.type,cover.image_id,platforms.id,platforms.name,genres.name,collections.name,franchises.name,similar_games,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,websites.type,websites.category,websites.url,websites.trusted;',
             `limit ${String(batch.length)};`,
           ].join(' '),
         });
@@ -462,6 +464,7 @@ export class PopularityIngestService {
 
   private async upsertSignals(
     rows: PopularityPrimitiveItem[],
+    fetchedAt: Date,
     queryable: Queryable
   ): Promise<void> {
     if (rows.length === 0) {
@@ -470,33 +473,63 @@ export class PopularityIngestService {
 
     for (let offset = 0; offset < rows.length; offset += SIGNAL_UPSERT_BATCH_SIZE) {
       const batch = rows.slice(offset, offset + SIGNAL_UPSERT_BATCH_SIZE);
-      const values: Array<string | number> = [];
-      const valueClauses: string[] = [];
-
-      for (let index = 0; index < batch.length; index += 1) {
-        const row = batch[index];
-        const base = index * 3;
-        const gameIdPlaceholder = String(base + 1);
-        const popularityTypePlaceholder = String(base + 2);
-        const valuePlaceholder = String(base + 3);
-        valueClauses.push(
-          `($${gameIdPlaceholder}, $${popularityTypePlaceholder}, $${valuePlaceholder}, NOW())`
-        );
-        values.push(row.gameId, row.popularityType, row.value);
-      }
-
+      // One timestamp for the whole run, so the rows of a type's latest fetch can
+      // be told apart from games that have since dropped out of it.
       await queryable.query(
         `
-        INSERT INTO game_popularity (game_id, popularity_type, value, fetched_at)
-        VALUES ${valueClauses.join(', ')}
+        WITH incoming AS (
+          SELECT v.game_id, v.popularity_type, v.value, v.calculated_at
+          FROM UNNEST($1::text[], $2::integer[], $3::double precision[], $4::timestamptz[])
+            AS v(game_id, popularity_type, value, calculated_at)
+        ),
+        history AS (
+          INSERT INTO game_popularity_history (popularity_type, game_id, captured_on, value)
+          SELECT
+            popularity_type,
+            game_id,
+            (COALESCE(calculated_at, $5::timestamptz) AT TIME ZONE 'UTC')::date,
+            value
+          FROM incoming
+          ON CONFLICT (popularity_type, game_id, captured_on)
+          DO UPDATE SET value = EXCLUDED.value
+          WHERE game_popularity_history.value IS DISTINCT FROM EXCLUDED.value
+        )
+        INSERT INTO game_popularity (game_id, popularity_type, value, calculated_at, fetched_at)
+        SELECT game_id, popularity_type, value, calculated_at, $5::timestamptz
+        FROM incoming
         ON CONFLICT (game_id, popularity_type)
         DO UPDATE
           SET value = EXCLUDED.value,
-              fetched_at = NOW()
+              calculated_at = EXCLUDED.calculated_at,
+              fetched_at = EXCLUDED.fetched_at
         `,
-        values
+        [
+          batch.map((row) => row.gameId),
+          batch.map((row) => row.popularityType),
+          batch.map((row) => row.value),
+          batch.map((row) => row.calculatedAt),
+          fetchedAt.toISOString(),
+        ]
       );
     }
+  }
+
+  private async pruneSignals(now: Date, queryable: Queryable): Promise<void> {
+    const params = [now.toISOString(), HISTORY_RETENTION_DAYS];
+    await queryable.query(
+      `
+      DELETE FROM game_popularity_history
+      WHERE captured_on < ($1::timestamptz AT TIME ZONE 'UTC')::date - $2::integer
+      `,
+      params
+    );
+    await queryable.query(
+      `
+      DELETE FROM game_popularity
+      WHERE fetched_at < $1::timestamptz - make_interval(days => $2::integer)
+      `,
+      params
+    );
   }
 
   private async partitionGamePlatforms(
@@ -709,40 +742,6 @@ export class PopularityIngestService {
     }
 
     return inserted;
-  }
-
-  private async recomputeScores(gameIds: string[], queryable: Queryable): Promise<number> {
-    if (gameIds.length === 0) {
-      return 0;
-    }
-
-    const result = await queryable.query<PopularityScoreRow>(
-      `
-      WITH target_game_ids AS (
-        SELECT DISTINCT UNNEST($1::text[]) AS game_id
-      ),
-      popularity_max AS (
-        SELECT t.game_id, COALESCE(MAX(gp.value), 0) AS max_value
-        FROM target_game_ids AS t
-        LEFT JOIN game_popularity AS gp ON gp.game_id = t.game_id
-        GROUP BY t.game_id
-      )
-      UPDATE games AS g
-      SET popularity_score = (
-        COALESCE(pm.max_value, 0) * 3
-        + ${sqlNumericPayload('hypes')} * 2
-        + ${sqlNumericPayload('follows')} * 1
-        + ${SQL_IGDB_RATING} * 5
-        + LN(COALESCE(NULLIF(${sqlNumericPayload('total_rating_count')}, 0), NULLIF(${sqlNumericPayload('totalRatingCount')}, 0), 0) + 1) * 4
-      )
-      FROM popularity_max AS pm
-      WHERE g.igdb_game_id = pm.game_id
-      RETURNING popularity_score
-      `,
-      [gameIds]
-    );
-
-    return result.rowCount ?? 0;
   }
 
   private async getAccessToken(): Promise<string> {
@@ -981,7 +980,6 @@ function normalizeIgdbGame(
     rating: toFiniteNumber(raw.rating),
     totalRatingCount: toFiniteNumber(raw.total_rating_count),
     hypes: toFiniteNumber(raw.hypes),
-    follows: toFiniteNumber(raw.follows),
     parentGame: normalizeId(raw.parent_game),
     versionParent: normalizeId(raw.version_parent),
     gameType: normalizeGameType(raw.game_type?.type),
@@ -1020,7 +1018,6 @@ function buildGamePayload(
     total_rating_count: item.totalRatingCount,
     totalRatingCount: item.totalRatingCount,
     hypes: item.hypes,
-    follows: item.follows,
     parent_game: item.parentGame,
     parentGame: item.parentGame,
     version_parent: item.versionParent,
@@ -1053,7 +1050,6 @@ function buildGameRefreshPayload(item: WorkerGameItem): Record<string, unknown> 
     total_rating_count: item.totalRatingCount,
     totalRatingCount: item.totalRatingCount,
     hypes: item.hypes,
-    follows: item.follows,
     parent_game: item.parentGame,
     parentGame: item.parentGame,
     version_parent: item.versionParent,
@@ -1188,17 +1184,6 @@ function buildCoverUrl(imageId: unknown): string | null {
   }
 
   return `https://images.igdb.com/igdb/image/upload/t_cover_big/${trimmed}.jpg`;
-}
-
-/**
- * IGDB's community score. Rows written before it moved to `igdbRating` keep it
- * in `rating`, which is only IGDB's on rows the user doesn't own; on library
- * and wishlist rows `rating` is the user's star rating.
- */
-const SQL_IGDB_RATING = `CASE WHEN g.payload ? 'igdbRating' THEN ${sqlNumericPayload('igdbRating')} WHEN COALESCE(g.payload->>'listType', '') IN ('collection', 'wishlist') THEN 0 ELSE ${sqlNumericPayload('rating')} END`;
-
-function sqlNumericPayload(field: string): string {
-  return `CASE WHEN BTRIM(COALESCE(g.payload->>'${field}', '')) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (BTRIM(g.payload->>'${field}'))::double precision ELSE 0 END`;
 }
 
 function parseRetryAfterMs(headerValue: string | null): number | null {

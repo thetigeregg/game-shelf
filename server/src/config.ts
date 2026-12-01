@@ -275,7 +275,6 @@ export interface AppConfig {
   popularityIngestIgdbRequestTimeoutMs: number;
   popularityIngestIgdbMaxRequestsPerSecond: number;
   popularityFeedRowLimit: number;
-  popularityScoreThreshold: number;
   igdbMetadataEnrichEnabled: boolean;
   igdbMetadataEnrichBatchSize: number;
   igdbMetadataEnrichMaxGamesPerRun: number;
@@ -986,7 +985,7 @@ export const config: AppConfig = {
     DISCOVERY_ENRICHMENT_REARM_RECENT_RELEASE_YEARS_DEFAULT
   ),
   popularityIngestEnabled: readBooleanEnv('POPULARITY_INGEST_ENABLED', true),
-  popularityIngestIntervalMinutes: readIntegerEnv('POPULARITY_INGEST_INTERVAL_MINUTES', 30),
+  popularityIngestIntervalMinutes: readIntegerEnv('POPULARITY_INGEST_INTERVAL_MINUTES', 360),
   popularityIngestIgdbRequestTimeoutMs:
     rateLimitConfig.outbound.igdb_popularity.requestTimeoutMs ?? 15_000,
   popularityIngestIgdbMaxRequestsPerSecond:
@@ -995,7 +994,6 @@ export const config: AppConfig = {
     readIntegerEnv('POPULARITY_FEED_ROW_LIMIT', 50),
     POPULARITY_FEED_ROW_LIMIT_MAX
   ),
-  popularityScoreThreshold: readNumberEnv('POPULARITY_SCORE_THRESHOLD', 50),
   igdbMetadataEnrichEnabled: readBooleanEnv('IGDB_METADATA_ENRICH_ENABLED', true),
   igdbMetadataEnrichBatchSize: readIntegerEnv('IGDB_METADATA_ENRICH_BATCH_SIZE', 200),
   igdbMetadataEnrichMaxGamesPerRun: readIntegerEnv('IGDB_METADATA_ENRICH_MAX_GAMES_PER_RUN', 5000),

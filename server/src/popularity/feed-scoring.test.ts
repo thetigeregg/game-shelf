@@ -1,0 +1,310 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fastifyFactory from 'fastify';
+import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
+import { runMigrations } from '../db.js';
+import {
+  HYPES_SIGNAL,
+  POPULARITY_FEED_WEIGHTS,
+  POPULARITY_TYPE,
+  rebuildFeedScores,
+} from './feed-scoring.js';
+import { PopularityIngestService } from './ingest-service.js';
+import { registerPopularityRoutes } from './routes.js';
+
+const databaseUrl = (process.env.POPULARITY_FEED_TEST_DATABASE_URL ?? '').trim();
+const realPostgres = { skip: databaseUrl.length === 0 };
+
+const NOW = new Date('2026-12-01T12:00:00.000Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function daysAgo(days: number): Date {
+  return new Date(NOW.getTime() - days * DAY_MS);
+}
+
+async function withSchema(callback: (client: PoolClient) => Promise<void>): Promise<void> {
+  const schema = `popularity_scoring_${Date.now().toString(36)}_${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+  const pool = new Pool({ connectionString: databaseUrl, max: 1 });
+  const client = await pool.connect();
+  try {
+    await client.query(`CREATE SCHEMA "${schema}"`);
+    await client.query(`SET search_path TO "${schema}", public`);
+    await runMigrations(client);
+    await callback(client);
+  } finally {
+    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    client.release();
+    await pool.end();
+  }
+}
+
+async function insertSignal(
+  client: PoolClient,
+  row: {
+    gameId: string;
+    type: number;
+    value: number;
+    fetchedAt?: Date;
+    calculatedAt?: Date | null;
+  }
+): Promise<void> {
+  await client.query(
+    `INSERT INTO game_popularity (game_id, popularity_type, value, fetched_at, calculated_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [row.gameId, row.type, row.value, row.fetchedAt ?? NOW, row.calculatedAt ?? null]
+  );
+}
+
+async function insertGame(
+  client: PoolClient,
+  gameId: string,
+  payload: Record<string, unknown>,
+  platformId = 6
+): Promise<void> {
+  await client.query(
+    `INSERT INTO games (igdb_game_id, platform_igdb_id, payload) VALUES ($1, $2, $3::jsonb)`,
+    [gameId, platformId, JSON.stringify(payload)]
+  );
+}
+
+async function readScores(client: PoolClient, feed: string): Promise<Map<string, number>> {
+  const result = await client.query<{ game_id: string; score: number }>(
+    `SELECT game_id, score FROM game_popularity_feed_scores
+     WHERE feed = $1 ORDER BY score DESC, game_id ASC`,
+    [feed]
+  );
+  return new Map(result.rows.map((row) => [row.game_id, row.score]));
+}
+
+void test('each feed weights add up to 1', () => {
+  for (const [feed, entries] of Object.entries(POPULARITY_FEED_WEIGHTS)) {
+    const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
+    assert.ok(Math.abs(total - 1) < 1e-9, `${feed} weights add up to ${String(total)}`);
+  }
+});
+
+void test('no feed counts negative or cumulative review totals as popularity', () => {
+  const signals = Object.values(POPULARITY_FEED_WEIGHTS).flatMap((entries) =>
+    entries.map((entry) => entry.signal)
+  );
+  for (const reviewType of [6, 7, 8]) {
+    assert.ok(!signals.includes(reviewType));
+  }
+});
+
+void test('rebuildFeedScores sends every feed weight and reports the written rows', async () => {
+  const calls: unknown[][] = [];
+  const queryable = {
+    query<T extends QueryResultRow = QueryResultRow>(
+      _text: string,
+      values: unknown[] = []
+    ): Promise<QueryResult<T>> {
+      calls.push(values);
+      return Promise.resolve({ command: '', rowCount: 7, oid: 0, fields: [], rows: [] });
+    },
+  };
+
+  assert.equal(await rebuildFeedScores(queryable, NOW), 7);
+
+  const [feeds, signals, weights, now] = calls[0] ?? [];
+  assert.deepEqual(new Set(feeds as string[]), new Set(['trending', 'upcoming', 'recent']));
+  assert.equal((signals as number[]).length, (feeds as string[]).length);
+  assert.equal((weights as number[]).length, (feeds as string[]).length);
+  assert.equal(now, NOW.toISOString());
+});
+
+void test('real postgres: ranks within each type, whatever its scale', realPostgres, async () => {
+  await withSchema(async (client) => {
+    // Type 5 values are far larger than type 3's, but only order matters.
+    await insertSignal(client, { gameId: 'a', type: POPULARITY_TYPE.steamPeakPlayers, value: 0.9 });
+    await insertSignal(client, { gameId: 'b', type: POPULARITY_TYPE.steamPeakPlayers, value: 0.8 });
+    await insertSignal(client, { gameId: 'b', type: POPULARITY_TYPE.playing, value: 0.0002 });
+    await insertSignal(client, { gameId: 'a', type: POPULARITY_TYPE.playing, value: 0.0001 });
+    await insertSignal(client, { gameId: 'c', type: POPULARITY_TYPE.playing, value: 0.00005 });
+    await insertSignal(client, { gameId: 'zero', type: POPULARITY_TYPE.playing, value: 0 });
+
+    await rebuildFeedScores(client, NOW);
+
+    const scores = await readScores(client, 'trending');
+    const rankScore = (rank: number): number => 1 - Math.log(rank) / Math.log(501);
+    assert.ok(Math.abs((scores.get('a') ?? 0) - 30 * (1 + rankScore(2))) < 1e-9);
+    assert.equal(scores.get('a'), scores.get('b'));
+    assert.ok(Math.abs((scores.get('c') ?? 0) - 30 * rankScore(3)) < 1e-9);
+    assert.ok(!scores.has('zero'));
+  });
+});
+
+void test('real postgres: drops games missing from the latest fetch', realPostgres, async () => {
+  await withSchema(async (client) => {
+    await insertSignal(client, { gameId: 'now', type: POPULARITY_TYPE.playing, value: 0.001 });
+    await insertSignal(client, {
+      gameId: 'gone',
+      type: POPULARITY_TYPE.playing,
+      value: 1,
+      fetchedAt: daysAgo(0.25),
+    });
+    await client.query(
+      `INSERT INTO game_popularity_feed_scores (feed, game_id, score, computed_at)
+       VALUES ('trending', 'gone', 99, $1), ('upcoming', 'kept', 50, $1)`,
+      [daysAgo(1)]
+    );
+
+    await rebuildFeedScores(client, NOW);
+
+    assert.deepEqual([...(await readScores(client, 'trending')).keys()], ['now']);
+    // Nothing to rank for this feed, so it keeps its last scores.
+    assert.deepEqual([...(await readScores(client, 'upcoming')).keys()], ['kept']);
+  });
+});
+
+void test(
+  'real postgres: keeps a type that was throttled this run, drops one IGDB stopped updating',
+  realPostgres,
+  async () => {
+    await withSchema(async (client) => {
+      await insertSignal(client, {
+        gameId: 'throttled',
+        type: POPULARITY_TYPE.playing,
+        value: 1,
+        fetchedAt: daysAgo(0.25),
+        calculatedAt: daysAgo(1),
+      });
+      await insertSignal(client, {
+        gameId: 'slow',
+        type: POPULARITY_TYPE.steamPeakPlayers,
+        value: 1,
+        calculatedAt: daysAgo(6),
+      });
+      await insertSignal(client, {
+        gameId: 'abandoned',
+        type: POPULARITY_TYPE.visits,
+        value: 1,
+        calculatedAt: daysAgo(15),
+      });
+
+      await rebuildFeedScores(client, NOW);
+
+      const scores = await readScores(client, 'trending');
+      assert.deepEqual([...scores.keys()], ['slow', 'throttled']);
+    });
+  }
+);
+
+void test('real postgres: hypes count only for unreleased games', realPostgres, async () => {
+  await withSchema(async (client) => {
+    const future = Math.trunc(NOW.getTime() / 1000) + 86_400;
+    const past = Math.trunc(NOW.getTime() / 1000) - 86_400;
+    await insertGame(client, 'soon', { hypes: 50, first_release_date: future });
+    await insertGame(client, 'soon', { hypes: 50, first_release_date: future }, 48);
+    await insertGame(client, 'undated', { hypes: 40 });
+    await insertGame(client, 'out', { hypes: 900, first_release_date: past });
+    await insertGame(client, 'bad', { hypes: 'lots', first_release_date: 'TBD' });
+    for (const gameId of ['soon', 'undated', 'out', 'bad']) {
+      await insertSignal(client, { gameId, type: POPULARITY_TYPE.visits, value: 0.1 });
+    }
+
+    await rebuildFeedScores(client, NOW);
+
+    const scores = await readScores(client, 'upcoming');
+    assert.deepEqual([...scores.keys()], ['soon', 'undated']);
+    const hypesWeight =
+      POPULARITY_FEED_WEIGHTS.upcoming.find((entry) => entry.signal === HYPES_SIGNAL)?.weight ?? 0;
+    assert.ok(Math.abs((scores.get('soon') ?? 0) - 100 * hypesWeight) < 1e-9);
+  });
+});
+
+void test('real postgres: an ingest run fills the feeds and history', realPostgres, async () => {
+  await withSchema(async (client) => {
+    const pool = {
+      connect: () =>
+        Promise.resolve({ query: client.query.bind(client), release: () => undefined }),
+      query: client.query.bind(client),
+    } as unknown as Pool;
+    const nowSec = Math.trunc(Date.now() / 1000);
+    const calculatedAt = nowSec - 2 * 86_400;
+    let playing: Array<Record<string, unknown>> = [
+      { game_id: 1, popularity_type: 3, value: 0.002, calculated_at: calculatedAt },
+      { game_id: 2, popularity_type: 3, value: 0.001, calculated_at: calculatedAt },
+    ];
+    const game = (id: number, releaseDate: number): Record<string, unknown> => ({
+      id,
+      name: `Game ${String(id)}`,
+      total_rating_count: 100,
+      first_release_date: releaseDate,
+      game_type: { type: 'Main Game' },
+      platforms: [{ id: 6, name: 'PC' }],
+    });
+    const json = (body: unknown): Promise<Response> =>
+      Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    const fetchMock: typeof fetch = (input) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/oauth2/token')) {
+        return json({ access_token: 'token', expires_in: 3600 });
+      }
+      if (url.endsWith('/popularity_primitives')) {
+        return json(playing);
+      }
+      if (url.endsWith('/games')) {
+        return json([game(1, nowSec - 400 * 86_400), game(2, nowSec - 10 * 86_400)]);
+      }
+      return json([]);
+    };
+    const service = new PopularityIngestService(
+      pool,
+      {
+        enabled: true,
+        signalLimit: 500,
+        sourceTypeIds: [POPULARITY_TYPE.playing],
+        twitchClientId: 'id',
+        twitchClientSecret: 'secret',
+        requestTimeoutMs: 5_000,
+        maxRequestsPerSecond: 10_000,
+      },
+      fetchMock
+    );
+    const app = fastifyFactory({ logger: false });
+    await registerPopularityRoutes(app, pool, { rowLimit: 50 });
+    const feedIds = async (feed: string): Promise<string[]> => {
+      const response = await app.inject({ method: 'GET', url: `/v1/games/${feed}` });
+      assert.equal(response.statusCode, 200);
+      return (JSON.parse(response.body) as { items: Array<{ id: string }> }).items.map(
+        (item) => item.id
+      );
+    };
+    const history = async (): Promise<string[]> =>
+      (
+        await client.query<{ row: string }>(
+          `SELECT concat_ws('|', game_id, captured_on, value) AS row
+           FROM game_popularity_history ORDER BY 1`
+        )
+      ).rows.map((row) => row.row);
+
+    await client.query(
+      `INSERT INTO game_popularity_history (popularity_type, game_id, captured_on, value)
+       VALUES (3, 'expired', CURRENT_DATE - 100, 1)`
+    );
+    await service.runOnce();
+
+    assert.deepEqual(await feedIds('trending'), ['1', '2']);
+    assert.deepEqual(await feedIds('recent'), ['2']);
+    assert.deepEqual(await feedIds('upcoming'), []);
+    const capturedOn = new Date(calculatedAt * 1000).toISOString().slice(0, 10);
+    const expectedHistory = [`1|${capturedOn}|0.002`, `2|${capturedOn}|0.001`];
+    assert.deepEqual(await history(), expectedHistory);
+
+    // Fetching values IGDB hasn't recalculated adds no new history point.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await service.runOnce();
+    assert.deepEqual(await history(), expectedHistory);
+
+    playing = playing.slice(1);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await service.runOnce();
+    assert.deepEqual(await feedIds('trending'), ['2']);
+
+    await app.close();
+  });
+});

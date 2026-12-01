@@ -230,9 +230,8 @@ Release notification preference defaults:
 ### Non-secret env vars (popularity)
 
 - `POPULARITY_INGEST_ENABLED` (consumed by `worker-general`; default `true`)
-- `POPULARITY_INGEST_INTERVAL_MINUTES` (consumed by `worker-general`; default `30`)
+- `POPULARITY_INGEST_INTERVAL_MINUTES` (consumed by `worker-general`; default `360`; IGDB recalculates popularity about once a day)
 - `POPULARITY_FEED_ROW_LIMIT` (consumed by API routes; default `50`; max `200`; values above the max are clamped before mapping and dedupe)
-- `POPULARITY_SCORE_THRESHOLD` (consumed by API routes; default `50`; minimum persisted popularity score required for feed eligibility)
 
 ### Non-secret env vars (metadata enrichment)
 

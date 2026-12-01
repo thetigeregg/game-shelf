@@ -110,8 +110,10 @@ void test('runOnce returns disabled summary when ingest is disabled', async () =
   assert.equal(fetchCalls, 0);
 });
 
-void test('runOnce resolves type ids, dedupes primitives, and recomputes scores for unique game ids', async () => {
-  const recomputeParams: unknown[][] = [];
+void test('runOnce resolves type ids, dedupes primitives, and rebuilds feed scores', async () => {
+  const rebuildParams: unknown[][] = [];
+  const upsertParams: unknown[][] = [];
+  const pruneSql: string[] = [];
   const pool = new PoolMock((sql, params) => {
     const normalized = normalizeSql(sql);
 
@@ -123,7 +125,13 @@ void test('runOnce resolves type ids, dedupes primitives, and recomputes scores 
       return queryResult([{ pg_advisory_unlock: true }]);
     }
 
-    if (normalized.includes('insert into game_popularity')) {
+    if (normalized.startsWith('delete from game_popularity')) {
+      pruneSql.push(normalized);
+      return queryResult([], 0);
+    }
+
+    if (normalized.startsWith('with incoming as')) {
+      upsertParams.push(params ?? []);
       return queryResult([], 3);
     }
 
@@ -145,9 +153,9 @@ void test('runOnce resolves type ids, dedupes primitives, and recomputes scores 
       return queryResult([], 2);
     }
 
-    if (normalized.includes('with target_game_ids as')) {
-      recomputeParams.push(params ?? []);
-      return queryResult([{ popularity_score: 123 }, { popularity_score: 45 }], 2);
+    if (normalized.startsWith('with weights as')) {
+      rebuildParams.push(params ?? []);
+      return queryResult([], 2);
     }
 
     throw new Error(`Unexpected SQL in test: ${sql}`);
@@ -181,7 +189,7 @@ void test('runOnce resolves type ids, dedupes primitives, and recomputes scores 
             JSON.stringify([
               { game_id: 10, popularity_type: 1, value: 10 },
               { game_id: 10, popularity_type: 1, value: 99 },
-              { game_id: 11, popularity_type: 1, value: 50 },
+              { game_id: 11, popularity_type: 1, value: 50, calculated_at: 1_764_201_600 },
             ]),
             {
               status: 200,
@@ -247,7 +255,21 @@ void test('runOnce resolves type ids, dedupes primitives, and recomputes scores 
   assert.equal(summary.missingGamesDiscovered, 0);
   assert.equal(summary.gamesInserted, 0);
   assert.equal(summary.scoresUpdated, 2);
-  assert.deepEqual(recomputeParams, [[['10', '11']]]);
+
+  assert.equal(upsertParams.length, 1);
+  const [gameIds, types, values, calculatedAts, fetchedAt] = upsertParams[0] ?? [];
+  assert.deepEqual(gameIds, ['10', '11', '11']);
+  assert.deepEqual(types, [1, 1, 2]);
+  assert.deepEqual(values, [99, 50, 40]);
+  // IGDB's own timestamp, so a value it stopped updating isn't taken for new.
+  assert.deepEqual(calculatedAts, [null, '2025-11-27T00:00:00.000Z', null]);
+
+  // Scores are rebuilt from exactly the rows this run fetched.
+  assert.equal(rebuildParams.length, 1);
+  assert.equal(rebuildParams[0]?.[3], fetchedAt);
+
+  assert.equal(pruneSql.length, 2);
+  assert.ok(pruneSql[0]?.startsWith('delete from game_popularity_history'));
 });
 
 void test('runOnce carries websites and steam app ids into refreshed game payloads', async () => {
@@ -264,7 +286,11 @@ void test('runOnce carries websites and steam app ids into refreshed game payloa
       return queryResult([{ pg_advisory_unlock: true }]);
     }
 
-    if (normalized.includes('insert into game_popularity')) {
+    if (normalized.startsWith('delete from game_popularity')) {
+      return queryResult([], 0);
+    }
+
+    if (normalized.startsWith('with incoming as')) {
       return queryResult([], 1);
     }
 
@@ -285,8 +311,8 @@ void test('runOnce carries websites and steam app ids into refreshed game payloa
       return queryResult([], 1);
     }
 
-    if (normalized.includes('with target_game_ids as')) {
-      return queryResult([{ popularity_score: 123 }], 1);
+    if (normalized.startsWith('with weights as')) {
+      return queryResult([], 1);
     }
 
     throw new Error(`Unexpected SQL in test: ${sql}`);
@@ -392,7 +418,11 @@ void test('runOnce batches signal upserts in 500-row chunks', async () => {
       return queryResult([{ pg_advisory_unlock: true }]);
     }
 
-    if (normalized.includes('insert into game_popularity')) {
+    if (normalized.startsWith('delete from game_popularity')) {
+      return queryResult([], 0);
+    }
+
+    if (normalized.startsWith('with incoming as')) {
       signalUpsertQueryCount += 1;
       return queryResult([], 1);
     }
@@ -415,14 +445,8 @@ void test('runOnce batches signal upserts in 500-row chunks', async () => {
       return queryResult([], 250);
     }
 
-    if (normalized.includes('with target_game_ids as')) {
-      const gameIds = Array.isArray(params?.[0])
-        ? params[0].filter((value): value is string => typeof value === 'string')
-        : [];
-      return queryResult(
-        gameIds.map(() => ({ popularity_score: 1 })),
-        gameIds.length
-      );
+    if (normalized.startsWith('with weights as')) {
+      return queryResult([], 501);
     }
 
     throw new Error(`Unexpected SQL in batching test: ${sql}`);
@@ -651,7 +675,11 @@ void test('runOnce inserts missing game platforms and updates scores', async () 
       return queryResult([{ pg_advisory_unlock: true }]);
     }
 
-    if (normalized.includes('insert into game_popularity')) {
+    if (normalized.startsWith('delete from game_popularity')) {
+      return queryResult([], 0);
+    }
+
+    if (normalized.startsWith('with incoming as')) {
       return queryResult([], 1);
     }
 
@@ -680,8 +708,8 @@ void test('runOnce inserts missing game platforms and updates scores', async () 
       return queryResult([], 1);
     }
 
-    if (normalized.includes('with target_game_ids as')) {
-      return queryResult([{ popularity_score: 111 }], 1);
+    if (normalized.startsWith('with weights as')) {
+      return queryResult([], 1);
     }
 
     throw new Error(`Unexpected SQL for missing game insert test: ${sql}`);
@@ -783,7 +811,11 @@ void test('runOnce refreshes existing game payloads before recomputing scores', 
       return queryResult([{ pg_advisory_unlock: true }]);
     }
 
-    if (normalized.includes('insert into game_popularity')) {
+    if (normalized.startsWith('delete from game_popularity')) {
+      return queryResult([], 0);
+    }
+
+    if (normalized.startsWith('with incoming as')) {
       return queryResult([], 1);
     }
 
@@ -825,7 +857,7 @@ void test('runOnce refreshes existing game payloads before recomputing scores', 
       assert.ok(payload.includes('"total_rating_count":115'));
       assert.ok(payload.includes('"totalRatingCount":115'));
       assert.ok(payload.includes('"hypes":309'));
-      assert.ok(payload.includes('"follows":null'));
+      assert.ok(!payload.includes('"follows"'));
       assert.ok(payload.includes('"parent_game":null'));
       assert.ok(payload.includes('"parentGame":null'));
       assert.ok(payload.includes('"version_parent":null'));
@@ -847,16 +879,8 @@ void test('runOnce refreshes existing game payloads before recomputing scores', 
       throw new Error(`Did not expect missing-game insert SQL in refresh test: ${sql}`);
     }
 
-    if (normalized.includes('with target_game_ids as')) {
-      // Scores read igdbRating, and never a library/wishlist row's star rating.
-      assert.ok(sql.includes("WHEN g.payload ? 'igdbRating' THEN"));
-      assert.ok(sql.includes("g.payload->>'igdbRating'"));
-      assert.ok(
-        sql.includes(
-          "WHEN COALESCE(g.payload->>'listType', '') IN ('collection', 'wishlist') THEN 0"
-        )
-      );
-      return queryResult([{ popularity_score: 1082.5 }], 1);
+    if (normalized.startsWith('with weights as')) {
+      return queryResult([], 1);
     }
 
     throw new Error(`Unexpected SQL for existing game refresh test: ${sql}`);
@@ -948,7 +972,11 @@ void test('runOnce refresh query preserves cover fields for non-discovery rows',
       return queryResult([{ pg_advisory_unlock: true }]);
     }
 
-    if (normalized.includes('insert into game_popularity')) {
+    if (normalized.startsWith('delete from game_popularity')) {
+      return queryResult([], 0);
+    }
+
+    if (normalized.startsWith('with incoming as')) {
       return queryResult([], 1);
     }
 
@@ -985,16 +1013,8 @@ void test('runOnce refresh query preserves cover fields for non-discovery rows',
       throw new Error(`Did not expect missing-game insert SQL in refresh test: ${sql}`);
     }
 
-    if (normalized.includes('with target_game_ids as')) {
-      // Scores read igdbRating, and never a library/wishlist row's star rating.
-      assert.ok(sql.includes("WHEN g.payload ? 'igdbRating' THEN"));
-      assert.ok(sql.includes("g.payload->>'igdbRating'"));
-      assert.ok(
-        sql.includes(
-          "WHEN COALESCE(g.payload->>'listType', '') IN ('collection', 'wishlist') THEN 0"
-        )
-      );
-      return queryResult([{ popularity_score: 1082.5 }], 1);
+    if (normalized.startsWith('with weights as')) {
+      return queryResult([], 1);
     }
 
     throw new Error(`Unexpected SQL for existing game refresh test: ${sql}`);
@@ -1134,7 +1154,11 @@ void test('runOnce returns partial summary when primitive fetch is rate limited'
       return queryResult([{ pg_advisory_unlock: true }]);
     }
 
-    if (normalized.includes('insert into game_popularity')) {
+    if (normalized.startsWith('delete from game_popularity')) {
+      return queryResult([], 0);
+    }
+
+    if (normalized.startsWith('with incoming as')) {
       signalsUpserted += 1;
       return queryResult([], 1);
     }
@@ -1157,8 +1181,8 @@ void test('runOnce returns partial summary when primitive fetch is rate limited'
       return queryResult([], 1);
     }
 
-    if (normalized.includes('with target_game_ids as')) {
-      return queryResult([{ popularity_score: 77 }], 1);
+    if (normalized.startsWith('with weights as')) {
+      return queryResult([], 1);
     }
 
     throw new Error(`Unexpected SQL for primitive rate limit test: ${sql}`);
@@ -1243,12 +1267,16 @@ void test('runOnce keeps persisted signal results when game metadata fetch is ra
       return queryResult([{ pg_advisory_unlock: true }]);
     }
 
-    if (normalized.includes('insert into game_popularity')) {
+    if (normalized.startsWith('delete from game_popularity')) {
+      return queryResult([], 0);
+    }
+
+    if (normalized.startsWith('with incoming as')) {
       return queryResult([], 1);
     }
 
-    if (normalized.includes('with target_game_ids as')) {
-      return queryResult([{ popularity_score: 33 }], 1);
+    if (normalized.startsWith('with weights as')) {
+      return queryResult([], 1);
     }
 
     throw new Error(`Unexpected SQL for game metadata rate limit test: ${sql}`);

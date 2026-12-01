@@ -4424,3 +4424,7 @@
 ## v1.100.0 - 2026-12-01
 
 - eac0b726 feat(tags): keep other tags when bulk tagging games (#706)
+
+## v1.100.1 - 2026-12-01
+
+- b7e25f1e fix(recommendations): stop similar games taking over Discovery (#707)

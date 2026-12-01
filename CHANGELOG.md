@@ -4420,3 +4420,7 @@
 ## v1.99.1 - 2026-12-01
 
 - 1c60f848 fix(views): keep review sort and series grouping in saved views (#705)
+
+## v1.100.0 - 2026-12-01
+
+- eac0b726 feat(tags): keep other tags when bulk tagging games (#706)

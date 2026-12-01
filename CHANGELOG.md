@@ -4440,3 +4440,7 @@
 ## v1.100.4 - 2026-12-01
 
 - 285e57da fix(games): show TheGamesDB options in the box art picker on iOS (#712)
+
+## v1.100.5 - 2026-12-01
+
+- d726a674 test(e2e): stop the App Updated alert from blocking tests (#713)

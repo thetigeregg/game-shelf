@@ -84,6 +84,12 @@ export function buildThumbImageUrl(
   source: string | null | undefined,
   apiBaseUrl: string
 ): string | null {
+  // Uploaded covers can be 1 MB data URLs and rows ask on every change detection, so skip
+  // anything that scans the whole string.
+  if (source && /^(?:data|blob):/i.test(source)) {
+    return source;
+  }
+
   const normalized = normalizeImageSourceUrl(source);
 
   if (!normalized) {

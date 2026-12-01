@@ -85,6 +85,12 @@ describe('image-url utils', () => {
       buildThumbImageUrl('https://images.igdb.com/igdb/image/upload/t_cover_big/a.jpg', api)
     ).toBe('https://images.igdb.com/igdb/image/upload/t_cover_big_2x/a.jpg');
     expect(buildThumbImageUrl('data:image/png;base64,AAA', api)).toBe('data:image/png;base64,AAA');
+    expect(buildThumbImageUrl('blob:https://example.com/id', api)).toBe(
+      'blob:https://example.com/id'
+    );
+    expect(buildThumbImageUrl(' data:image/png;base64,AAA ', api)).toBe(
+      'data:image/png;base64,AAA'
+    );
     expect(buildThumbImageUrl('https://example.com/a.jpg', api)).toBe('https://example.com/a.jpg');
     expect(buildThumbImageUrl(null, api)).toBeNull();
     expect(buildThumbImageUrl('  ', api)).toBeNull();

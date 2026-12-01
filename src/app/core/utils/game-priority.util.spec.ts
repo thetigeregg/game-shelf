@@ -4,6 +4,7 @@ import {
   GAME_PRIORITY_OPTIONS,
   getGamePriorityFilterLabel,
   getGamePriorityOption,
+  isDoneGameStatus,
   isGamePriorityApplicable,
   normalizeGamePriority,
   normalizeGamePriorityFilterList,
@@ -50,19 +51,17 @@ describe('game-priority.util', () => {
     expect(getGamePriorityFilterLabel('none')).toBe('None');
   });
 
-  it('applies to every wishlist game whatever its status', () => {
-    for (const status of STATUSES) {
-      expect(isGamePriorityApplicable({ listType: 'wishlist', status })).toBe(true);
+  it.each(['collection', 'wishlist'] as const)(
+    'applies to %s games except completed and dropped ones',
+    (listType) => {
+      const applicable = STATUSES.filter((status) =>
+        isGamePriorityApplicable({ listType, status })
+      );
+
+      expect(applicable).toEqual([null, 'playing', 'wantToPlay', 'paused', 'replay']);
+      expect(STATUSES.filter(isDoneGameStatus)).toEqual(['completed', 'dropped']);
     }
-  });
-
-  it('applies to collection games except completed and dropped ones', () => {
-    const applicable = STATUSES.filter((status) =>
-      isGamePriorityApplicable({ listType: 'collection', status })
-    );
-
-    expect(applicable).toEqual([null, 'playing', 'wantToPlay', 'paused', 'replay']);
-  });
+  );
 
   it('does not apply to games outside the library', () => {
     expect(isGamePriorityApplicable({})).toBe(false);

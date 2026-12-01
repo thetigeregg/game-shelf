@@ -239,13 +239,15 @@
             Set priority
           </ion-item>
         }
-        <ion-item
-          button
-          detail="false"
-          (click)="rowActionsGame && openRatingForGameFromPopover(rowActionsGame)"
-        >
-          Set rating
-        </ion-item>
+        @if (rowActionsGame && canSetRating(rowActionsGame)) {
+          <ion-item
+            button
+            detail="false"
+            (click)="rowActionsGame && openRatingForGameFromPopover(rowActionsGame)"
+          >
+            Set rating
+          </ion-item>
+        }
         <ion-item
           button
           detail="false"

@@ -310,7 +310,7 @@ describe('GameDetailContentComponent rating display', () => {
       component.game = makeLibraryGame({ listType: 'collection', status: 'dropped' });
       expect(component.showPriority).toBe(false);
 
-      component.game = makeLibraryGame({ listType: 'wishlist', status: 'completed' });
+      component.game = makeLibraryGame({ listType: 'wishlist', status: null });
       expect(component.showPriority).toBe(true);
 
       component.context = 'explore';
@@ -321,14 +321,16 @@ describe('GameDetailContentComponent rating display', () => {
       const component = createComponent();
       component.context = 'library';
 
-      for (const status of [null, 'playing', 'wantToPlay', 'paused', 'replay'] as const) {
-        component.game = makeLibraryGame({ listType: 'collection', status, rating: 4 });
-        expect([component.showRating, component.showPriority]).toEqual([false, true]);
-      }
+      for (const listType of ['collection', 'wishlist'] as const) {
+        for (const status of [null, 'playing', 'wantToPlay', 'paused', 'replay'] as const) {
+          component.game = makeLibraryGame({ listType, status, rating: 4 });
+          expect([component.showRating, component.showPriority]).toEqual([false, true]);
+        }
 
-      for (const status of ['completed', 'dropped'] as const) {
-        component.game = makeLibraryGame({ listType: 'collection', status });
-        expect([component.showRating, component.showPriority]).toEqual([true, false]);
+        for (const status of ['completed', 'dropped'] as const) {
+          component.game = makeLibraryGame({ listType, status });
+          expect([component.showRating, component.showPriority]).toEqual([true, false]);
+        }
       }
 
       component.context = 'explore';

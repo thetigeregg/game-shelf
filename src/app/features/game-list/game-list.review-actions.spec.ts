@@ -606,6 +606,8 @@ describe('game-list review actions', () => {
       const completed = createGame({ priority: 'high', status: 'completed' });
       expect(page.getPriorityIndicator(completed)).toBeNull();
       expect(page.canSetPriority(completed)).toBe(false);
+      expect(page.canSetRating(completed)).toBe(true);
+      expect(page.canSetRating(createGame({ status: 'replay' }))).toBe(false);
     });
   });
 

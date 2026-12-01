@@ -188,6 +188,7 @@ import {
   GAME_PRIORITY_OPTIONS,
   GamePriorityOption,
   getGamePriorityOption,
+  isDoneGameStatus,
   isGamePriorityApplicable,
   normalizeGamePriority,
   resolveEffectiveGamePriority,
@@ -3886,6 +3887,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   canSetPriority(game: GameEntry): boolean {
     return isGamePriorityApplicable(game);
+  }
+
+  canSetRating(game: GameEntry): boolean {
+    return isDoneGameStatus(game.status);
   }
 
   getPriorityIndicator(game: GameEntry): GamePriorityOption | null {

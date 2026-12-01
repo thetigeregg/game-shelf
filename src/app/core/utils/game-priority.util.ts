@@ -53,13 +53,10 @@ export function isDoneGameStatus(status: GameEntry['status']): boolean {
   return status === 'completed' || status === 'dropped';
 }
 
-/** Every wishlist game, and collection games the user isn't done with. */
+/** Library games the user isn't done with; the done ones show a rating instead. */
 export function isGamePriorityApplicable(game: GamePriorityFields): boolean {
-  if (game.listType === 'wishlist') {
-    return true;
-  }
-
-  return game.listType === 'collection' && !isDoneGameStatus(game.status);
+  const isLibraryGame = game.listType === 'collection' || game.listType === 'wishlist';
+  return isLibraryGame && !isDoneGameStatus(game.status);
 }
 
 /**

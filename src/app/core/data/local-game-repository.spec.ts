@@ -523,7 +523,9 @@ describe('LocalGameRepository', () => {
   });
 
   it('sets, clears and normalizes priority, keeping it across moves and refreshes', async () => {
-    await repository.upsertFromCatalog(mario, 'wishlist');
+    const created = await repository.upsertFromCatalog(mario, 'wishlist');
+    // Absent rather than null: a pushed null would clear a priority set on another device.
+    expect(created).not.toHaveProperty('priority');
 
     await expect(repository.setGamePriority('101', 18, 'high')).resolves.toMatchObject({
       priority: 'high',

@@ -1102,13 +1102,20 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    await this.gameShelfService.setGamePriorityForGames(
-      games.map((game) => ({
-        igdbGameId: game.igdbGameId,
-        platformIgdbId: game.platformIgdbId,
-      })),
-      choice
-    );
+    try {
+      await this.gameShelfService.setGamePriorityForGames(
+        games.map((game) => ({
+          igdbGameId: game.igdbGameId,
+          platformIgdbId: game.platformIgdbId,
+        })),
+        choice
+      );
+    } catch {
+      // Some games may already be updated; the selection stays so the rest can be retried.
+      await this.presentToast('Unable to update priority for every selected game.', 'danger');
+      return;
+    }
+
     this.clearSelectionMode();
     await this.presentToast(
       skippedCount > 0

@@ -2062,6 +2062,20 @@ describe('ExplorePage explore modes UX', () => {
     expect(gameShelfServiceMock.setGamePriority).toHaveBeenCalledWith('100', 6, 'high');
     expect(page.selectedGameDetail).toMatchObject({ priority: 'high' });
 
+    // A slow save must not replace the detail the user has since moved on to.
+    const high = page.selectedGameDetail;
+    const otherGame = { ...libraryGame, igdbGameId: '200' };
+    for (const next of [otherGame, null]) {
+      gameShelfServiceMock.setGamePriority.mockImplementationOnce(() => {
+        page.selectedGameDetail = next;
+        return Promise.resolve({ ...libraryGame, priority: 'low' });
+      });
+      page.selectedGameDetail = high;
+      await page.onDetailPriorityChange('low');
+      expect(page.selectedGameDetail).toBe(next);
+    }
+    page.selectedGameDetail = high;
+
     gameShelfServiceMock.setGamePriority.mockRejectedValueOnce(new Error('failed'));
     await page.onDetailPriorityChange(null);
     expect(page.selectedGameDetail).toMatchObject({ priority: 'high' });

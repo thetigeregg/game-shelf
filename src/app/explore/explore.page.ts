@@ -1191,11 +1191,21 @@ export class ExplorePage implements OnInit {
     }
 
     try {
-      this.selectedGameDetail = await this.gameShelfService.setGamePriority(
+      const updated = await this.gameShelfService.setGamePriority(
         selected.igdbGameId,
         selected.platformIgdbId,
         priority
       );
+      const current = this.selectedGameDetail;
+
+      // The user may have closed the detail or opened another game while this was saving.
+      if (
+        this.isLibraryEntry(current) &&
+        current.igdbGameId === updated.igdbGameId &&
+        current.platformIgdbId === updated.platformIgdbId
+      ) {
+        this.selectedGameDetail = updated;
+      }
     } catch {
       await this.presentToast('Unable to update game priority.', 'danger');
     }

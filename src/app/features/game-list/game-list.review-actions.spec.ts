@@ -563,6 +563,19 @@ describe('game-list review actions', () => {
       expect(unpicked.handlerResults).toEqual([false]);
     });
 
+    it('reports a failed bulk update and keeps the selection for a retry', async () => {
+      const t = setup([createGame({})], 'confirm', 'high');
+      t.setGamePriorityForGames.mockRejectedValueOnce(new Error('gone'));
+
+      await t.page.setPriorityForSelectedGames();
+
+      expect(t.presentToast).toHaveBeenCalledExactlyOnceWith(
+        'Unable to update priority for every selected game.',
+        'danger'
+      );
+      expect(t.clearSelectionMode).not.toHaveBeenCalled();
+    });
+
     it('edits one game from the row menu, starting from its priority', async () => {
       const game = createGame({ priority: 'low' });
       const t = setup([game], 'confirm', 'medium');

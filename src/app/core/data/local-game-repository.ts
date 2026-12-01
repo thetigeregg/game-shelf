@@ -331,7 +331,7 @@ export class LocalGameRepository implements GameRepository {
       releaseYear: result.releaseYear,
       status: null,
       rating: null,
-      priority: null,
+      // No priority key: the server reads a null as a clear, and another device may have set one.
       listType: targetList,
       enteredCollectionAt: targetList === 'collection' ? now : null,
       createdAt: now,

@@ -1058,11 +1058,11 @@ void test('sync game upsert SQL preserves unified pricing fields on conflict', a
   assert.equal(capturedInsertSql.includes("'coverUrl'"), true);
   assert.equal(capturedInsertSql.includes("'coverSource'"), true);
   assert.equal(capturedInsertSql.includes("'customCoverUrl'"), true);
-  assert.equal(
-    capturedInsertSql.includes(
-      "'priority', COALESCE(EXCLUDED.payload -> 'priority', games.payload -> 'priority')"
-    ),
-    true
+  // Never COALESCE: with the key on neither side that writes a null, which clients push as a clear.
+  assert.equal(capturedInsertSql.includes("COALESCE(EXCLUDED.payload -> 'priority'"), false);
+  assert.match(
+    capturedInsertSql.replace(/\s+/g, ' '),
+    /CASE WHEN games\.payload \? 'priority' THEN jsonb_build_object\('priority', games\.payload -> 'priority'\) ELSE '\{\}'::jsonb END \|\| EXCLUDED\.payload \|\|/
   );
 
   await app.close();

@@ -237,13 +237,19 @@ async function applyGameOperation(
     existingPayloadResult.rows[0]?.payload
   );
 
+  // priority is merged in underneath the incoming payload rather than with COALESCE, which
+  // would write a null when neither side has the key: clients push that back as a clear.
   const upsertResult = await client.query<UpsertedGamePayloadRow>(
     `
     INSERT INTO games (igdb_game_id, platform_igdb_id, payload, updated_at)
     VALUES ($1, $2, $3::jsonb, NOW())
     ON CONFLICT (igdb_game_id, platform_igdb_id)
     DO UPDATE SET payload = (
-      EXCLUDED.payload || jsonb_build_object(
+      CASE
+        WHEN games.payload ? 'priority'
+          THEN jsonb_build_object('priority', games.payload -> 'priority')
+        ELSE '{}'::jsonb
+      END || EXCLUDED.payload || jsonb_build_object(
         'themes', COALESCE(EXCLUDED.payload -> 'themes', games.payload -> 'themes'),
         'themeIds', COALESCE(EXCLUDED.payload -> 'themeIds', games.payload -> 'themeIds'),
         'keywords', COALESCE(EXCLUDED.payload -> 'keywords', games.payload -> 'keywords'),
@@ -266,7 +272,6 @@ async function applyGameOperation(
         'coverUrl', COALESCE(EXCLUDED.payload -> 'coverUrl', games.payload -> 'coverUrl'),
         'coverSource', COALESCE(EXCLUDED.payload -> 'coverSource', games.payload -> 'coverSource'),
         'customCoverUrl', COALESCE(EXCLUDED.payload -> 'customCoverUrl', games.payload -> 'customCoverUrl'),
-        'priority', COALESCE(EXCLUDED.payload -> 'priority', games.payload -> 'priority'),
         'websites', COALESCE(EXCLUDED.payload -> 'websites', games.payload -> 'websites'),
         'steamAppId', COALESCE(EXCLUDED.payload -> 'steamAppId', games.payload -> 'steamAppId'),
         'priceSource', COALESCE(EXCLUDED.payload -> 'priceSource', games.payload -> 'priceSource'),

@@ -41,6 +41,7 @@ describe('GameShelfService', () => {
       updateCover: vi.fn(),
       setGameStatus: vi.fn(),
       setGameRating: vi.fn(),
+      setGamePriority: vi.fn(),
       setGameTags: vi.fn(),
       setGameNotes: vi.fn(),
       setGameCustomCover: vi.fn(),
@@ -3333,9 +3334,11 @@ describe('GameShelfService', () => {
     ]);
     searchApi.lookupCompletionTimes.mockReturnValue(of(null));
 
+    current.priority = 'high';
     const result = await service.rematchGame('123', 130, replacement);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
+    expect(repository.setGamePriority).toHaveBeenCalledWith('456', 130, 'high');
     expect(repository.upsertFromCatalog).toHaveBeenCalledWith(
       expect.objectContaining({
         igdbGameId: '456',
@@ -3832,5 +3835,37 @@ describe('GameShelfService', () => {
     await expect(
       service.updateViewConfiguration(11, DEFAULT_GAME_LIST_FILTERS, 'none')
     ).rejects.toThrow('View no longer exists.');
+  });
+
+  it('sets and clears priority, and fails when the game is gone', async () => {
+    const game = { igdbGameId: '123', platformIgdbId: 130, priority: 'high' } as GameEntry;
+    repository.listTags.mockResolvedValue([]);
+
+    repository.setGamePriority.mockResolvedValueOnce(game);
+    await expect(service.setGamePriority('123', 130, 'high')).resolves.toMatchObject({
+      priority: 'high',
+    });
+    expect(repository.setGamePriority).toHaveBeenCalledWith('123', 130, 'high');
+
+    repository.setGamePriority.mockResolvedValueOnce(undefined);
+    await expect(service.setGamePriority('123', 130, null)).rejects.toThrow(
+      'Game entry no longer exists.'
+    );
+  });
+
+  it('sets priority for several games, stopping at one that is gone', async () => {
+    repository.setGamePriority.mockResolvedValueOnce({});
+    repository.setGamePriority.mockResolvedValueOnce(undefined);
+
+    await expect(
+      service.setGamePriorityForGames(
+        [
+          { igdbGameId: '123', platformIgdbId: 130 },
+          { igdbGameId: '456', platformIgdbId: 6 },
+        ],
+        'low'
+      )
+    ).rejects.toThrow('Game entry no longer exists (456:6).');
+    expect(repository.setGamePriority).toHaveBeenCalledTimes(2);
   });
 });

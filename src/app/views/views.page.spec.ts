@@ -140,6 +140,19 @@ describe('ViewsPage', () => {
       expect(debugLogServiceMock.warn).not.toHaveBeenCalled();
     });
 
+    it('describes priority sort and grouping', () => {
+      const summary = component.getViewSummary({
+        id: 1,
+        name: 'Play next',
+        listType: 'collection',
+        filters: { ...DEFAULT_GAME_LIST_FILTERS, sortField: 'priority', sortDirection: 'desc' },
+        groupBy: 'priority',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      });
+      expect(summary).toBe('Priority ↓ • Group: Priority');
+    });
+
     it('labels the wishlist releasing soon sort without a direction arrow', () => {
       const view = makeView({
         listType: 'wishlist',

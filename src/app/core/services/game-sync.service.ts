@@ -16,6 +16,7 @@ import {
   isGameRating,
 } from '../models/game.models';
 import { isCompatibilityStatus } from '../utils/game-filter-utils';
+import { normalizeGamePriority } from '../utils/game-priority.util';
 import { environment } from '../../../environments/environment';
 import { SyncEventsService } from './sync-events.service';
 import { SyncBootstrapProgressService } from './sync-bootstrap-progress.service';
@@ -1346,6 +1347,21 @@ export class GameSyncService implements SyncOutboxWriter {
     return isGameRating(parsed) ? parsed : null;
   }
 
+  /**
+   * A payload without a priority says nothing about it, so the local value stays and an
+   * unknown one stays absent: storing null would push back as an explicit clear.
+   */
+  private resolvePulledPriority(
+    payload: Partial<GameEntry>,
+    existing: GameEntry | undefined
+  ): Pick<GameEntry, 'priority'> {
+    if (payload.priority !== undefined) {
+      return { priority: normalizeGamePriority(payload.priority) };
+    }
+
+    return existing?.priority !== undefined ? { priority: existing.priority } : {};
+  }
+
   private normalizeIsoTimestamp(value: unknown): string {
     if (typeof value === 'string' && Number.isFinite(Date.parse(value))) {
       return value;
@@ -1884,6 +1900,7 @@ export class GameSyncService implements SyncOutboxWriter {
       releaseYear: this.normalizeReleaseYear(payload.releaseYear),
       status: this.normalizeStatus(payload.status),
       rating: this.normalizeRating(payload.rating),
+      ...this.resolvePulledPriority(payload, existingByIdentity),
       listType: normalizedListType,
       enteredCollectionAt,
       notes: this.normalizeNotes(payload.notes),

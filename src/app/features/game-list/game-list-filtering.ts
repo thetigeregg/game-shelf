@@ -4,6 +4,7 @@ import {
   GameEntry,
   GameGroupByField,
   GameListFilters,
+  GamePriority,
   GameRating,
   GameStatus,
   GameType,
@@ -19,6 +20,13 @@ import {
   normalizeStringList,
   normalizeTagFilterList,
 } from '../../core/utils/game-filter-utils';
+import {
+  getGamePriorityFilterLabel,
+  GAME_PRIORITY_OPTIONS,
+  normalizeGamePriorityFilterList,
+  resolveEffectiveGamePriority,
+  resolveGamePriorityRank,
+} from '../../core/utils/game-priority.util';
 import { isCompatTrackedPlatform } from '../../core/data/emulation-compat-platforms';
 import { PLATFORM_CATALOG } from '../../core/data/platform-catalog';
 import {
@@ -57,6 +65,7 @@ interface NormalizedFilterGame {
   gameType: GameType | null;
   status: GameStatus | null;
   rating: GameRating | null;
+  priority: GamePriority | null;
   compatStatus: CompatibilityStatus | null;
   effectiveHltbHours: number | null;
   releaseDate: string | null;
@@ -260,6 +269,7 @@ export class GameListFilteringEngine {
       excludedTags: normalizedExcludedTags,
       excludedGameTypes: normalizedExcludedGameTypes,
       ratings: normalizedRatings,
+      priorities: normalizeGamePriorityFilterList(filters.priorities),
       hltbMainHoursMin:
         hltbMainHoursMin !== null &&
         hltbMainHoursMax !== null &&
@@ -433,6 +443,11 @@ export class GameListFilteringEngine {
       return [game.releaseYear ? String(game.releaseYear) : noGroupLabel];
     }
 
+    if (groupBy === 'priority') {
+      const priority = resolveEffectiveGamePriority(game);
+      return [priority !== null ? getGamePriorityFilterLabel(priority) : noGroupLabel];
+    }
+
     if (groupBy === 'tag') {
       const tagNames = normalizeStringList((game.tags ?? []).map((tag) => tag.name));
       return tagNames.length > 0 ? tagNames : [noGroupLabel];
@@ -467,6 +482,11 @@ export class GameListFilteringEngine {
   }
 
   private compareGroupTitles(left: string, right: string, groupBy: GameGroupByField): number {
+    // Highest first, so games without a priority belong at the end rather than the top.
+    if (groupBy === 'priority') {
+      return this.getPriorityGroupRank(left) - this.getPriorityGroupRank(right);
+    }
+
     const noGroupLabel = this.getNoGroupLabel(groupBy);
 
     if (left === noGroupLabel && right !== noGroupLabel) {
@@ -491,6 +511,11 @@ export class GameListFilteringEngine {
     }
 
     return this.compareTitles(left, right);
+  }
+
+  private getPriorityGroupRank(title: string): number {
+    const index = GAME_PRIORITY_OPTIONS.findIndex((option) => option.label === title);
+    return index >= 0 ? index : GAME_PRIORITY_OPTIONS.length;
   }
 
   private comparePlatformNames(left: string, right: string): number {
@@ -629,6 +654,10 @@ export class GameListFilteringEngine {
 
     if (groupBy === 'releaseYear') {
       return '[No Release Year]';
+    }
+
+    if (groupBy === 'priority') {
+      return '[No Priority]';
     }
 
     return '[No Group]';
@@ -770,6 +799,13 @@ export class GameListFilteringEngine {
       }
     }
 
+    if (
+      filters.priorities.length > 0 &&
+      !filters.priorities.includes(normalized.priority ?? 'none')
+    ) {
+      return false;
+    }
+
     if (filters.ratings.length > 0) {
       const gameRating = normalized.rating;
       const matchesNone = gameRating === null && filters.ratings.includes('none');
@@ -899,10 +935,20 @@ export class GameListFilteringEngine {
                   ? [...games].sort((left, right) =>
                       this.compareGamesByReleasingSoon(left, right, today)
                     )
-                  : this.applySortDirection(
-                      [...games].sort((left, right) => this.compareGames(left, right, sortField)),
-                      sortDirection
-                    );
+                  : sortField === 'priority'
+                    ? [...games].sort((left, right) =>
+                        this.compareNumericSortValues(
+                          resolveGamePriorityRank(left),
+                          resolveGamePriorityRank(right),
+                          sortDirection,
+                          left,
+                          right
+                        )
+                      )
+                    : this.applySortDirection(
+                        [...games].sort((left, right) => this.compareGames(left, right, sortField)),
+                        sortDirection
+                      );
     this.sortedGamesCache = {
       sourceGames: games,
       sortField,
@@ -947,6 +993,7 @@ export class GameListFilteringEngine {
       filters.excludedTags.length > 0 ||
       filters.excludedGameTypes.length > 0 ||
       filters.ratings.length > 0 ||
+      filters.priorities.length > 0 ||
       filters.compatibility.length > 0 ||
       filters.excludedCompatibility.length > 0 ||
       minMainHours !== null ||
@@ -993,6 +1040,7 @@ export class GameListFilteringEngine {
       gameType: game.gameType ?? null,
       status: this.normalizeStatus(game.status),
       rating: this.normalizeRating(game.rating),
+      priority: resolveEffectiveGamePriority(game),
       compatStatus: game.compatStatus ?? null,
       effectiveHltbHours: this.selectEffectiveHltbHours(game),
       releaseDate: this.getDateOnly(game.releaseDate),

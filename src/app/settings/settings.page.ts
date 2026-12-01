@@ -38,6 +38,7 @@ import {
   GameCatalogResult,
   GameGroupByField,
   GameListFilters,
+  GamePriority,
   GameRating,
   GameStatus,
   ListType,
@@ -171,6 +172,7 @@ import {
   heart,
   gameController,
 } from 'ionicons/icons';
+import { normalizeGamePriority } from '../core/utils/game-priority.util';
 
 const LEGACY_PRIMARY_COLOR_STORAGE_KEY = 'game-shelf-primary-color';
 
@@ -181,6 +183,7 @@ interface ParsedGameImportRow {
   notes: string | null;
   status: GameStatus | null;
   rating: GameRating | null;
+  priority: GamePriority | null;
   customTitle: string | null;
   customPlatform: { name: string; igdbId: number } | null;
   customCoverUrl: string | null;
@@ -1441,6 +1444,7 @@ export class SettingsPage {
       let gameCustomMetadataApplied = 0;
       let gameStatusesApplied = 0;
       let gameRatingsApplied = 0;
+      let gamePrioritiesApplied = 0;
       let gameTagAssignmentsApplied = 0;
       let gameNotesApplied = 0;
       let viewsApplied = 0;
@@ -1553,6 +1557,15 @@ export class SettingsPage {
             gameRatingsApplied += 1;
           }
 
+          if (gameRow.priority !== null) {
+            await this.gameShelfService.setGamePriority(
+              gameRow.catalog.igdbGameId,
+              platformIgdbId,
+              gameRow.priority
+            );
+            gamePrioritiesApplied += 1;
+          }
+
           if (gameRow.notes !== null) {
             await this.gameShelfService.setGameNotes(
               gameRow.catalog.igdbGameId,
@@ -1644,6 +1657,7 @@ export class SettingsPage {
         gamesApplied,
         gameStatusesApplied,
         gameRatingsApplied,
+        gamePrioritiesApplied,
         gameCustomMetadataApplied,
         gameTagAssignmentsApplied,
         gameNotesApplied,
@@ -1667,6 +1681,7 @@ export class SettingsPage {
     gamesApplied: number;
     gameStatusesApplied: number;
     gameRatingsApplied: number;
+    gamePrioritiesApplied: number;
     gameCustomMetadataApplied: number;
     gameTagAssignmentsApplied: number;
     gameNotesApplied: number;
@@ -1684,6 +1699,7 @@ export class SettingsPage {
       `Settings imported: ${String(summary.settingsApplied)}`,
       `Game statuses set: ${String(summary.gameStatusesApplied)}`,
       `Game ratings set: ${String(summary.gameRatingsApplied)}`,
+      `Game priorities set: ${String(summary.gamePrioritiesApplied)}`,
       `Game custom metadata updates: ${String(summary.gameCustomMetadataApplied)}`,
       `Game tag assignments: ${String(summary.gameTagAssignmentsApplied)}`,
       `Game notes set: ${String(summary.gameNotesApplied)}`,
@@ -2590,6 +2606,7 @@ export class SettingsPage {
         similarGameIgdbIds: '',
         status: '',
         rating: '',
+        priority: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -2643,6 +2660,7 @@ export class SettingsPage {
         similarGameIgdbIds: '',
         status: '',
         rating: '',
+        priority: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -2696,6 +2714,7 @@ export class SettingsPage {
         similarGameIgdbIds: '',
         status: '',
         rating: '',
+        priority: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -2969,6 +2988,12 @@ export class SettingsPage {
       return this.errorRow(type, rowNumber, 'Invalid status value.');
     }
 
+    const priority = normalizeGamePriority(record.priority.trim());
+
+    if (record.priority.trim().length > 0 && priority === null) {
+      return this.errorRow(type, rowNumber, 'Invalid priority value.');
+    }
+
     const rating = normalizeRating(record.rating);
 
     if (record.rating.trim().length > 0 && rating === null) {
@@ -3133,6 +3158,7 @@ export class SettingsPage {
         notes,
         status,
         rating,
+        priority,
         customTitle,
         customPlatform,
         customCoverUrl,
@@ -3269,6 +3295,7 @@ export class SettingsPage {
       similarGameIgdbIds: getValue('similarGameIgdbIds'),
       status: getValue('status'),
       rating: getValue('rating'),
+      priority: getValue('priority'),
       developers: getValue('developers'),
       franchises: getValue('franchises'),
       genres: getValue('genres'),

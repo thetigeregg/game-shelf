@@ -83,6 +83,7 @@ import {
   normalizeStringList,
   normalizeTagFilterList,
 } from '../core/utils/game-filter-utils';
+import { normalizeGamePriorityFilterList } from '../core/utils/game-priority.util';
 import {
   normalizeListPageGroupBy,
   normalizeListPageStoredFilters,
@@ -202,6 +203,7 @@ export class ListPageComponent implements AfterViewInit {
     { value: 'genre', label: 'Genre' },
     { value: 'publisher', label: 'Publisher' },
     { value: 'releaseYear', label: 'Release Year' },
+    { value: 'priority', label: 'Priority' },
   ];
   readonly listType: ListType;
   readonly preferenceStorageKey: string;
@@ -386,6 +388,7 @@ export class ListPageComponent implements AfterViewInit {
       excludedTags: normalizedExcludedTags,
       excludedGameTypes: normalizedExcludedGameTypes,
       ratings: normalizedRatings,
+      priorities: normalizeGamePriorityFilterList(filters.priorities),
       hltbMainHoursMin:
         hltbMainHoursMin !== null &&
         hltbMainHoursMax !== null &&
@@ -1005,6 +1008,10 @@ export class ListPageComponent implements AfterViewInit {
       count += 1;
     }
 
+    if (this.filters.priorities.length > 0) {
+      count += 1;
+    }
+
     if (this.filters.hltbMainHoursMin !== null || this.filters.hltbMainHoursMax !== null) {
       count += 1;
     }
@@ -1055,6 +1062,11 @@ export class ListPageComponent implements AfterViewInit {
   async setStatusForSelectedGamesFromPopover(): Promise<void> {
     this.closeBulkActionsPopover();
     await this.gameListComponent?.setStatusForSelectedGames();
+  }
+
+  async setPriorityForSelectedGamesFromPopover(): Promise<void> {
+    this.closeBulkActionsPopover();
+    await this.gameListComponent?.setPriorityForSelectedGames();
   }
 
   async refreshMetadataForSelectedGamesFromPopover(): Promise<void> {
@@ -1286,6 +1298,7 @@ export class ListPageComponent implements AfterViewInit {
       (value === 'price' && this.listType === 'wishlist') ||
       (value === 'releasingSoon' && this.listType === 'wishlist') ||
       value === 'review' ||
+      value === 'priority' ||
       value === 'metacritic' ||
       value === 'platform'
     );

@@ -237,13 +237,19 @@ async function applyGameOperation(
     existingPayloadResult.rows[0]?.payload
   );
 
+  // priority is merged in underneath the incoming payload rather than with COALESCE, which
+  // would write a null when neither side has the key: clients push that back as a clear.
   const upsertResult = await client.query<UpsertedGamePayloadRow>(
     `
     INSERT INTO games (igdb_game_id, platform_igdb_id, payload, updated_at)
     VALUES ($1, $2, $3::jsonb, NOW())
     ON CONFLICT (igdb_game_id, platform_igdb_id)
     DO UPDATE SET payload = (
-      EXCLUDED.payload || jsonb_build_object(
+      CASE
+        WHEN games.payload ? 'priority'
+          THEN jsonb_build_object('priority', games.payload -> 'priority')
+        ELSE '{}'::jsonb
+      END || EXCLUDED.payload || jsonb_build_object(
         'themes', COALESCE(EXCLUDED.payload -> 'themes', games.payload -> 'themes'),
         'themeIds', COALESCE(EXCLUDED.payload -> 'themeIds', games.payload -> 'themeIds'),
         'keywords', COALESCE(EXCLUDED.payload -> 'keywords', games.payload -> 'keywords'),
@@ -705,6 +711,10 @@ function parseFiniteNumber(value: unknown): number {
   return Number.NaN;
 }
 
+function normalizeGamePriority(value: unknown): 'high' | 'medium' | 'low' | null {
+  return value === 'high' || value === 'medium' || value === 'low' ? value : null;
+}
+
 function normalizePriceSource(
   value: unknown
 ): 'steam_store' | 'playstation_store' | 'nintendo_eshop' | 'psprices' | null {
@@ -1039,6 +1049,7 @@ function normalizeGamePayload(
   const hasCoverUrl = Object.prototype.hasOwnProperty.call(payload, 'coverUrl');
   const hasCoverSource = Object.prototype.hasOwnProperty.call(payload, 'coverSource');
   const hasCustomCoverUrl = Object.prototype.hasOwnProperty.call(payload, 'customCoverUrl');
+  const hasPriority = Object.prototype.hasOwnProperty.call(payload, 'priority');
   const priceSource = normalizePriceSource(payload.priceSource);
   const priceFetchedAt = normalizeFetchedAt(payload.priceFetchedAt);
   const hltbFetchedAt = normalizeFetchedAt(payload.hltbFetchedAt);
@@ -1090,6 +1101,7 @@ function normalizeGamePayload(
     ...(hasCoverUrl ? { coverUrl } : {}),
     ...(hasCoverSource ? { coverSource } : {}),
     ...(hasCustomCoverUrl ? { customCoverUrl } : {}),
+    ...(hasPriority ? { priority: normalizeGamePriority(payload.priority) } : {}),
     notes,
     mobyScore,
     mobygamesGameId,

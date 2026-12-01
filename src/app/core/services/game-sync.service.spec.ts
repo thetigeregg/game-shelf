@@ -3106,4 +3106,25 @@ describe('GameSyncService', () => {
     expect(normalizePriceSource('psprices')).toBe('psprices');
     expect(normalizePriceSource('epic_games')).toBeNull();
   });
+
+  it('pulls priority, and leaves it alone when the payload has none', async () => {
+    const pull = async (overrides: Record<string, unknown>): Promise<GameEntry | undefined> => {
+      await servicePrivate.applyGameChange({
+        eventId: '1',
+        entityType: 'game',
+        operation: 'upsert',
+        payload: createBaseGame(overrides),
+        serverTimestamp: '2026-01-01T00:00:00.000Z',
+      });
+      return db.games.where('[igdbGameId+platformIgdbId]').equals(['123', 130]).first();
+    };
+
+    // Unknown stays absent: a stored null would push back as an explicit clear.
+    expect(await pull({})).not.toHaveProperty('priority');
+    expect((await pull({ priority: 'high' }))?.priority).toBe('high');
+    expect((await pull({}))?.priority).toBe('high');
+    expect((await pull({ priority: 'max' }))?.priority).toBeNull();
+    expect((await pull({ priority: 'low' }))?.priority).toBe('low');
+    expect((await pull({ priority: null }))?.priority).toBeNull();
+  });
 });

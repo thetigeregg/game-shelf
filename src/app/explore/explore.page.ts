@@ -43,6 +43,7 @@ import { IgdbProxyService } from '../core/api/igdb-proxy.service';
 import {
   GameCatalogResult,
   GameEntry,
+  GamePriority,
   GameRating,
   GameStatus,
   GameVideo,
@@ -1179,6 +1180,34 @@ export class ExplorePage implements OnInit {
       await this.presentToast('Game status cleared.');
     } catch {
       await this.presentToast('Unable to clear game status.', 'danger');
+    }
+  }
+
+  async onDetailPriorityChange(priority: GamePriority | null): Promise<void> {
+    const selected = this.selectedGameDetail;
+
+    if (!this.isLibraryEntry(selected)) {
+      return;
+    }
+
+    try {
+      const updated = await this.gameShelfService.setGamePriority(
+        selected.igdbGameId,
+        selected.platformIgdbId,
+        priority
+      );
+      const current = this.selectedGameDetail;
+
+      // The user may have closed the detail or opened another game while this was saving.
+      if (
+        this.isLibraryEntry(current) &&
+        current.igdbGameId === updated.igdbGameId &&
+        current.platformIgdbId === updated.platformIgdbId
+      ) {
+        this.selectedGameDetail = updated;
+      }
+    } catch {
+      await this.presentToast('Unable to update game priority.', 'danger');
     }
   }
 

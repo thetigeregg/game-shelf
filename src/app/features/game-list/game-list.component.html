@@ -126,9 +126,22 @@
               }
             </div>
             <div class="row-metadata-stack">
-              @if (getStatusIconName(game) || getRating(game)) {
+              @if (
+                getStatusIconName(game) || getRatingIndicator(game) || getPriorityIndicator(game)
+              ) {
                 <div class="row-metadata-group row-metadata-group-top">
-                  @if (getRating(game); as rating) {
+                  @if (getPriorityIndicator(game); as priority) {
+                    <ion-icon
+                      class="priority-indicator"
+                      role="img"
+                      [name]="priority.icon"
+                      [style.color]="priority.color"
+                      [attr.aria-label]="priority.label + ' priority'"
+                      [title]="priority.label + ' priority'"
+                    ></ion-icon>
+                  }
+
+                  @if (getRatingIndicator(game); as rating) {
                     <div class="rating-indicator">
                       <ion-icon name="star" aria-hidden="true"></ion-icon>
                       <span>{{ formatRatingValue(rating) }}</span>
@@ -219,13 +232,24 @@
         >
           Set status
         </ion-item>
-        <ion-item
-          button
-          detail="false"
-          (click)="rowActionsGame && openRatingForGameFromPopover(rowActionsGame)"
-        >
-          Set rating
-        </ion-item>
+        @if (rowActionsGame && canSetPriority(rowActionsGame)) {
+          <ion-item
+            button
+            detail="false"
+            (click)="rowActionsGame && openPriorityForGameFromPopover(rowActionsGame)"
+          >
+            Set priority
+          </ion-item>
+        }
+        @if (rowActionsGame && canSetRating(rowActionsGame)) {
+          <ion-item
+            button
+            detail="false"
+            (click)="rowActionsGame && openRatingForGameFromPopover(rowActionsGame)"
+          >
+            Set rating
+          </ion-item>
+        }
         <ion-item
           button
           detail="false"
@@ -506,6 +530,7 @@
           [statusOptions]="statusOptions"
           (statusChange)="onSelectedGameStatusChange($event)"
           (clearStatus)="clearSelectedGameStatus()"
+          (priorityChange)="onSelectedGamePriorityChange($event)"
           (editRating)="openSelectedGameRatingFromDetail()"
           (openTags)="openSelectedGameTagsFromDetail()"
           (developerClick)="onDetailDeveloperClick()"

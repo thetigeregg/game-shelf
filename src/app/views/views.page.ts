@@ -449,6 +449,10 @@ export class ViewsPage implements OnInit, DoCheck, OnDestroy {
       return `Review ${direction}`;
     }
 
+    if (sortField === 'priority') {
+      return `Priority ${direction}`;
+    }
+
     if (sortField === 'price') {
       return `Price ${direction}`;
     }
@@ -486,7 +490,8 @@ export class ViewsPage implements OnInit, DoCheck, OnDestroy {
       value === 'tag' ||
       value === 'genre' ||
       value === 'publisher' ||
-      value === 'releaseYear'
+      value === 'releaseYear' ||
+      value === 'priority'
     ) {
       return value;
     }

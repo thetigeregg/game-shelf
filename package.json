@@ -132,7 +132,7 @@
     "sql.js": "^1.17.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "description": "A game library tracker with metadata enrichment, manual lookup, and import workflows."
 }

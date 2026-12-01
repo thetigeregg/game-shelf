@@ -1032,6 +1032,10 @@ describe('ListPageComponent', () => {
 
     expect(component.getActiveFilterCount()).toBe(17);
 
+    component.filters = { ...component.filters, priorities: ['high'] };
+    expect(component.getActiveFilterCount()).toBe(18);
+    component.filters = { ...component.filters, priorities: [] };
+
     component.filters = { ...component.filters, releaseStatus: 'released' };
     expect(component.getActiveFilterCount()).toBe(18);
 
@@ -1098,6 +1102,7 @@ describe('ListPageComponent', () => {
       const gameListComponentMock = {
         openGameDetail: vi.fn(),
         isSelectedGameBusy: vi.fn().mockResolvedValue(false),
+        closeBulkTagModalOnLeave: vi.fn(),
         hasSelectedGameModalOpen: false,
       };
       (component as { gameListComponent: unknown }).gameListComponent = gameListComponentMock;
@@ -1257,6 +1262,7 @@ describe('ListPageComponent', () => {
       await Promise.resolve();
       // A lazy route (e.g. /settings) is still loading: ionViewWillLeave hasn't fired.
       routerMock.events.next(new NavigationStart(2, '/settings'));
+      expect(gameListComponentMock.closeBulkTagModalOnLeave).toHaveBeenCalledOnce();
       list$.next([target]);
       await pending;
 
@@ -1276,6 +1282,7 @@ describe('ListPageComponent', () => {
       );
       await Promise.resolve();
       routerMock.events.next(new NavigationStart(2, '/tabs/collection?applyView=7'));
+      expect(gameListComponentMock.closeBulkTagModalOnLeave).not.toHaveBeenCalled();
       list$.next([target]);
       await pending;
 

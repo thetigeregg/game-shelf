@@ -4412,3 +4412,15 @@
 ## v1.98.0 - 2026-12-01
 
 - e5ff8e6e feat(recommendations): add IGDB-similar games as a discovery source (#701)
+
+## v1.99.0 - 2026-12-01
+
+- dbd13a0c feat(games): add priority field (#704)
+
+## v1.99.1 - 2026-12-01
+
+- 1c60f848 fix(views): keep review sort and series grouping in saved views (#705)
+
+## v1.100.0 - 2026-12-01
+
+- eac0b726 feat(tags): keep other tags when bulk tagging games (#706)

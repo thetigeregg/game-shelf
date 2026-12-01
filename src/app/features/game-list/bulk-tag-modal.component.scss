@@ -1,0 +1,20 @@
+.bulk-tag-hint {
+  margin: 0;
+  padding: 1rem 1rem 0.5rem;
+  color: var(--ion-color-medium);
+  font-size: 0.875rem;
+}
+
+.bulk-tag-name {
+  white-space: normal;
+}
+
+.bulk-tag-detail {
+  color: var(--ion-color-medium);
+  font-size: 0.8rem;
+}
+
+.bulk-tag-detail-changed {
+  color: var(--ion-color-primary);
+  font-weight: 600;
+}

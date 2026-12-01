@@ -9,6 +9,10 @@ export function isGameRating(value: unknown): value is GameRating {
   return typeof value === 'number' && GAME_RATING_VALUES.includes(value as GameRating);
 }
 export type GameRatingFilterOption = GameRating | 'none';
+/** Highest first. */
+export const GAME_PRIORITY_VALUES = ['high', 'medium', 'low'] as const;
+export type GamePriority = (typeof GAME_PRIORITY_VALUES)[number];
+export type GamePriorityFilterOption = GamePriority | 'none';
 export type CompatibilityStatus = 'perfect' | 'playable' | 'incomplete';
 export type CompatibilityFilterOption = CompatibilityStatus | 'guaranteed';
 export type GameType =
@@ -66,6 +70,12 @@ export interface Tag {
   color: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Tags in neither list stay as they are. */
+export interface TagChanges {
+  addTagIds: readonly number[];
+  removeTagIds: readonly number[];
 }
 
 export interface TagSummary extends Tag {
@@ -384,6 +394,7 @@ export interface GameEntry {
   releaseYear: number | null;
   status?: GameStatus | null;
   rating?: GameRating | null;
+  priority?: GamePriority | null;
   compatStatus?: CompatibilityStatus | null;
   listType: ListType;
   enteredCollectionAt?: string | null;
@@ -542,6 +553,7 @@ export type GameSortField =
   | 'price'
   | 'review'
   | 'metacritic'
+  | 'priority'
   | 'platform';
 export type SortDirection = 'asc' | 'desc';
 export type GameGroupByField =
@@ -553,7 +565,8 @@ export type GameGroupByField =
   | 'tag'
   | 'genre'
   | 'publisher'
-  | 'releaseYear';
+  | 'releaseYear'
+  | 'priority';
 
 export interface GameListFilters {
   sortField: GameSortField;
@@ -574,6 +587,7 @@ export interface GameListFilters {
   excludedGameTypes: GameType[];
   excludedCompatibility: CompatibilityFilterOption[];
   ratings: GameRatingFilterOption[];
+  priorities: GamePriorityFilterOption[];
   compatibility: CompatibilityFilterOption[];
   hltbMainHoursMin: number | null;
   hltbMainHoursMax: number | null;
@@ -604,6 +618,7 @@ export const DEFAULT_GAME_LIST_FILTERS: GameListFilters = {
   excludedGameTypes: [],
   excludedCompatibility: [],
   ratings: [],
+  priorities: [],
   compatibility: [],
   hltbMainHoursMin: null,
   hltbMainHoursMax: null,

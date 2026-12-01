@@ -4,7 +4,13 @@ import { AppDb } from './app-db';
 import { DexieStorageEngine } from './dexie-storage-engine';
 import { LocalGameRepository } from './local-game-repository';
 import { STORAGE_ENGINE } from './storage-engine';
-import { DEFAULT_GAME_LIST_FILTERS, GameCatalogResult } from '../models/game.models';
+import {
+  DEFAULT_GAME_LIST_FILTERS,
+  GameCatalogResult,
+  GameGroupByField,
+  GameListFilters,
+  GameListView,
+} from '../models/game.models';
 import { SYNC_OUTBOX_WRITER, SyncOutboxWriter } from './sync-outbox-writer';
 
 const STORAGE_ENGINE_PROVIDER = { provide: STORAGE_ENGINE, useExisting: DexieStorageEngine };
@@ -522,11 +528,173 @@ describe('LocalGameRepository', () => {
     expect(stored?.rating).toBe(4.5);
   });
 
+  it('sets, clears and normalizes priority, keeping it across moves and refreshes', async () => {
+    const created = await repository.upsertFromCatalog(mario, 'wishlist');
+    // Absent rather than null: a pushed null would clear a priority set on another device.
+    expect(created).not.toHaveProperty('priority');
+
+    await expect(repository.setGamePriority('101', 18, 'high')).resolves.toMatchObject({
+      priority: 'high',
+    });
+
+    await repository.moveToList('101', 18, 'collection');
+    expect((await repository.exists('101', 18))?.priority).toBe('high');
+
+    await repository.upsertFromCatalog(mario, 'collection');
+    expect((await repository.exists('101', 18))?.priority).toBe('high');
+
+    await repository.setGameStatus('101', 18, 'completed');
+    expect((await repository.exists('101', 18))?.priority).toBe('high');
+
+    await repository.setGamePriority('101', 18, 'max' as never);
+    expect((await repository.exists('101', 18))?.priority).toBeNull();
+
+    await repository.setGamePriority('101', 18, null);
+    expect((await repository.exists('101', 18))?.priority).toBeNull();
+
+    await expect(repository.setGamePriority('999', 999, 'low')).resolves.toBeUndefined();
+  });
+
+  it('stores priority filters, sort and grouping in views', async () => {
+    const view = await repository.createView({
+      name: 'Play next',
+      listType: 'collection',
+      filters: {
+        ...DEFAULT_GAME_LIST_FILTERS,
+        sortField: 'priority',
+        sortDirection: 'desc',
+        priorities: ['high', 'high', 'none'],
+      },
+      groupBy: 'priority',
+    });
+
+    expect(view.groupBy).toBe('priority');
+    expect(view.filters).toMatchObject({
+      sortField: 'priority',
+      sortDirection: 'desc',
+      priorities: ['high', 'none'],
+    });
+  });
+
+  describe('saved view sort and grouping', () => {
+    // Keyed by the union types, so adding an option without listing it here is a type error.
+    const groupings: Record<GameGroupByField, true> = {
+      none: true,
+      platform: true,
+      developer: true,
+      franchise: true,
+      collection: true,
+      tag: true,
+      genre: true,
+      publisher: true,
+      releaseYear: true,
+      priority: true,
+    };
+    // Sorts not limited to a list type or behind a feature flag.
+    const sorts = [
+      'title',
+      'releaseDate',
+      'createdAt',
+      'hltb',
+      'review',
+      'metacritic',
+      'priority',
+      'platform',
+    ] as const;
+
+    const save = (
+      sortField: GameListFilters['sortField'],
+      groupBy: GameGroupByField
+    ): Promise<GameListView> =>
+      repository.createView({
+        name: 'View',
+        listType: 'collection',
+        filters: { ...DEFAULT_GAME_LIST_FILTERS, sortField, sortDirection: 'desc' },
+        groupBy,
+      });
+
+    it.each(Object.keys(groupings) as GameGroupByField[])('keeps %s grouping', async (groupBy) => {
+      const created = await save('title', groupBy);
+      expect(created.groupBy).toBe(groupBy);
+
+      const other = await save('title', groupBy === 'none' ? 'platform' : 'none');
+      const updated = await repository.updateView(other.id ?? 0, { groupBy });
+      expect(updated?.groupBy).toBe(groupBy);
+
+      // Renaming normalizes the stored grouping again.
+      const renamed = await repository.updateView(created.id ?? 0, { name: 'Renamed' });
+      expect(renamed?.groupBy).toBe(groupBy);
+    });
+
+    it.each(sorts)('keeps %s sort', async (sortField) => {
+      const created = await save(sortField, 'none');
+      expect(created.filters).toMatchObject({ sortField, sortDirection: 'desc' });
+
+      const other = await save('title', 'none');
+      const updated = await repository.updateView(other.id ?? 0, { filters: created.filters });
+      expect(updated?.filters).toMatchObject({ sortField, sortDirection: 'desc' });
+
+      const renamed = await repository.updateView(created.id ?? 0, { name: 'Renamed' });
+      expect(renamed?.filters.sortField).toBe(sortField);
+    });
+  });
+
   it('deduplicates and normalizes tag assignments', async () => {
     await repository.upsertFromCatalog(mario, 'collection');
     await repository.setGameTags('101', 18, [2, 2, -1, 3]);
     const stored = await repository.exists('101', 18);
     expect(stored?.tagIds).toEqual([2, 3]);
+  });
+
+  describe('updateGameTags', () => {
+    let ids: number[];
+
+    beforeEach(async () => {
+      await repository.upsertFromCatalog(mario, 'collection');
+      ids = [];
+      for (const name of ['A', 'B', 'C', 'D']) {
+        ids.push(requireValue((await repository.upsertTag({ name, color: '#000000' })).id));
+      }
+    });
+
+    const storedTagIds = async () => (await repository.exists('101', 18))?.tagIds;
+
+    it('adds and removes tags while keeping the others', async () => {
+      const [a, b, c, d] = ids;
+      await repository.setGameTags('101', 18, [a, b, c]);
+
+      expect(
+        await repository.updateGameTags('101', 18, { addTagIds: [b, d], removeTagIds: [a, 99] })
+      ).toBe(true);
+      expect(await storedTagIds()).toEqual([b, c, d]);
+    });
+
+    it('writes nothing for a matching or missing game, or a tag that was deleted', async () => {
+      const [a, b] = ids;
+      const before = await repository.setGameTags('101', 18, [a]);
+      await repository.deleteTag(b);
+
+      const add = (tagId: number, gameId = '101') =>
+        repository.updateGameTags(gameId, 18, { addTagIds: [tagId], removeTagIds: [] });
+      expect(await add(a)).toBe(false);
+      expect(await add(b)).toBe(false);
+      expect(await add(a, '999')).toBe(false);
+
+      expect((await repository.exists('101', 18))?.updatedAt).toBe(before?.updatedAt);
+      expect(await storedTagIds()).toEqual([a]);
+    });
+
+    it('keeps changes from other writers running at the same time', async () => {
+      const [a, b, c, d] = ids;
+      await repository.setGameTags('101', 18, [a]);
+
+      await Promise.all([
+        repository.updateGameTags('101', 18, { addTagIds: [b], removeTagIds: [] }),
+        repository.updateGameTags('101', 18, { addTagIds: [c], removeTagIds: [a] }),
+        repository.updateGameTags('101', 18, { addTagIds: [d], removeTagIds: [] }),
+      ]);
+      expect(await storedTagIds()).toEqual([b, c, d]);
+    });
   });
 
   it('stores and resets custom metadata without overwriting IGDB metadata', async () => {

@@ -17,11 +17,13 @@ import {
   MetacriticMatchCandidate,
   ReviewMatchCandidate,
   ReviewScoreResult,
+  GamePriority,
   GameRating,
   GameStatus,
   GameTag,
   ListType,
   Tag,
+  TagChanges,
   TagSummary,
 } from '../models/game.models';
 import { SyncEventsService } from './sync-events.service';
@@ -537,7 +539,8 @@ export class GameShelfService {
 
     let withStatus = updated;
     let withRating = withStatus;
-    let withTags = withRating;
+    let withPriority = withRating;
+    let withTags = withPriority;
 
     if (current.status !== null && current.status !== undefined) {
       const next = await this.repository.setGameStatus(
@@ -561,11 +564,22 @@ export class GameShelfService {
       }
     }
 
+    if (current.priority !== null && current.priority !== undefined) {
+      const next = await this.repository.setGamePriority(
+        withRating.igdbGameId,
+        withRating.platformIgdbId,
+        current.priority
+      );
+      if (next) {
+        withPriority = next;
+      }
+    }
+
     const tagIds = normalizeTagIds(current.tagIds);
     if (tagIds.length > 0) {
       const next = await this.repository.setGameTags(
-        withRating.igdbGameId,
-        withRating.platformIgdbId,
+        withPriority.igdbGameId,
+        withPriority.platformIgdbId,
         tagIds
       );
       if (next) {
@@ -1383,30 +1397,29 @@ export class GameShelfService {
     return this.attachTags([updated], tags)[0];
   }
 
-  async setGameTagsForGames(games: readonly GameIdentity[], tagIds: number[]): Promise<void> {
-    let mutatedAny = false;
+  /**
+   * Adds and removes tags on each game; tags in neither list are left alone. Returns how many
+   * games changed: ones that already match or no longer exist are skipped.
+   */
+  async updateGameTagsForGames(
+    games: readonly GameIdentity[],
+    changes: TagChanges
+  ): Promise<number> {
+    let updatedCount = 0;
 
     try {
       for (const game of games) {
-        const updated = await this.repository.setGameTags(
-          game.igdbGameId,
-          game.platformIgdbId,
-          tagIds
-        );
-
-        if (!updated) {
-          throw new Error(
-            `Game entry no longer exists (${game.igdbGameId}:${String(game.platformIgdbId)}).`
-          );
+        if (await this.repository.updateGameTags(game.igdbGameId, game.platformIgdbId, changes)) {
+          updatedCount += 1;
         }
-
-        mutatedAny = true;
       }
     } finally {
-      if (mutatedAny) {
+      if (updatedCount > 0) {
         this.listRefresh$.next();
       }
     }
+
+    return updatedCount;
   }
 
   async setGameNotes(
@@ -1476,6 +1489,51 @@ export class GameShelfService {
           game.igdbGameId,
           game.platformIgdbId,
           status
+        );
+
+        if (!updated) {
+          throw new Error(
+            `Game entry no longer exists (${game.igdbGameId}:${String(game.platformIgdbId)}).`
+          );
+        }
+
+        mutatedAny = true;
+      }
+    } finally {
+      if (mutatedAny) {
+        this.listRefresh$.next();
+      }
+    }
+  }
+
+  async setGamePriority(
+    igdbGameId: string,
+    platformIgdbId: number,
+    priority: GamePriority | null
+  ): Promise<GameEntry> {
+    const updated = await this.repository.setGamePriority(igdbGameId, platformIgdbId, priority);
+
+    if (!updated) {
+      throw new Error('Game entry no longer exists.');
+    }
+
+    const tags = await this.repository.listTags();
+    this.listRefresh$.next();
+    return this.attachTags([updated], tags)[0];
+  }
+
+  async setGamePriorityForGames(
+    games: readonly GameIdentity[],
+    priority: GamePriority | null
+  ): Promise<void> {
+    let mutatedAny = false;
+
+    try {
+      for (const game of games) {
+        const updated = await this.repository.setGamePriority(
+          game.igdbGameId,
+          game.platformIgdbId,
+          priority
         );
 
         if (!updated) {

@@ -28,6 +28,7 @@ function makeGame(
     tags: partial.tags,
     hltbMainHours: partial.hltbMainHours ?? null,
     rating: partial.rating ?? null,
+    priority: partial.priority,
     compatStatus: partial.compatStatus ?? null,
     status: partial.status ?? null,
     gameType: partial.gameType ?? null,
@@ -2431,5 +2432,71 @@ describe('GameListFilteringEngine UI behavior', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('priority', () => {
+    const game = (title: string, partial: Partial<GameEntry> = {}): GameEntry =>
+      makeGame({ igdbGameId: title, platformIgdbId: 130, title, ...partial });
+    const games = [
+      game('Unset'),
+      game('Low', { priority: 'low' }),
+      game('High B', { priority: 'high' }),
+      game('Done', { priority: 'high', status: 'completed' }),
+      game('Medium', { priority: 'medium' }),
+      game('High A', { priority: 'high' }),
+      game('Dropped', { priority: 'high', status: 'dropped' }),
+    ];
+    const titles = (filters: Partial<GameListFilters>): string[] =>
+      engine
+        .applyFiltersAndSort(games, { ...DEFAULT_GAME_LIST_FILTERS, ...filters }, '')
+        .map((entry) => entry.title);
+
+    it('sorts either way with unset, completed and dropped games last', () => {
+      expect(titles({ sortField: 'priority', sortDirection: 'desc' })).toEqual([
+        'High A',
+        'High B',
+        'Medium',
+        'Low',
+        'Done',
+        'Dropped',
+        'Unset',
+      ]);
+      expect(titles({ sortField: 'priority', sortDirection: 'asc' })).toEqual([
+        'Low',
+        'Medium',
+        'High A',
+        'High B',
+        'Done',
+        'Dropped',
+        'Unset',
+      ]);
+    });
+
+    it('filters by level, with none matching every game without an effective priority', () => {
+      expect(titles({ priorities: ['high'] })).toEqual(['High A', 'High B']);
+      expect(titles({ priorities: ['none'] })).toEqual(['Done', 'Dropped', 'Unset']);
+      expect(titles({ priorities: ['low', 'none'] })).toEqual(['Done', 'Dropped', 'Low', 'Unset']);
+    });
+
+    it('normalizes the filter', () => {
+      const normalized = engine.normalizeFilters({
+        ...DEFAULT_GAME_LIST_FILTERS,
+        priorities: ['high', 'high', 'max' as never],
+      });
+      expect(normalized.priorities).toEqual(['high']);
+    });
+
+    it('groups highest first with no priority at the end, keeping the sort within groups', () => {
+      const view = engine.buildGroupedView(games, 'priority');
+
+      expect(
+        view.sections.map((section) => [section.title, section.games.map((entry) => entry.title)])
+      ).toEqual([
+        ['High', ['High B', 'High A']],
+        ['Medium', ['Medium']],
+        ['Low', ['Low']],
+        ['[No Priority]', ['Unset', 'Done', 'Dropped']],
+      ]);
+    });
   });
 });

@@ -21,6 +21,7 @@ import {
   parsePositiveInteger,
   parsePositiveIntegerArray,
   parseStringArray,
+  REQUIRED_CSV_HEADERS,
 } from './settings-import-export.utils';
 
 describe('settings-import-export.utils', () => {
@@ -334,6 +335,7 @@ describe('settings-import-export.utils', () => {
         reviewSource: 'mobygames',
         mobyScore: 8.6,
         mobygamesGameId: 4501,
+        priority: 'high',
         metacriticScore: null,
         metacriticUrl: null,
       },
@@ -347,8 +349,21 @@ describe('settings-import-export.utils', () => {
     expect(headerLine).toContain('mobygamesGameId');
     expect(headerLine).toContain('enteredCollectionAt');
     expect(gameLine).toContain(',mobygames,8.6,4501,');
+    expect(gameLine.split(',')).toContain('high');
+    expect(REQUIRED_CSV_HEADERS).not.toContain('priority');
     expect(gameLine).toContain('2025-08-05T00:00:00.000Z');
     expect(gameLine).toContain('Favorites');
     expect(gameLine).toContain('[1]');
+  });
+
+  it('parses priority filters, sort and group', () => {
+    const parsed = parseFilters(
+      JSON.stringify({ sortField: 'priority', priorities: ['high', 'none', 'max'] }),
+      DEFAULT_GAME_LIST_FILTERS
+    );
+
+    expect(parsed?.sortField).toBe('priority');
+    expect(parsed?.priorities).toEqual(['high', 'none']);
+    expect(normalizeGroupBy('priority')).toBe('priority');
   });
 });

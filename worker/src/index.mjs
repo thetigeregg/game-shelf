@@ -133,6 +133,16 @@ function normalizeGameIdFromPath(pathname) {
   return match ? match[1] : null;
 }
 
+function normalizeSeriesIdFromPath(pathname) {
+  const match = pathname.match(/^\/v1\/series\/(\d+)$/);
+  if (!match) {
+    return null;
+  }
+
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? String(parsed) : null;
+}
+
 function resolveTheGamesDbPlatformId(igdbPlatformId) {
   if (!Number.isInteger(igdbPlatformId) || igdbPlatformId <= 0) {
     return null;
@@ -1756,6 +1766,139 @@ async function fetchIgdbById(gameId, env, token, fetchImpl, nowMs) {
   });
 }
 
+// IGDB caps one query at 500 rows; no series comes close.
+const IGDB_SERIES_GAME_LIMIT = 500;
+
+async function postIgdbQuery(endpoint, body, scopeKey, env, token, fetchImpl, nowMs) {
+  const lease = await getIgdbOutboundLimiter(env).acquire({ scopeKey });
+  let response;
+  try {
+    response = await fetchWithTimeout(
+      fetchImpl,
+      `https://api.igdb.com/v4/${endpoint}`,
+      {
+        method: 'POST',
+        headers: {
+          'Client-ID': env.TWITCH_CLIENT_ID,
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'text/plain',
+        },
+        body,
+      },
+      getIgdbRequestTimeoutMs(env)
+    );
+  } finally {
+    lease.release();
+  }
+
+  if (response.status === 429) {
+    throw new UpstreamRateLimitError(resolveRetryAfterSecondsFromHeaders(response.headers, nowMs));
+  }
+
+  if (!response.ok) {
+    throw new Error('IGDB request failed');
+  }
+
+  const data = await response.json();
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * One game of a series, with what the timeline needs to show games outside the library and to
+ * hide remakes, remasters, editions and other variants by type.
+ */
+export function normalizeIgdbSeriesGame(game) {
+  const igdbGameId = normalizeIgdbReferenceId(game?.id);
+  const title = typeof game?.name === 'string' ? game.name.trim() : '';
+
+  if (!igdbGameId || title.length === 0) {
+    return null;
+  }
+
+  const releaseDate = Number.isFinite(game.first_release_date)
+    ? new Date(game.first_release_date * 1000).toISOString()
+    : null;
+
+  return {
+    igdbGameId,
+    title,
+    coverUrl: buildCoverUrl(game.cover?.image_id ?? null),
+    releaseDate,
+    releaseYear: releaseDate ? new Date(releaseDate).getUTCFullYear() : null,
+    gameType: normalizeGameTypeValue(game.game_type),
+    parentGameIgdbId: normalizeIgdbReferenceId(game.parent_game),
+    versionParentIgdbId: normalizeIgdbReferenceId(game.version_parent),
+  };
+}
+
+export function normalizeIgdbSeries(collection, games) {
+  const igdbCollectionId = Number(collection?.id);
+  const name = typeof collection?.name === 'string' ? collection.name.trim() : '';
+
+  if (!Number.isInteger(igdbCollectionId) || igdbCollectionId <= 0 || name.length === 0) {
+    return null;
+  }
+
+  const seen = new Set();
+  const normalizedGames = [];
+  for (const game of Array.isArray(games) ? games : []) {
+    const normalized = normalizeIgdbSeriesGame(game);
+    if (normalized && !seen.has(normalized.igdbGameId)) {
+      seen.add(normalized.igdbGameId);
+      normalizedGames.push(normalized);
+    }
+  }
+
+  // Release order, undated (usually unannounced) games last, then by id for a stable order.
+  normalizedGames.sort((left, right) => {
+    if (left.releaseDate !== right.releaseDate) {
+      if (left.releaseDate === null) {
+        return 1;
+      }
+      if (right.releaseDate === null) {
+        return -1;
+      }
+      return left.releaseDate < right.releaseDate ? -1 : 1;
+    }
+    return Number(left.igdbGameId) - Number(right.igdbGameId);
+  });
+
+  return { igdbCollectionId, name, games: normalizedGames };
+}
+
+async function fetchIgdbSeriesById(seriesId, env, token, fetchImpl, nowMs) {
+  const collections = await postIgdbQuery(
+    'collections',
+    `fields id,name; where id = ${seriesId}; limit 1;`,
+    'series_by_id',
+    env,
+    token,
+    fetchImpl,
+    nowMs
+  );
+
+  if (collections.length === 0) {
+    return null;
+  }
+
+  const games = await postIgdbQuery(
+    'games',
+    [
+      'fields id,name,first_release_date,cover.image_id,game_type.type,parent_game,version_parent;',
+      `where collections = (${seriesId});`,
+      'sort first_release_date asc;',
+      `limit ${String(IGDB_SERIES_GAME_LIMIT)};`,
+    ].join(' '),
+    'series_by_id',
+    env,
+    token,
+    fetchImpl,
+    nowMs
+  );
+
+  return normalizeIgdbSeries(collections[0], games);
+}
+
 export async function handleRequest(request, env, fetchImpl = fetch, options = {}) {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError('handleRequest options must be an object');
@@ -1773,11 +1916,19 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
   const isGameSearchPath = url.pathname === '/v1/games/search';
   const isPlatformListPath = url.pathname === '/v1/platforms';
   const isGameByIdPath = gameId !== null;
+  const seriesId = normalizeSeriesIdFromPath(url.pathname);
+  const isSeriesByIdPath = seriesId !== null;
   const isBoxArtSearchRoute = isBoxArtSearchPath(url.pathname);
   const debugHttp = shouldLogHttp(env, url);
   const loggedFetch = createLoggedFetch(fetchImpl, debugHttp);
 
-  if (!isGameSearchPath && !isPlatformListPath && !isGameByIdPath && !isBoxArtSearchRoute) {
+  if (
+    !isGameSearchPath &&
+    !isPlatformListPath &&
+    !isGameByIdPath &&
+    !isSeriesByIdPath &&
+    !isBoxArtSearchRoute
+  ) {
     return jsonResponse({ error: 'Not found' }, 404);
   }
 
@@ -1792,7 +1943,7 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
   const nowMs = now();
   const ipAddress =
     request.headers.get('CF-Connecting-IP') ?? request.headers.get('x-forwarded-for') ?? 'unknown';
-  const isIgdbRoute = isGameSearchPath || isPlatformListPath || isGameByIdPath;
+  const isIgdbRoute = isGameSearchPath || isPlatformListPath || isGameByIdPath || isSeriesByIdPath;
   try {
     await getLocalRequestLimiter(env, { now }).acquire({ scopeKey: ipAddress });
   } catch (error) {
@@ -1847,6 +1998,16 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
 
       const items = await searchIgdb(query, platformIgdbId, env, token, loggedFetch, nowMs);
       return jsonResponse({ items }, 200);
+    }
+
+    if (isSeriesByIdPath) {
+      const series = await fetchIgdbSeriesById(seriesId, env, token, loggedFetch, nowMs);
+
+      if (!series) {
+        return jsonResponse({ error: 'Series not found.' }, 404);
+      }
+
+      return jsonResponse({ item: series }, 200);
     }
 
     const item = await fetchIgdbById(gameId, env, token, loggedFetch, nowMs);

@@ -529,6 +529,7 @@ void test(
       for (const [platformId, extra] of rows) {
         await insertGame(client, '1', { ...stale, ...extra }, platformId);
       }
+      await insertGame(client, '2', { releaseDate: '1963-01-01T00:00:00.000Z', releaseYear: 1963 });
       const json = (body: unknown): Promise<Response> =>
         Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
       const fetchMock: typeof fetch = (input) => {
@@ -538,16 +539,27 @@ void test(
           return json({ access_token: 'token', expires_in: 3600 });
         }
         if (url.endsWith('/popularity_primitives')) {
-          return json([{ game_id: 1, popularity_type: 3, value: 0.002, calculated_at: nowSec }]);
+          return json([
+            { game_id: 1, popularity_type: 3, value: 0.002, calculated_at: nowSec },
+            { game_id: 2, popularity_type: 3, value: 0.001, calculated_at: nowSec },
+          ]);
         }
         if (url.endsWith('/games')) {
-          // Delayed to TBA, with its parent links removed.
+          // Game 1 is delayed to TBA, with its parent links removed. Game 2's
+          // date is before 1970: present, though it can't be parsed.
           return json([
             {
               id: 1,
               name: 'New Title',
               game_type: { type: 'Main Game' },
               platforms: rows.map(([id]) => ({ id, name: `Platform ${String(id)}` })),
+            },
+            {
+              id: 2,
+              name: 'Spacewar',
+              first_release_date: -220_924_800,
+              game_type: { type: 'Main Game' },
+              platforms: [{ id: 6, name: 'Platform 6' }],
             },
           ]);
         }
@@ -586,6 +598,13 @@ void test(
         }
       }
       assert.equal(stored.rows[1]?.payload['listType'], 'discovery');
+
+      const old = await client.query<{ payload: Record<string, unknown> }>(
+        `SELECT payload FROM games WHERE igdb_game_id = '2'`
+      );
+      assert.equal(old.rows[0]?.payload['title'], 'Spacewar');
+      assert.equal(old.rows[0]?.payload['releaseDate'], '1963-01-01T00:00:00.000Z');
+      assert.equal(old.rows[0]?.payload['releaseYear'], 1963);
     });
   }
 );

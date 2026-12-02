@@ -105,6 +105,8 @@ interface WorkerGamePlatformOption {
 
 interface WorkerGameItem {
   igdbGameId: string;
+  /** Stored fields to remove because IGDB no longer has a value for them. */
+  clearedFields: string[];
   title: string;
   summary: string | null;
   storyline: string | null;
@@ -642,10 +644,9 @@ export class PopularityIngestService {
 
       let serialized = serializedPayloads.get(pair.gameId);
       if (!serialized) {
-        const payload = buildGameRefreshPayload(item);
         serialized = {
-          payload: JSON.stringify(payload),
-          cleared: JSON.stringify(clearedIgdbFields(payload)),
+          payload: JSON.stringify(buildGameRefreshPayload(item)),
+          cleared: JSON.stringify(item.clearedFields),
         };
         serializedPayloads.set(pair.gameId, serialized);
       }
@@ -992,6 +993,30 @@ function dedupeSignals(rows: PopularityPrimitiveItem[]): PopularityPrimitiveItem
   return [...byKey.values()];
 }
 
+/**
+ * Stored fields that only IGDB sets, by the IGDB field they come from. When
+ * IGDB no longer has a value (a game delayed to TBA loses its date, a wrong
+ * parent link is removed), a refresh clears the stored one instead of keeping
+ * it forever. The feeds also read a date stored as firstReleaseDate.
+ */
+const IGDB_CLEARABLE_FIELDS: ReadonlyArray<[keyof RawIgdbGame, readonly string[]]> = [
+  ['first_release_date', ['releaseDate', 'releaseYear', 'first_release_date', 'firstReleaseDate']],
+  ['hypes', ['hypes']],
+  ['parent_game', ['parent_game', 'parentGame']],
+  ['version_parent', ['version_parent', 'versionParent']],
+];
+
+/**
+ * IGDB leaves out fields it has no value for. Only those count as cleared: a
+ * value that is present but can't be parsed (a date before 1970 is negative)
+ * keeps what is stored.
+ */
+function clearedIgdbFields(raw: RawIgdbGame): string[] {
+  return IGDB_CLEARABLE_FIELDS.flatMap(([field, stored]) =>
+    raw[field] === undefined || raw[field] === null ? stored : []
+  );
+}
+
 function normalizeIgdbGame(
   raw: RawIgdbGame,
   options?: {
@@ -1037,6 +1062,7 @@ function normalizeIgdbGame(
     summary: normalizeOptionalText(raw.summary),
     storyline: normalizeOptionalText(raw.storyline),
     coverUrl: buildCoverUrl(raw.cover?.image_id),
+    clearedFields: clearedIgdbFields(raw),
     releaseDate: toIsoFromUnix(raw.first_release_date),
     releaseYear: toReleaseYear(raw.first_release_date),
     rating: toFiniteNumber(raw.rating),
@@ -1101,31 +1127,6 @@ function buildGamePayload(
  * wishlist rows `rating` is the user's own 1-5 star rating, and this payload is
  * merged over the stored one.
  */
-/**
- * Fields only IGDB sets. When IGDB no longer has a value (a game delayed to TBA
- * loses its date, a wrong parent link is removed), a refresh clears the stored
- * one instead of keeping it forever.
- */
-const IGDB_CLEARABLE_FIELDS = [
-  'releaseDate',
-  'releaseYear',
-  'first_release_date',
-  'hypes',
-  'parent_game',
-  'parentGame',
-  'version_parent',
-  'versionParent',
-] as const;
-
-function clearedIgdbFields(payload: Record<string, unknown>): string[] {
-  const cleared: string[] = IGDB_CLEARABLE_FIELDS.filter((field) => payload[field] === null);
-  // The feeds also read a date stored as firstReleaseDate.
-  if (payload['first_release_date'] === null) {
-    cleared.push('firstReleaseDate');
-  }
-  return cleared;
-}
-
 function buildGameRefreshPayload(item: WorkerGameItem): Record<string, unknown> {
   return {
     title: item.title,

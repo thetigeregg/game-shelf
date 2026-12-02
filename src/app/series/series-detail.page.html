@@ -120,7 +120,14 @@
             </ion-item>
           } @empty {
             <ion-item lines="none">
-              <ion-label color="medium">IGDB lists no games for this series yet.</ion-label>
+              <ion-label color="medium" class="ion-text-wrap">
+                @if (getHiddenCount(overview) > 0) {
+                  All {{ getHiddenCount(overview) }} games are hidden. Turn on Show hidden games in
+                  the menu to see them.
+                } @else {
+                  IGDB lists no games for this series yet.
+                }
+              </ion-label>
             </ion-item>
           }
         </ion-list>

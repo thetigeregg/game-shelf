@@ -34,7 +34,7 @@ export interface SeriesLibraryTarget {
   platformIgdbId: number;
   /** The entry's own cover (custom first), so the timeline matches the list row. */
   coverUrl: string | null;
-  /** Platforms the game is on in that list, in the order they were added. */
+  /** Platforms the game is on in that list; unordered, the timeline sorts them for display. */
   platforms: SeriesPlatform[];
 }
 
@@ -156,8 +156,11 @@ export class SeriesDataService {
     const catalog$ = this.igdbProxyService.getSeriesById(igdbCollectionId).pipe(
       map((catalog): CatalogState => catalog),
       catchError(() => {
-        // Not cached as a failure: the next read (or a retry) fetches it again.
-        this.catalogCache.delete(igdbCollectionId);
+        // Not cached as a failure: the next read (or a retry) fetches it again. Only this
+        // request's entry is dropped; a retry may already have replaced it.
+        if (this.catalogCache.get(igdbCollectionId) === catalog$) {
+          this.catalogCache.delete(igdbCollectionId);
+        }
         return of('error' as const);
       }),
       startWith('loading' as const),

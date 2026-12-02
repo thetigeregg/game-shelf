@@ -6,6 +6,7 @@ import {
   normalizeIgdbGame,
   normalizeIgdbReleaseDates,
   normalizeIgdbSeries,
+  rankSeriesSearchResults,
   resetCaches,
 } from '../src/index.mjs';
 
@@ -1011,12 +1012,67 @@ test('series search returns matching series with game counts', async () => {
   assert.equal(response.status, 200);
   assert.equal(
     calls.collectionBodies[0],
-    'fields id,name,games; where name ~ *"metal \\"gear"*; sort name asc; limit 20;'
+    'fields id,name,games; where name ~ *"metal \\"gear"*; limit 200;'
   );
   assert.deepEqual((await response.json()).items, [
     { igdbCollectionId: 12, name: 'Metal Gear', gameCount: 3 },
     { igdbCollectionId: 340, name: 'Metal Gear Solid', gameCount: 0 },
   ]);
+});
+
+test('rankSeriesSearchResults puts exact, then word matches first, bigger series first', () => {
+  const ranked = rankSeriesSearchResults(
+    [
+      { igdbCollectionId: 1, name: 'Dr. Mario', gameCount: 8 },
+      { igdbCollectionId: 2, name: 'Mario & Luigi', gameCount: 9 },
+      { igdbCollectionId: 3, name: 'Super Mario', gameCount: 123 },
+      { igdbCollectionId: 4, name: 'Mario', gameCount: 2 },
+      { igdbCollectionId: 5, name: 'Mario Kart', gameCount: 20 },
+      { igdbCollectionId: 6, name: 'Supermarioland', gameCount: 50 },
+      { igdbCollectionId: 7, name: 'A (Mario.*) tribute', gameCount: 1 },
+    ],
+    ' Mario '
+  );
+
+  assert.deepEqual(
+    ranked.map((summary) => summary.name),
+    [
+      'Mario',
+      'Super Mario',
+      'Mario Kart',
+      'Mario & Luigi',
+      'Dr. Mario',
+      'A (Mario.*) tribute',
+      'Supermarioland',
+    ]
+  );
+
+  // Multi-word queries match at a word boundary, and regex characters in the query are literal.
+  assert.deepEqual(
+    rankSeriesSearchResults(
+      [
+        { igdbCollectionId: 1, name: 'Ultimetal Gear', gameCount: 99 },
+        { igdbCollectionId: 2, name: 'The Metal Gear Saga', gameCount: 1 },
+      ],
+      'metal gear'
+    ).map((summary) => summary.igdbCollectionId),
+    [2, 1]
+  );
+  assert.equal(
+    rankSeriesSearchResults([{ igdbCollectionId: 1, name: 'x', gameCount: 0 }], '(').length,
+    1
+  );
+  assert.equal(
+    rankSeriesSearchResults(
+      Array.from({ length: 40 }, (_, index) => ({
+        igdbCollectionId: index + 1,
+        name: `Mario ${String(index)}`,
+        gameCount: index,
+      })),
+      'mario'
+    ).length,
+    30
+  );
 });
 
 test('series lookup by ids dedupes and validates ids', async () => {

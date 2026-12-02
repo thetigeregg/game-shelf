@@ -27,7 +27,14 @@ import {
   IonToolbar,
 } from '@ionic/angular';
 import { Subject, of } from 'rxjs';
-import { catchError, debounceTime, distinctUntilChanged, map, switchMap } from 'rxjs/operators';
+import {
+  catchError,
+  debounceTime,
+  distinctUntilChanged,
+  map,
+  startWith,
+  switchMap,
+} from 'rxjs/operators';
 import type { SeriesSummary } from '../core/models/series.models';
 import { SeriesService, buildIgdbSeriesListId } from '../core/services/series.service';
 import { SeriesDataService } from './series-data.service';
@@ -93,9 +100,12 @@ export class SeriesTrackPickerComponent implements OnInit {
           if (query.length < 2) {
             return of<SearchState>({ kind: 'idle' });
           }
+          // Loading starts here, after repeats are dropped: set earlier, a retyped query that
+          // dedupes away would leave the spinner up for good.
           return this.seriesDataService.searchSeries(query).pipe(
             map((items): SearchState => ({ kind: 'results', items })),
-            catchError(() => of<SearchState>({ kind: 'error' }))
+            catchError(() => of<SearchState>({ kind: 'error' })),
+            startWith<SearchState>({ kind: 'loading' })
           );
         }),
         takeUntilDestroyed(this.destroyRef)
@@ -107,11 +117,7 @@ export class SeriesTrackPickerComponent implements OnInit {
   }
 
   onQueryChange(value: string | null | undefined): void {
-    const query = value ?? '';
-    if (query.trim().length >= 2) {
-      this.search = { kind: 'loading' };
-    }
-    this.query$.next(query);
+    this.query$.next(value ?? '');
   }
 
   isTracked(igdbCollectionId: number): boolean {

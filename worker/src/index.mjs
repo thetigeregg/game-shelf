@@ -1896,7 +1896,9 @@ export function normalizeIgdbSeries(collection, games) {
   return { igdbCollectionId, name, games: normalizedGames };
 }
 
-const IGDB_SERIES_SEARCH_LIMIT = 20;
+// IGDB matches by substring with no relevance order, so fetch a wide set and rank it here.
+const IGDB_SERIES_SEARCH_FETCH_LIMIT = 200;
+const IGDB_SERIES_SEARCH_LIMIT = 30;
 // One lookup covers the series of a whole library; IGDB caps a query at 500 rows.
 const IGDB_SERIES_LOOKUP_LIMIT = 500;
 
@@ -1935,7 +1937,7 @@ async function listIgdbSeries({ query, ids }, env, token, fetchImpl, nowMs) {
   const where =
     ids !== null
       ? `where id = (${ids.join(',')}); limit ${String(ids.length)};`
-      : `where name ~ *"${escapeQuery(query)}"*; sort name asc; limit ${String(IGDB_SERIES_SEARCH_LIMIT)};`;
+      : `where name ~ *"${escapeQuery(query)}"*; limit ${String(IGDB_SERIES_SEARCH_FETCH_LIMIT)};`;
   const collections = await postIgdbQuery(
     'collections',
     `fields id,name,games; ${where}`,
@@ -1946,9 +1948,44 @@ async function listIgdbSeries({ query, ids }, env, token, fetchImpl, nowMs) {
     nowMs
   );
 
-  return collections
+  const summaries = collections
     .map((collection) => normalizeIgdbSeriesSummary(collection))
     .filter((summary) => summary !== null);
+  return ids !== null ? summaries : rankSeriesSearchResults(summaries, query);
+}
+
+/**
+ * Exact name first, then names with a word starting with the query (including the first word),
+ * then any other match; bigger series first within each, then by name. So "mario" finds
+ * "Super Mario" ahead of dozens of small "Mario ..." series.
+ */
+export function rankSeriesSearchResults(summaries, query) {
+  const needle = String(query ?? '')
+    .trim()
+    .toLowerCase();
+  const escapedNeedle = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordStart = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapedNeedle}`, 'u');
+  const rank = (name) => {
+    const lower = name.toLowerCase();
+    if (lower === needle) {
+      return 0;
+    }
+    if (wordStart.test(lower)) {
+      return 1;
+    }
+    return 2;
+  };
+
+  return summaries
+    .map((summary) => ({ summary, rank: rank(summary.name) }))
+    .sort(
+      (left, right) =>
+        left.rank - right.rank ||
+        right.summary.gameCount - left.summary.gameCount ||
+        left.summary.name.localeCompare(right.summary.name)
+    )
+    .slice(0, IGDB_SERIES_SEARCH_LIMIT)
+    .map((entry) => entry.summary);
 }
 
 async function fetchIgdbSeriesById(seriesId, env, token, fetchImpl, nowMs) {

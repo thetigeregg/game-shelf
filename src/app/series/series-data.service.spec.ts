@@ -154,6 +154,22 @@ describe('SeriesDataService', () => {
     expect(igdbProxyMock.getSeriesById).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps a retry in flight when the request it replaced fails late', () => {
+    const { data, series } = configure();
+    series.trackIgdbSeries({ igdbCollectionId: 44, name: 'Metal Gear' });
+    const emitted: Array<SeriesOverview | null> = [];
+    data.watchList('igdb:44').subscribe((overview) => emitted.push(overview));
+    const firstRequest = catalogResponses.get(44);
+
+    data.reloadCatalog(44);
+    firstRequest?.error(new Error('late failure'));
+    data.watchList('igdb:44').subscribe();
+    catalogResponses.get(44)?.next(CATALOG);
+
+    expect(igdbProxyMock.getSeriesById).toHaveBeenCalledTimes(2);
+    expect(emitted.at(-1)?.timeline?.entries).toHaveLength(2);
+  });
+
   it('builds custom lists without IGDB and emits null once a list is deleted', () => {
     const { data, series } = configure();
     const custom = series.createCustomList('Mine');

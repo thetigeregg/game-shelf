@@ -463,7 +463,7 @@ describe('Series pages', () => {
       expect(picker.suggestions).toHaveLength(1);
     });
 
-    it('debounces searches and ignores short queries', () => {
+    it('debounces searches, shows loading once a search starts, and ignores short queries', () => {
       vi.useFakeTimers();
       dataMock.loadSuggestions.mockResolvedValue([]);
       const results = new Subject<
@@ -475,8 +475,9 @@ describe('Series pages', () => {
 
       picker.onQueryChange('ze');
       picker.onQueryChange('zelda');
-      expect(picker.search).toEqual({ kind: 'loading' });
+      expect(picker.search).toEqual({ kind: 'idle' });
       vi.advanceTimersByTime(300);
+      expect(picker.search).toEqual({ kind: 'loading' });
       expect(dataMock.searchSeries).toHaveBeenCalledTimes(1);
       expect(dataMock.searchSeries).toHaveBeenCalledWith('zelda');
       results.next([{ igdbCollectionId: 7, name: 'Zelda', gameCount: 40 }]);
@@ -488,6 +489,28 @@ describe('Series pages', () => {
       picker.onQueryChange(undefined);
       vi.advanceTimersByTime(300);
       expect(picker.search).toEqual({ kind: 'idle' });
+    });
+
+    it('keeps the results when the same search is retyped', () => {
+      vi.useFakeTimers();
+      dataMock.loadSuggestions.mockResolvedValue([]);
+      dataMock.searchSeries.mockReturnValue(
+        of([{ igdbCollectionId: 7, name: 'Zelda', gameCount: 40 }])
+      );
+      const picker = create();
+      picker.ngOnInit();
+
+      picker.onQueryChange('zelda');
+      vi.advanceTimersByTime(300);
+      picker.onQueryChange('zeld');
+      picker.onQueryChange('zelda ');
+      vi.advanceTimersByTime(300);
+
+      expect(dataMock.searchSeries).toHaveBeenCalledTimes(1);
+      expect(picker.search).toEqual({
+        kind: 'results',
+        items: [{ igdbCollectionId: 7, name: 'Zelda', gameCount: 40 }],
+      });
     });
 
     it('shows a search error', () => {

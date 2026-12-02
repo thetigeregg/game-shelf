@@ -157,3 +157,23 @@ void test('buildTokenEntries dedupes and supports structured keyword overrides',
 void test('normalizeTokenKey trims and collapses whitespace', () => {
   assert.equal(normalizeTokenKey('  The   Legend   Of Zelda  '), 'the legend of zelda');
 });
+
+void test('normalizeDbGameRow reads discovery sources, old single-source rows included', () => {
+  const read = (payload: Record<string, unknown>) =>
+    normalizeDbGameRow({
+      igdb_game_id: '1',
+      platform_igdb_id: 6,
+      payload: { listType: 'discovery', title: 'G', ...payload },
+    });
+
+  assert.deepEqual(
+    [read({ discoverySources: ['recent', 'popular', 'recent', 'bogus'] })].map((g) => [
+      g?.discoverySource,
+      g?.discoverySources,
+    ]),
+    [['recent', ['recent', 'popular']]]
+  );
+  assert.deepEqual(read({ discoverySource: 'similar' })?.discoverySources, ['similar']);
+  assert.deepEqual(read({})?.discoverySources, []);
+  assert.equal(read({})?.discoverySource, null);
+});

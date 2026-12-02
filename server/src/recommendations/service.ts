@@ -29,6 +29,8 @@ import { buildGameKey } from './semantic.js';
 import { buildTasteSignalModel } from './signal.js';
 import { buildSimilarityGraph } from './similarity.js';
 import {
+  DiscoverySource,
+  discoverySourcesOf,
   GameEmbeddingUpsertInput,
   NormalizedGameRecord,
   RankedRecommendationItem,
@@ -779,8 +781,10 @@ export class RecommendationService implements RecommendationServiceApi {
     return createModeRecord((runtimeMode) => {
       const historyByGame = histories[runtimeMode];
       // Feeds store a row per platform. Ranking is quadratic and lanes show each
-      // game once, so only a game's best-scoring row competes.
+      // game once, so only a game's best-scoring row competes, in every source
+      // any of its rows belongs to.
       const bestRowByGame = new Map<string, { game: NormalizedGameRecord; total: number }>();
+      const sourcesByGame = new Map<string, Set<DiscoverySource>>();
       for (const row of scoreCandidatesBase({
         context: scoringContext,
         candidates,
@@ -789,14 +793,23 @@ export class RecommendationService implements RecommendationServiceApi {
         historyByGame,
         options: this.options,
       })) {
-        // A game's rows can carry different sources; keep one row for each.
-        const key = `${row.game.igdbGameId}::${row.game.discoverySource ?? ''}`;
-        const best = bestRowByGame.get(key);
+        const id = row.game.igdbGameId;
+        const best = bestRowByGame.get(id);
         if (!best || row.total > best.total) {
-          bestRowByGame.set(key, row);
+          bestRowByGame.set(id, row);
         }
+        const sources = sourcesByGame.get(id) ?? new Set<DiscoverySource>();
+        for (const source of discoverySourcesOf(row.game)) {
+          sources.add(source);
+        }
+        sourcesByGame.set(id, sources);
       }
       const rows = [...bestRowByGame.values()].map((row) => row.game);
+      const inSource = (game: NormalizedGameRecord, source: DiscoverySource): boolean =>
+        sourcesByGame.get(game.igdbGameId)?.has(source) ?? false;
+      // A game a feed holds counts as a feed game, even if it is also similar.
+      const isFeedGame = (game: NormalizedGameRecord): boolean =>
+        [...(sourcesByGame.get(game.igdbGameId) ?? [])].some((source) => source !== 'similar');
       const rank = (include: (game: NormalizedGameRecord) => boolean): RankedRecommendationItem[] =>
         this.rankItems({
           candidates: rows.filter(include),
@@ -808,10 +821,10 @@ export class RecommendationService implements RecommendationServiceApi {
         });
 
       return buildDiscoveryRecommendationLanes({
-        feedItems: rank((game) => game.discoverySource !== 'similar'),
-        similarItems: rank((game) => game.discoverySource === 'similar'),
-        popularItems: rank((game) => game.discoverySource === 'popular'),
-        recentItems: rank((game) => game.discoverySource === 'recent'),
+        feedItems: rank(isFeedGame),
+        similarItems: rank((game) => !isFeedGame(game) && inSource(game, 'similar')),
+        popularItems: rank((game) => inSource(game, 'popular')),
+        recentItems: rank((game) => inSource(game, 'recent')),
         laneLimit: this.options.laneLimit,
         seriesOf: (item) => {
           const game = gameOf(item);
@@ -879,7 +892,7 @@ export class RecommendationService implements RecommendationServiceApi {
         igdbGameId: game.igdbGameId,
         platformIgdbId: game.platformIgdbId,
         listType: game.listType,
-        discoverySource: game.discoverySource ?? null,
+        discoverySources: [...discoverySourcesOf(game)].sort(),
         status: game.status,
         rating: game.rating,
         createdAt: game.createdAt,
@@ -1112,7 +1125,11 @@ export class RecommendationService implements RecommendationServiceApi {
     // could outrank the feed's row and take the game out of its lane.
     const feedGameIds = new Set(
       (await this.repository.listNormalizedGames(client))
-        .filter((game) => game.listType === 'discovery' && game.discoverySource !== 'similar')
+        .filter(
+          (game) =>
+            game.listType === 'discovery' &&
+            discoverySourcesOf(game).some((source) => source !== 'similar')
+        )
         .map((game) => game.igdbGameId)
     );
     const rows = fetched
@@ -1291,6 +1308,7 @@ function buildDiscoveryPayload(row: DiscoveryCandidateRecord): Record<string, un
     createdAt: null,
     updatedAt: null,
     discoverySource: row.source,
+    discoverySources: [row.source],
     discoverySourceScore: row.sourceScore,
   };
 }

@@ -9,6 +9,7 @@ import {
 import { buildTasteSignalModel, TasteSignalModel } from './signal.js';
 import { tuneRecommendationWeights } from './tuning.js';
 import {
+  discoverySourcesOf,
   NormalizedGameRecord,
   PreferenceProfile,
   RecommendationRuntimeMode,
@@ -82,7 +83,8 @@ export function prepareScoringContext(params: {
   // in a list, or that a feed holds, did not need the link to get here.
   const selectedByLink = new Set(games.map((game) => game.igdbGameId));
   for (const game of games) {
-    if (game.listType !== 'discovery' || game.discoverySource !== 'similar') {
+    const sources = discoverySourcesOf(game);
+    if (game.listType !== 'discovery' || sources.length !== 1 || sources[0] !== 'similar') {
       selectedByLink.delete(game.igdbGameId);
     }
   }

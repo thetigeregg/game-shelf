@@ -24,6 +24,8 @@ export interface NormalizedGameRecord {
   title: string;
   listType: 'collection' | 'wishlist' | 'discovery';
   discoverySource?: DiscoverySource | null;
+  /** Every source that currently holds this row; discoverySource is the first. */
+  discoverySources?: DiscoverySource[];
   status: GameStatus | null;
   rating: number | null;
   createdAt: string | null;
@@ -225,4 +227,14 @@ export interface GameEmbeddingUpsertInput {
   embedding: number[];
   embeddingModel: string;
   sourceHash: string;
+}
+
+/** The discovery sources a game row belongs to, for rows written before discoverySources existed too. */
+export function discoverySourcesOf(
+  game: Pick<NormalizedGameRecord, 'discoverySource' | 'discoverySources'>
+): DiscoverySource[] {
+  if (game.discoverySources && game.discoverySources.length > 0) {
+    return game.discoverySources;
+  }
+  return game.discoverySource ? [game.discoverySource] : [];
 }

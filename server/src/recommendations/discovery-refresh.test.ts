@@ -87,11 +87,16 @@ function createHarness() {
       for (const row of params.rows) {
         const rowKey = key(row.igdbGameId, row.platformIgdbId);
         const existing = rows.get(rowKey);
-        if (!existing || existing.payload['listType'] === 'discovery') {
+        const listType = existing?.payload['listType'];
+        if (!existing || listType === 'discovery' || listType === undefined) {
+          const sources = new Set([
+            ...((existing?.payload['discoverySources'] as string[] | undefined) ?? []),
+            ...((row.payload['discoverySources'] as string[] | undefined) ?? []),
+          ]);
           rows.set(rowKey, {
             igdb_game_id: row.igdbGameId,
             platform_igdb_id: row.platformIgdbId,
-            payload: row.payload,
+            payload: { ...row.payload, discoverySources: [...sources].sort() },
           });
         }
       }
@@ -99,8 +104,19 @@ function createHarness() {
     },
     pruneDiscoveryGamesBySource: (params: { source: DiscoverySource; keepKeys: string[] }) => {
       for (const [rowKey, row] of rows) {
-        if (row.payload['discoverySource'] === params.source && !params.keepKeys.includes(rowKey)) {
+        const sources = (row.payload['discoverySources'] as string[] | undefined) ?? [];
+        if (!sources.includes(params.source) || params.keepKeys.includes(rowKey)) {
+          continue;
+        }
+        const remaining = sources.filter((source) => source !== params.source);
+        if (remaining.length === 0) {
           rows.delete(rowKey);
+        } else {
+          row.payload = {
+            ...row.payload,
+            discoverySources: remaining,
+            discoverySource: remaining[0],
+          };
         }
       }
       return Promise.resolve();
@@ -494,8 +510,30 @@ void test('a game stored by both feeds on different platforms competes in both l
     popular.map((item) => item.igdbGameId),
     ['602']
   );
+  // Each lane shows the game once, on its best-scoring platform row.
   assert.deepEqual(
-    recent.map((item) => [item.igdbGameId, item.platformIgdbId]),
-    [['601', 48]]
+    recent.map((item) => item.igdbGameId),
+    ['601']
   );
+});
+
+void test('a game both feeds return on the same platform is in both feed lanes', async () => {
+  const h = createHarness();
+  h.options.laneLimit = 1;
+  h.feeds.popular = ['601::6'];
+  h.feeds.recent = ['601::6', '701::6'];
+  await h.run();
+
+  assert.deepEqual(h.rows.get('601::6')?.payload['discoverySources'], ['popular', 'recent']);
+  const { popular, recent } = h.result().lanesByMode.NEUTRAL;
+  assert.deepEqual(
+    popular.map((item) => item.igdbGameId),
+    ['601']
+  );
+  assert.ok(recent.length === 1 && ['601', '701'].includes(recent[0].igdbGameId));
+
+  // Recent drops it; it stays a popular game.
+  h.feeds.recent = ['701::6'];
+  await h.run(49);
+  assert.deepEqual(h.rows.get('601::6')?.payload['discoverySources'], ['popular']);
 });

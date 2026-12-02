@@ -1045,7 +1045,7 @@ export class RecommendationService implements RecommendationServiceApi {
       });
     }
 
-    const similarRewritten = await this.refreshSimilarDiscoverySource({
+    await this.refreshSimilarDiscoverySource({
       client,
       force: force || feedsRewritten,
       games,
@@ -1053,12 +1053,10 @@ export class RecommendationService implements RecommendationServiceApi {
       excludedGameIds: strictExcludedGameIds,
     });
 
-    // HLTB and Metacritic lookups take long enough (45 s timeout each) to hold
-    // up every rebuild behind this one, so they run as a background job. That
-    // job rebuilds Discovery once it has added data.
-    if (feedsRewritten || similarRewritten) {
-      await this.repository.enqueueDiscoveryEnrichmentAfterPoolChange();
-    }
+    // No HLTB or Metacritic lookups here: they take long enough (45 s timeout
+    // each) to hold up every rebuild behind this one. The general worker's
+    // scheduled enrichment (every 30 minutes by default) fills new games in, and
+    // the next rebuild ranks them with that data.
   }
 
   /**
@@ -1074,7 +1072,7 @@ export class RecommendationService implements RecommendationServiceApi {
     games: NormalizedGameRecord[];
     preferredPlatformIds: number[];
     excludedGameIds: Set<string>;
-  }): Promise<boolean> {
+  }): Promise<void> {
     const { client, force, games, preferredPlatformIds, excludedGameIds } = params;
     const refreshMarkerKey = 'recommendations.discovery.source_last_refreshed.similar';
     const seedHashKey = 'recommendations.discovery.similar_seed_hash';
@@ -1095,7 +1093,7 @@ export class RecommendationService implements RecommendationServiceApi {
     const seedsChanged = (await this.repository.getSetting(seedHashKey, client)) !== seedHash;
 
     if (!force && !stale && !seedsChanged) {
-      return false;
+      return;
     }
 
     let fetched: DiscoveryCandidateRecord[];
@@ -1114,7 +1112,7 @@ export class RecommendationService implements RecommendationServiceApi {
         settingKey: seedHashKey,
         settingValue: '',
       });
-      return false;
+      return;
     }
 
     // By game, not platform: ranking dedupes by game, so a second platform row
@@ -1148,7 +1146,6 @@ export class RecommendationService implements RecommendationServiceApi {
     ]) {
       await this.repository.upsertSetting({ queryable: client, settingKey, settingValue });
     }
-    return true;
   }
 
   private isStale(run: RecommendationRunSummary): boolean {

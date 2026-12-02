@@ -107,18 +107,6 @@ export function stringOrEmpty(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-/**
- * A pool refresh queues enrichment with rebuildDiscoveryAfter. Once that job has
- * added data, Discovery is ranked again so new games get their scores. The
- * follow-up rebuild changes no pool, so it queues no further job.
- */
-export function shouldRebuildDiscoveryAfterEnrichment(
-  payload: Record<string, unknown>,
-  summary: { updated: number } | null
-): boolean {
-  return payload['rebuildDiscoveryAfter'] === true && summary !== null && summary.updated > 0;
-}
-
 export function readDiscoveryEnrichmentGameKeys(payload: Record<string, unknown>): string[] | null {
   const value = payload['gameKeys'];
   if (!Array.isArray(value)) {
@@ -1144,13 +1132,6 @@ async function main(): Promise<void> {
                 ...(gameKeys !== null ? { gameKeys } : {}),
                 ...(providers !== null ? { providers } : {}),
               });
-        if (shouldRebuildDiscoveryAfterEnrichment(job.payload, summary)) {
-          await recommendationService.enqueueRebuild({
-            target: 'DISCOVERY',
-            force: false,
-            triggeredBy: 'scheduler',
-          });
-        }
         return { summary };
       }
       case 'igdb_cache_revalidate': {

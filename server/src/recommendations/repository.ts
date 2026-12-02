@@ -140,6 +140,14 @@ const CURRENT_DISCOVERY_SOURCES_SQL = `(CASE
   ELSE '[]'::jsonb
 END)`;
 
+/** The row's sources merged with the ones being written, sorted. */
+const MERGED_DISCOVERY_SOURCES_SQL = `(
+  SELECT COALESCE(jsonb_agg(DISTINCT source ORDER BY source), '[]'::jsonb)
+  FROM jsonb_array_elements_text(
+    ${CURRENT_DISCOVERY_SOURCES_SQL} || COALESCE(EXCLUDED.payload->'discoverySources', '[]'::jsonb)
+  ) AS source
+)`;
+
 const RECOMMENDATION_LOCK_NAMESPACE = 77191;
 const MAX_RECOMMENDATION_PAGE_OFFSET = 1000;
 
@@ -265,14 +273,22 @@ export class RecommendationRepository {
                   'versionParent', games.payload->'versionParent',
                   'gameType', games.payload->'gameType'
                 )
+              ) || jsonb_strip_nulls(
+                jsonb_build_object(
+                  -- Remembers that this row was a popularity row first, so a prune
+                  -- hands it back instead of deleting it. Discovery's own rows have
+                  -- no marker and are deleted as before.
+                  'claimedFromPopularity',
+                  CASE
+                    WHEN COALESCE(games.payload->>'listType', '') = '' THEN to_jsonb(true)
+                    ELSE games.payload->'claimedFromPopularity'
+                  END
+                )
               ) || jsonb_build_object(
                 'discoverySources',
-                (
-                  SELECT COALESCE(jsonb_agg(DISTINCT source ORDER BY source), '[]'::jsonb)
-                  FROM jsonb_array_elements_text(
-                    ${CURRENT_DISCOVERY_SOURCES_SQL} || COALESCE(EXCLUDED.payload->'discoverySources', '[]'::jsonb)
-                  ) AS source
-                )
+                ${MERGED_DISCOVERY_SOURCES_SQL},
+                'discoverySource',
+                ${MERGED_DISCOVERY_SOURCES_SQL}->0
               ) || jsonb_strip_nulls(
                 jsonb_build_object(
                   'hltbMainHours', games.payload->'hltbMainHours',
@@ -393,8 +409,8 @@ export class RecommendationRepository {
     keepKeys: string[];
   }): Promise<void> {
     // Rows this source no longer wants lose only this source. A row left with
-    // no source is deleted, unless the popularity feeds track the game: then it
-    // goes back to being a popularity row, so those lists don't lose it.
+    // no source is deleted, unless it was a popularity row before Discovery
+    // claimed it: then it goes back to being one, so those lists don't lose it.
     await params.client.query(
       `
       WITH dropped AS (
@@ -418,18 +434,18 @@ export class RecommendationRepository {
       ),
       released AS (
         UPDATE games AS g
-        SET payload = g.payload - '{listType,discoverySource,discoverySources,discoverySourceScore}'::text[],
+        SET payload = g.payload - '{listType,discoverySource,discoverySources,discoverySourceScore,claimedFromPopularity}'::text[],
             updated_at = NOW()
         FROM dropped AS d
         WHERE g.igdb_game_id = d.igdb_game_id AND g.platform_igdb_id = d.platform_igdb_id
           AND jsonb_array_length(d.remaining) = 0
-          AND EXISTS (SELECT 1 FROM game_popularity AS p WHERE p.game_id = g.igdb_game_id)
+          AND g.payload->>'claimedFromPopularity' = 'true'
       )
       DELETE FROM games AS g
       USING dropped AS d
       WHERE g.igdb_game_id = d.igdb_game_id AND g.platform_igdb_id = d.platform_igdb_id
         AND jsonb_array_length(d.remaining) = 0
-        AND NOT EXISTS (SELECT 1 FROM game_popularity AS p WHERE p.game_id = g.igdb_game_id)
+        AND COALESCE(g.payload->>'claimedFromPopularity', '') <> 'true'
       `,
       [params.source, params.keepKeys]
     );
@@ -655,25 +671,6 @@ export class RecommendationRepository {
       `,
       [params.settingKey, params.settingValue]
     );
-  }
-
-  /**
-   * Queues the background enrichment job (HLTB, Metacritic) for the Discovery
-   * pool instead of running it inside a rebuild. Its own queue key keeps a
-   * waiting scheduled run from swallowing the rebuild-afterwards flag.
-   */
-  async enqueueDiscoveryEnrichmentAfterPoolChange(): Promise<{ jobId: number; deduped: boolean }> {
-    return this.backgroundJobs.enqueue({
-      jobType: 'discovery_enrichment_run',
-      payload: {
-        requestedAt: new Date().toISOString(),
-        requestedBy: 'discovery-pool-refresh',
-        rebuildDiscoveryAfter: true,
-      },
-      dedupeKey: 'discovery-enrichment:after-pool-change',
-      priority: 95,
-      maxAttempts: 3,
-    });
   }
 
   async enqueueRecommendationRebuildJob(params: {

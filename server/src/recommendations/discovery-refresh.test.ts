@@ -30,7 +30,6 @@ function createHarness() {
     similarFetches: 0,
     similarError: '',
     reverse: false,
-    enrichmentJobs: 0,
   };
   let finalized: {
     lanesByMode: Record<'NEUTRAL', RecommendationLaneCollection>;
@@ -82,10 +81,6 @@ function createHarness() {
       return Promise.resolve(state.reverse ? stored.reverse() : stored);
     },
     getDiscoveryPoolLatestUpdatedAt: () => Promise.resolve(null),
-    enqueueDiscoveryEnrichmentAfterPoolChange: () => {
-      state.enrichmentJobs += 1;
-      return Promise.resolve({ jobId: state.enrichmentJobs, deduped: false });
-    },
     getSetting: (settingKey: string) => Promise.resolve(settings.get(settingKey) ?? null),
     upsertSetting: (params: { settingKey: string; settingValue: string }) => {
       settings.set(params.settingKey, params.settingValue);
@@ -546,20 +541,4 @@ void test('a game both feeds return on the same platform is in both feed lanes',
   h.feeds.recent = ['701::6'];
   await h.run(49);
   assert.deepEqual(h.rows.get('601::6')?.payload['discoverySources'], ['popular']);
-});
-
-void test('a pool change queues enrichment instead of looking games up inside the rebuild', async () => {
-  const h = createHarness();
-  h.feeds.popular = ['601::6'];
-  await h.run();
-  assert.equal(h.state.enrichmentJobs, 1);
-
-  // Nothing due and nothing changed: no job.
-  await h.run(1);
-  assert.equal(h.state.enrichmentJobs, 1);
-
-  // Recent is due (48 h in production, 6 h here) and returns a new game.
-  h.feeds.recent = ['701::6'];
-  await h.run(7);
-  assert.equal(h.state.enrichmentJobs, 2);
 });

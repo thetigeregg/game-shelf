@@ -4448,3 +4448,7 @@
 ## v1.100.6 - 2026-12-02
 
 - adae0548 fix(ui): lock iPhone to portrait, move genre filter, fix stray taps (#714)
+
+## v1.100.7 - 2026-12-02
+
+- 887d0517 fix(popularity): rank Discovery feeds by IGDB PopScore (#715)

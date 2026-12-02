@@ -2763,6 +2763,49 @@ describe('ExplorePage explore modes UX', () => {
     expect(privatePage.getPlatformLabel(row)).toBe('PlayStation 2');
     expect(privatePage.getReleaseYear(row)).toBe(2002);
     expect(privatePage.getCoverUrl(row)).toContain('placeholder');
+
+    // TheGamesDB covers go through the proxy in every Explore row and tile.
+    const theGamesDbCover = 'https://cdn.thegamesdb.net/images/original/boxart/front/1-1.jpg';
+    const proxiedCover = `/v1/images/proxy?url=${encodeURIComponent(
+      theGamesDbCover.replace('/original/', '/small/')
+    )}`;
+    const coverCache = page as unknown as {
+      localGameCacheByIdentity: Map<string, unknown>;
+      getCoverUrl: (item: unknown) => string;
+      getSimilarCoverUrl: (item: unknown) => string;
+      getPopularityCoverUrl: (item: unknown) => string;
+    };
+    const popularityRow = {
+      id: row.igdbGameId,
+      platformIgdbId: row.platformIgdbId,
+      coverUrl: null,
+    };
+    privatePage.recommendationDisplayMetadata.set(key, {
+      title: 'Catalog Fallback Title',
+      coverUrl: theGamesDbCover,
+      platformLabel: 'PlayStation 2',
+      releaseYear: 2002,
+    });
+    expect(coverCache.getCoverUrl(row)).toContain(proxiedCover);
+    expect(coverCache.getSimilarCoverUrl(row)).toContain(proxiedCover);
+    expect(coverCache.getPopularityCoverUrl(popularityRow)).toContain('placeholder');
+    expect(
+      coverCache.getPopularityCoverUrl({ ...popularityRow, coverUrl: theGamesDbCover })
+    ).toContain(proxiedCover);
+
+    coverCache.localGameCacheByIdentity.set(key, {
+      customCoverUrl: null,
+      coverUrl: theGamesDbCover,
+    });
+    expect(coverCache.getCoverUrl(row)).toContain(proxiedCover);
+    expect(coverCache.getSimilarCoverUrl(row)).toContain(proxiedCover);
+    expect(coverCache.getPopularityCoverUrl(popularityRow)).toContain(proxiedCover);
+    coverCache.localGameCacheByIdentity.set(key, {
+      customCoverUrl: 'data:image/png;base64,AAA',
+      coverUrl: theGamesDbCover,
+    });
+    expect(coverCache.getCoverUrl(row)).toBe('data:image/png;base64,AAA');
+    coverCache.localGameCacheByIdentity.clear();
     expect(privatePage.getScoreBadge(row).text).toContain('Score');
     expect(privatePage.getConfidenceBadge(row).text).toContain('Confidence');
     // IGDB similar-games evidence counts toward confidence like taste and semantic.

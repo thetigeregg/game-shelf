@@ -4428,3 +4428,23 @@
 ## v1.100.1 - 2026-12-01
 
 - b7e25f1e fix(recommendations): stop similar games taking over Discovery (#707)
+
+## v1.100.2 - 2026-12-01
+
+- 3c00e346 fix(explore): show TheGamesDB covers in rows on iOS (#708)
+
+## v1.100.3 - 2026-12-01
+
+- 4ed93538 chore(deps): bump deps, node 24.22.3, fastlane and audit fixes (#709)
+
+## v1.100.4 - 2026-12-01
+
+- 285e57da fix(games): show TheGamesDB options in the box art picker on iOS (#712)
+
+## v1.100.5 - 2026-12-01
+
+- d726a674 test(e2e): stop the App Updated alert from blocking tests (#713)
+
+## v1.100.6 - 2026-12-02
+
+- adae0548 fix(ui): lock iPhone to portrait, move genre filter, fix stray taps (#714)

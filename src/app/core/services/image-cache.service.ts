@@ -8,6 +8,7 @@ import {
   buildProxyImageUrl,
   isTheGamesDbCdnUrl,
   normalizeImageSourceUrl,
+  toThumbSourceUrl,
   withIgdbRetinaVariant,
 } from '../utils/image-url.utils';
 import { isNativePlatform } from '../utils/native-platform.util';
@@ -487,11 +488,7 @@ export class ImageCacheService {
       return null;
     }
 
-    if (variant === 'thumb' && normalized.includes('cdn.thegamesdb.net/images/')) {
-      return normalized.replace(/\/images\/(?:original|large|medium)\//, '/images/small/');
-    }
-
-    return withIgdbRetinaVariant(normalized);
+    return variant === 'thumb' ? toThumbSourceUrl(normalized) : withIgdbRetinaVariant(normalized);
   }
 
   private buildFetchUrl(sourceUrl: string): string {

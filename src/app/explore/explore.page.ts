@@ -85,8 +85,10 @@ import {
 import { isExploreEnabled } from '../core/config/runtime-config';
 import { completeIonInfiniteScroll } from '../core/utils/ion-infinite-scroll.utils';
 import { applyGameCatalogPlatformContext } from '../core/utils/game-catalog-platform-context';
+import { buildThumbImageUrl } from '../core/utils/image-url.utils';
 import { openExternalUrl } from '../core/utils/open-external-url';
 import { isValidYouTubeVideoId } from '../core/utils/youtube-video.util';
+import { environment } from '../../environments/environment';
 import { addIcons } from 'ionicons';
 import {
   compass,
@@ -584,11 +586,11 @@ export class ExplorePage implements OnInit {
   getCoverUrl(item: RecommendationItem): string {
     const local = this.getLocalGame(item);
     if (local) {
-      return local.customCoverUrl ?? local.coverUrl ?? 'assets/icon/placeholder.png';
+      return this.toRowCoverUrl(local.customCoverUrl ?? local.coverUrl);
     }
 
     const metadata = this.getRecommendationDisplayMetadata(item);
-    return metadata?.coverUrl ?? 'assets/icon/placeholder.png';
+    return this.toRowCoverUrl(metadata?.coverUrl);
   }
 
   getRecommendationRowPriceLabel(item: {
@@ -776,9 +778,9 @@ export class ExplorePage implements OnInit {
   getPopularityCoverUrl(item: PopularityFeedItem): string {
     const local = this.getLocalGameByIdentity(item.id, item.platformIgdbId);
     if (local?.customCoverUrl || local?.coverUrl) {
-      return local.customCoverUrl ?? local.coverUrl ?? 'assets/icon/placeholder.png';
+      return this.toRowCoverUrl(local.customCoverUrl ?? local.coverUrl);
     }
-    return item.coverUrl ?? 'assets/icon/placeholder.png';
+    return this.toRowCoverUrl(item.coverUrl);
   }
 
   getPopularityPlatformLabel(item: PopularityFeedItem): string {
@@ -1418,6 +1420,12 @@ export class ExplorePage implements OnInit {
     }
   }
 
+  private toRowCoverUrl(coverUrl: string | null | undefined): string {
+    return (
+      buildThumbImageUrl(coverUrl, environment.gameApiBaseUrl) ?? 'assets/icon/placeholder.png'
+    );
+  }
+
   private async loadRecommendationLanes(forceRefresh: boolean): Promise<void> {
     if (!this.exploreEnabled) {
       return;
@@ -1904,14 +1912,14 @@ export class ExplorePage implements OnInit {
   getSimilarCoverUrl(item: RecommendationSimilarItem): string {
     const local = this.getLocalGameByIdentity(item.igdbGameId, item.platformIgdbId);
     if (local?.customCoverUrl || local?.coverUrl) {
-      return local.customCoverUrl ?? local.coverUrl ?? 'assets/icon/placeholder.png';
+      return this.toRowCoverUrl(local.customCoverUrl ?? local.coverUrl);
     }
 
     const metadata = this.getRecommendationDisplayMetadata({
       igdbGameId: item.igdbGameId,
       platformIgdbId: item.platformIgdbId,
     });
-    return metadata?.coverUrl ?? 'assets/icon/placeholder.png';
+    return this.toRowCoverUrl(metadata?.coverUrl);
   }
 
   getSimilarPlatformLabel(item: RecommendationSimilarItem): string {

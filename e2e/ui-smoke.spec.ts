@@ -11,6 +11,9 @@ function isBackendProxyUrl(url: string): boolean {
   return /\/(v1|manuals)\//.test(url);
 }
 
+// Mirrors LAST_SEEN_APP_VERSION_STORAGE_KEY in src/app/app.component.ts.
+const LAST_SEEN_APP_VERSION_STORAGE_KEY = 'game_shelf_last_seen_app_version';
+
 const backendRequestFailuresByPage = new WeakMap<Page, string[]>();
 
 function parseOperationIdsFromSyncPushRequestBody(rawBody: string | null): string[] {
@@ -42,6 +45,12 @@ function parseOperationIdsFromSyncPushRequestBody(rawBody: string | null): strin
 }
 
 test.beforeEach(async ({ page }) => {
+  // Without a stored version the app shows an "App Updated" alert once sync startup
+  // finishes. Its timing varies, so it can block clicks at any point in a test.
+  await page.addInitScript((key) => {
+    window.localStorage.setItem(key, 'e2e');
+  }, LAST_SEEN_APP_VERSION_STORAGE_KEY);
+
   const backendRequestFailures: string[] = [];
   backendRequestFailuresByPage.set(page, backendRequestFailures);
   page.on('requestfailed', (request) => {
@@ -130,41 +139,6 @@ async function waitForAlertDismissed(page: Page): Promise<void> {
     .toBe(false);
 }
 
-async function dismissVersionAlertIfPresent(page: Page): Promise<void> {
-  const versionAlert = page.getByRole('alertdialog', { name: 'App Updated' });
-  const okButton = page.getByRole('button', { name: 'OK' });
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const visible = await versionAlert.isVisible().catch(() => false);
-    if (!visible) {
-      return;
-    }
-
-    await okButton.click();
-    await waitForAlertDismissed(page);
-  }
-}
-
-async function dismissAnyVisibleAlertIfPresent(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const alert = page.locator('ion-alert').last();
-    const isVisible = await alert.isVisible().catch(() => false);
-
-    if (!isVisible) {
-      return;
-    }
-
-    const okButton = page.getByRole('button', { name: 'OK' });
-    if (await okButton.isVisible().catch(() => false)) {
-      await okButton.click();
-      await waitForAlertDismissed(page);
-      continue;
-    }
-
-    return;
-  }
-}
-
 async function openFiltersMenu(page: Page): Promise<void> {
   const filtersButton = page.locator('ion-button.filters-button');
   const splitSortSelect = page.locator('app-game-filters-menu ion-select[label="Sort"]');
@@ -214,7 +188,6 @@ async function openCollectionInMode(page: Page, mode: ViewportMode): Promise<voi
   const viewport = viewportByMode[mode];
   await page.setViewportSize(viewport);
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 }
 
 async function setE2eFixtureGames(
@@ -238,17 +211,10 @@ async function setE2eFixtureGames(
 
 async function openFirstGameDetail(page: Page, listType: 'collection' | 'wishlist'): Promise<void> {
   await page.goto(`/tabs/${listType}`);
-  await dismissVersionAlertIfPresent(page);
-  await dismissAnyVisibleAlertIfPresent(page);
 
   const firstGameRow = page.locator('app-game-list ion-item-sliding ion-item[button]').first();
   await expect(firstGameRow).toBeVisible();
-  try {
-    await firstGameRow.click({ timeout: 5000 });
-  } catch {
-    await dismissAnyVisibleAlertIfPresent(page);
-    await firstGameRow.click();
-  }
+  await firstGameRow.click();
   await expect(page.locator('ion-modal.desktop-fullscreen-modal')).toBeVisible();
 }
 
@@ -414,7 +380,6 @@ async function expectUiUpdatedFilterControls(page: Page): Promise<void> {
 
 test('collection page loads core controls', async ({ page }) => {
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   await expect(page.locator('ion-title .page-title', { hasText: 'Collection' })).toBeVisible();
   await expect(page.getByPlaceholder('Search collection')).toBeVisible();
@@ -432,7 +397,6 @@ test('collection page loads core controls', async ({ page }) => {
 
 test('filter menu shows reset and done on same row', async ({ page }) => {
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   const filtersButton = page.locator('ion-button.filters-button');
   const hasFiltersButton = await filtersButton.isVisible().catch(() => false);
@@ -463,7 +427,6 @@ test('filter menu shows reset and done on same row', async ({ page }) => {
 test('mobile viewport uses overlay filters menu and Done closes it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   await expect(page.locator('ion-split-pane.list-page-split-pane')).toHaveCount(0);
 
@@ -474,7 +437,6 @@ test('mobile viewport uses overlay filters menu and Done closes it', async ({ pa
 test('desktop renders split pane while mobile does not render split pane', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
   const splitPane = page.locator('ion-split-pane.list-page-split-pane');
   await expect(splitPane).toHaveCount(1);
   const wideViewportVisible = await splitPane.evaluate(
@@ -506,7 +468,6 @@ for (const mode of ['desktop', 'mobile'] as const) {
     await closeFiltersMenu(page);
 
     await page.reload();
-    await dismissVersionAlertIfPresent(page);
     await openFiltersMenu(page);
 
     const sortSelect = page.locator('app-game-filters-menu ion-select[label="Sort"]');
@@ -525,7 +486,6 @@ for (const mode of ['desktop', 'mobile'] as const) {
 
 test('settings page shows metadata validator and import export entries', async ({ page }) => {
   await page.goto('/settings');
-  await dismissVersionAlertIfPresent(page);
 
   await expect(page.locator('ion-list-header', { hasText: 'Theme' })).toBeVisible();
   await expect(page.locator('ion-list-header', { hasText: 'Data' })).toBeVisible();
@@ -571,13 +531,11 @@ test('restores persisted sort/group/filter controls after reload', async ({ page
   );
 
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
   await expectPersistedFilterControls(page);
 
   await page.reload();
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
   await expectPersistedFilterControls(page);
@@ -585,7 +543,6 @@ test('restores persisted sort/group/filter controls after reload', async ({ page
 
 test('persists sort/group/filter changes made from UI after reload', async ({ page }) => {
   await page.goto('/tabs/collection');
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
 
@@ -595,7 +552,6 @@ test('persists sort/group/filter changes made from UI after reload', async ({ pa
 
   await closeFiltersMenu(page);
   await page.reload();
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
   await expectUiUpdatedFilterControls(page);
@@ -603,7 +559,6 @@ test('persists sort/group/filter changes made from UI after reload', async ({ pa
 
 test('persists sort/group/filter changes on wishlist after reload', async ({ page }) => {
   await page.goto('/tabs/wishlist');
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
 
@@ -613,7 +568,6 @@ test('persists sort/group/filter changes on wishlist after reload', async ({ pag
 
   await closeFiltersMenu(page);
   await page.reload();
-  await dismissVersionAlertIfPresent(page);
 
   await openFiltersMenu(page);
   await expectUiUpdatedFilterControls(page);
@@ -799,4 +753,112 @@ test('routes review refresh to MobyGames for unsupported platforms', async ({ pa
 
   await mobygamesRequestPromise;
   expect(metacriticRequestCount).toBe(0);
+});
+
+test.describe('touch input', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('switching More Like This segments does not click the row that moves under the finger', async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewportByMode.mobile);
+    await page.route('**/v1/recommendations/similar/**', async (route) => {
+      const isDiscovery = route.request().url().includes('DISCOVERY');
+      if (isDiscovery) {
+        // Hold the one-line loading row on screen: it is what shortens the page.
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+
+      const ids = isDiscovery ? [] : ['900022', '900023'];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          runtimeMode: 'NEUTRAL',
+          source: { igdbGameId: '900021', platformIgdbId: 130 },
+          items: ids.map((igdbGameId) => ({
+            igdbGameId,
+            platformIgdbId: 130,
+            similarity: 0.8,
+            reasons: {},
+          })),
+          page: { offset: 0, limit: 20, hasMore: false, nextOffset: null },
+        }),
+      });
+    });
+    await setE2eFixtureGames(page, [
+      { igdbGameId: '900021', platformIgdbId: 130, title: 'E2E Segment A', listType: 'collection' },
+      { igdbGameId: '900022', platformIgdbId: 130, title: 'E2E Segment B', listType: 'collection' },
+      { igdbGameId: '900023', platformIgdbId: 130, title: 'E2E Segment C', listType: 'collection' },
+    ]);
+    await openFirstGameDetail(page, 'collection');
+
+    const detail = page.locator('ion-modal.desktop-fullscreen-modal app-game-detail-content');
+    const discoverSegment = detail.locator('ion-segment-button', { hasText: 'Discover Related' });
+    await expect(detail.locator('app-similar-game-tile').first()).toBeVisible();
+
+    // At the end of the page, losing height pulls the rows above down under the finger. Content
+    // above is still laying out, so keep scrolling until the end stops moving.
+    const readScroll = () =>
+      detail.evaluate(async (element) => {
+        const content = element.closest('ion-content') as HTMLIonContentElement;
+        const scroller = await content.getScrollElement();
+        return { top: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight };
+      });
+    const scrollToEnd = () =>
+      detail.evaluate(async (element) => {
+        const content = element.closest('ion-content') as HTMLIonContentElement;
+        const scroller = await content.getScrollElement();
+        scroller.scrollTop = scroller.scrollHeight;
+        return scroller.scrollTop;
+      });
+    let previousEnd = -1;
+    await expect
+      .poll(
+        async () => {
+          const end = await scrollToEnd();
+          const settled = end > 0 && end === previousEnd;
+          previousEnd = end;
+          return settled;
+        },
+        { intervals: [500] }
+      )
+      .toBe(true);
+
+    await page.evaluate(() => {
+      window.addEventListener(
+        'click',
+        (event) => {
+          const row = (event.target as Element).closest('ion-item, ion-segment-button');
+          document.body.dataset['e2eClickedRow'] = row?.textContent.trim() ?? 'none';
+        },
+        { capture: true, once: true }
+      );
+    });
+
+    // A trial tap waits out the modal's slide-in, so the measured position is final.
+    await discoverSegment.tap({ trial: true });
+    await scrollToEnd();
+    const before = await readScroll();
+    expect(before.max - before.top).toBeLessThan(2);
+    const box = await discoverSegment.boundingBox();
+    if (!box) {
+      throw new Error('Discover Related segment is not laid out');
+    }
+    // Hold like a finger does. An instant tap() gets its click in before the page reflows, which
+    // hides the bug.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await page.waitForTimeout(80);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+
+    await expect(detail.getByText('Loading discovery suggestions...')).toBeVisible();
+    // Guards the setup: if the page did not snap up, this test could not catch the bug.
+    expect((await readScroll()).top).toBeLessThan(before.top - 50);
+    await expect(page.locator('body')).toHaveAttribute('data-e2e-clicked-row', 'Discover Related');
+  });
 });

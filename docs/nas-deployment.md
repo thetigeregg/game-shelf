@@ -131,6 +131,7 @@ Common stack env vars:
 - `BACKGROUND_WORKER_MODE` (optional; compose default is `general` for `worker-general`; worker runtime fallback is `all` if unset/invalid)
 - `BACKGROUND_WORKER_MODE_RECOMMENDATIONS` (optional; compose/Portainer substitution var used to set `BACKGROUND_WORKER_MODE` for `worker-recommendations`; compose default is `recommendations`; if set to an invalid value, worker runtime falls back to `all`)
 - `RECOMMENDATIONS_SCHEDULER_ENABLED` (optional; defaults `true`; consumed by `worker-general`)
+- `RECOMMENDATIONS_DAILY_STALE_HOURS` (optional; default `24`; hours before recommendations rebuild; the repeat penalty is measured in these intervals, so its settings need no retuning. Changing the value re-times history already stored: after a big change, consider clearing the `recommendation_history` table so old counts don't keep games pushed down)
 - `RECOMMENDATIONS_JOB_CONCURRENCY` (optional; defaults `1`; read by worker runtime; applies when `BACKGROUND_WORKER_MODE` includes recommendations work (`all` or `recommendations`))
 - `DISCOVERY_ENRICHMENT_JOB_CONCURRENCY` (optional; defaults `1`; consumed by `worker-general`)
 - `RECOMMENDATIONS_ENRICH_API_BASE_URL` (optional; defaults `http://api:3000`; consumed by `worker-general` and by the API process's own release monitor)

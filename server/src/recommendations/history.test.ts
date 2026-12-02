@@ -5,6 +5,7 @@ import {
   buildHistoryKey,
   computeRepeatPenalty,
   decayRecommendationCount,
+  repeatHistoryTiming,
 } from './history.js';
 import { RankedRecommendationItem, RecommendationLaneCollection } from './types.js';
 
@@ -30,6 +31,9 @@ void test('decayRecommendationCount halves the count every half-life', () => {
   assert.equal(decayRecommendationCount(4, 'not a date', now), 4);
   assert.equal(decayRecommendationCount(-3, daysAgo(7), now), 0);
   assert.equal(decayRecommendationCount(4, daysAgo(7), now, 0), 4);
+  // A weekly cadence fades seven times slower.
+  assert.equal(decayRecommendationCount(4, daysAgo(49), now, 49 * 24), 2);
+  assert.equal(decayRecommendationCount(4, daysAgo(7), now, Number.NaN), 4);
 });
 
 void test('buildDisplayedHistoryUpdates records every lane once per runtime mode', () => {
@@ -72,4 +76,24 @@ void test('buildDisplayedHistoryUpdates records every lane once per runtime mode
   assert.deepEqual(keysFor('LONG'), keysFor('NEUTRAL'));
   assert.deepEqual(keysFor('SHORT'), []);
   assert.ok(updates.every((update) => update.target === 'BACKLOG'));
+});
+
+void test('repeat history timing is measured in rebuild intervals', () => {
+  assert.deepEqual(repeatHistoryTiming(24), { halfLifeHours: 7 * 24, minIncrementHours: 20 });
+  assert.deepEqual(repeatHistoryTiming(168), { halfLifeHours: 7 * 168, minIncrementHours: 140 });
+  assert.deepEqual(repeatHistoryTiming(6), { halfLifeHours: 42, minIncrementHours: 5 });
+  for (const invalid of [0, -24, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.deepEqual(repeatHistoryTiming(invalid), repeatHistoryTiming(24));
+  }
+});
+
+void test('a game shown on every rebuild reaches the same penalty at any cadence', () => {
+  // Read side of the penalty: the decayed count, seven rebuilds after it was
+  // last stored, is the same share of the count whatever the interval.
+  for (const intervalHours of [6, 24, 72, 168]) {
+    const { halfLifeHours } = repeatHistoryTiming(intervalHours);
+    const nowMs = Date.UTC(2026, 11, 2);
+    const sevenRebuildsAgo = new Date(nowMs - 7 * intervalHours * 3600 * 1000).toISOString();
+    assert.equal(decayRecommendationCount(6, sevenRebuildsAgo, nowMs, halfLifeHours), 3);
+  }
 });

@@ -614,23 +614,25 @@ void test('finalizeRunSuccess writes batched recommendation artifacts and commit
     query.sql.includes('INSERT INTO recommendation_history')
   );
   assert.equal(historyInserts.length, 2);
-  assert.equal(historyInserts[0]?.params?.length, 500 * 4);
-  assert.equal(historyInserts[1]?.params?.length, 1 * 4);
+  assert.equal(historyInserts[0]?.params?.length, 500 * 4 + 2);
+  assert.equal(historyInserts[1]?.params?.length, 1 * 4 + 2);
   assert.equal(historyInserts[0]?.sql.includes('($1, $2, $3, $4, 1, NOW())'), true);
-  // Same-day reruns must not stack repeat penalties.
-  assert.equal(
-    historyInserts[0]?.sql.includes(
-      "WHEN recommendation_history.last_recommended_at > NOW() - INTERVAL '20 hours' THEN recommendation_history.recommendation_count"
-    ),
-    true
+  // Same-run reruns must not stack repeat penalties, and the stored count fades
+  // before this sighting is added. Both windows come in as parameters.
+  const historySql = historyInserts[0]?.sql ?? '';
+  assert.ok(
+    historySql.includes(
+      'WHEN recommendation_history.last_recommended_at > NOW() - make_interval(secs => $2001::float8) THEN recommendation_history.recommendation_count'
+    )
   );
-  // Otherwise a rested game returns at its full lifetime count plus one.
-  assert.equal(
-    historyInserts[0]?.sql.includes(
-      'ELSE ROUND(recommendation_history.recommendation_count * POWER(0.5::float8, LEAST(60, EXTRACT(EPOCH FROM (NOW() - recommendation_history.last_recommended_at))::float8 / 604800)))::integer + 1 END'
-    ),
-    true
+  assert.ok(
+    historySql.includes(
+      'ELSE ROUND(recommendation_history.recommendation_count * POWER(0.5::float8, LEAST(60, EXTRACT(EPOCH FROM (NOW() - recommendation_history.last_recommended_at))::float8 / $2002::float8)))::integer + 1 END'
+    )
   );
+  // Defaults to daily rebuilds: counted once per 20 hours, half-life 7 days.
+  assert.deepEqual(historyInserts[0]?.params?.slice(-2), [20 * 3600, 7 * 24 * 3600]);
+  assert.deepEqual(historyInserts[1]?.params?.slice(-2), [20 * 3600, 7 * 24 * 3600]);
   assert.equal(
     queries.some((query) => query.sql.includes('UPDATE recommendation_runs')),
     true

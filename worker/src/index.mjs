@@ -1826,7 +1826,28 @@ export function normalizeIgdbSeriesGame(game) {
     gameType: normalizeGameTypeValue(game.game_type),
     parentGameIgdbId: normalizeIgdbReferenceId(game.parent_game),
     versionParentIgdbId: normalizeIgdbReferenceId(game.version_parent),
+    platforms: normalizeSeriesGamePlatforms(game.platforms),
   };
+}
+
+function normalizeSeriesGamePlatforms(platforms) {
+  if (!Array.isArray(platforms)) {
+    return [];
+  }
+
+  const seen = new Set();
+  const normalized = [];
+  for (const platform of platforms) {
+    const name = typeof platform?.name === 'string' ? platform.name.trim() : '';
+    const id = Number.isInteger(platform?.id) && platform.id > 0 ? platform.id : null;
+    const key = `${String(id)}:${name}`;
+    if (name.length === 0 || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    normalized.push({ id, name });
+  }
+  return normalized;
 }
 
 // A timestamp outside the Date range makes toISOString() throw: drop that one date instead of
@@ -1875,6 +1896,98 @@ export function normalizeIgdbSeries(collection, games) {
   return { igdbCollectionId, name, games: normalizedGames };
 }
 
+// IGDB matches by substring with no relevance order, so fetch a wide set and rank it here.
+const IGDB_SERIES_SEARCH_FETCH_LIMIT = 200;
+const IGDB_SERIES_SEARCH_LIMIT = 30;
+// One lookup covers the series of a whole library; IGDB caps a query at 500 rows.
+const IGDB_SERIES_LOOKUP_LIMIT = 500;
+
+function normalizeSeriesLookupIds(url) {
+  const raw = url.searchParams.get('ids');
+  if (raw === null) {
+    return null;
+  }
+
+  const ids = raw
+    .split(',')
+    .map((value) => value.trim())
+    .filter((value) => /^\d+$/.test(value))
+    .map((value) => Number.parseInt(value, 10))
+    .filter((value) => Number.isSafeInteger(value) && value > 0);
+  return [...new Set(ids)].slice(0, IGDB_SERIES_LOOKUP_LIMIT);
+}
+
+/** A series without its games, for search results and name lookups. */
+export function normalizeIgdbSeriesSummary(collection) {
+  const igdbCollectionId = Number(collection?.id);
+  const name = typeof collection?.name === 'string' ? collection.name.trim() : '';
+
+  if (!Number.isInteger(igdbCollectionId) || igdbCollectionId <= 0 || name.length === 0) {
+    return null;
+  }
+
+  return {
+    igdbCollectionId,
+    name,
+    gameCount: Array.isArray(collection.games) ? collection.games.length : 0,
+  };
+}
+
+async function listIgdbSeries({ query, ids }, env, token, fetchImpl, nowMs) {
+  const where =
+    ids !== null
+      ? `where id = (${ids.join(',')}); limit ${String(ids.length)};`
+      : `where name ~ *"${escapeQuery(query)}"*; limit ${String(IGDB_SERIES_SEARCH_FETCH_LIMIT)};`;
+  const collections = await postIgdbQuery(
+    'collections',
+    `fields id,name,games; ${where}`,
+    'series_list',
+    env,
+    token,
+    fetchImpl,
+    nowMs
+  );
+
+  const summaries = collections
+    .map((collection) => normalizeIgdbSeriesSummary(collection))
+    .filter((summary) => summary !== null);
+  return ids !== null ? summaries : rankSeriesSearchResults(summaries, query);
+}
+
+/**
+ * Exact name first, then names with a word starting with the query (including the first word),
+ * then any other match; bigger series first within each, then by name. So "mario" finds
+ * "Super Mario" ahead of dozens of small "Mario ..." series.
+ */
+export function rankSeriesSearchResults(summaries, query) {
+  const needle = String(query ?? '')
+    .trim()
+    .toLowerCase();
+  const escapedNeedle = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordStart = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapedNeedle}`, 'u');
+  const rank = (name) => {
+    const lower = name.toLowerCase();
+    if (lower === needle) {
+      return 0;
+    }
+    if (wordStart.test(lower)) {
+      return 1;
+    }
+    return 2;
+  };
+
+  return summaries
+    .map((summary) => ({ summary, rank: rank(summary.name) }))
+    .sort(
+      (left, right) =>
+        left.rank - right.rank ||
+        right.summary.gameCount - left.summary.gameCount ||
+        left.summary.name.localeCompare(right.summary.name)
+    )
+    .slice(0, IGDB_SERIES_SEARCH_LIMIT)
+    .map((entry) => entry.summary);
+}
+
 async function fetchIgdbSeriesById(seriesId, env, token, fetchImpl, nowMs) {
   const collections = await postIgdbQuery(
     'collections',
@@ -1893,7 +2006,7 @@ async function fetchIgdbSeriesById(seriesId, env, token, fetchImpl, nowMs) {
   const games = await postIgdbQuery(
     'games',
     [
-      'fields id,name,first_release_date,cover.image_id,game_type.type,parent_game,version_parent;',
+      'fields id,name,first_release_date,cover.image_id,game_type.type,parent_game,version_parent,platforms.id,platforms.name;',
       `where collections = (${seriesId});`,
       'sort first_release_date asc;',
       `limit ${String(IGDB_SERIES_GAME_LIMIT)};`,
@@ -1927,6 +2040,7 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
   const isGameByIdPath = gameId !== null;
   const seriesId = normalizeSeriesIdFromPath(url.pathname);
   const isSeriesByIdPath = seriesId !== null;
+  const isSeriesListPath = url.pathname === '/v1/series';
   const isBoxArtSearchRoute = isBoxArtSearchPath(url.pathname);
   const debugHttp = shouldLogHttp(env, url);
   const loggedFetch = createLoggedFetch(fetchImpl, debugHttp);
@@ -1936,6 +2050,7 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
     !isPlatformListPath &&
     !isGameByIdPath &&
     !isSeriesByIdPath &&
+    !isSeriesListPath &&
     !isBoxArtSearchRoute
   ) {
     return jsonResponse({ error: 'Not found' }, 404);
@@ -1949,10 +2064,26 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
     }
   }
 
+  const seriesLookupIds = isSeriesListPath ? normalizeSeriesLookupIds(url) : null;
+  if (isSeriesListPath) {
+    if (seriesLookupIds !== null) {
+      if (seriesLookupIds.length === 0) {
+        return jsonResponse({ items: [] }, 200);
+      }
+    } else if (normalizeSearchQuery(url).length < 2) {
+      return jsonResponse({ error: 'Query must be at least 2 characters.' }, 400);
+    }
+  }
+
   const nowMs = now();
   const ipAddress =
     request.headers.get('CF-Connecting-IP') ?? request.headers.get('x-forwarded-for') ?? 'unknown';
-  const isIgdbRoute = isGameSearchPath || isPlatformListPath || isGameByIdPath || isSeriesByIdPath;
+  const isIgdbRoute =
+    isGameSearchPath ||
+    isPlatformListPath ||
+    isGameByIdPath ||
+    isSeriesByIdPath ||
+    isSeriesListPath;
   try {
     await getLocalRequestLimiter(env, { now }).acquire({ scopeKey: ipAddress });
   } catch (error) {
@@ -2006,6 +2137,17 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
       const platformIgdbId = normalizePlatformIgdbIdQuery(url);
 
       const items = await searchIgdb(query, platformIgdbId, env, token, loggedFetch, nowMs);
+      return jsonResponse({ items }, 200);
+    }
+
+    if (isSeriesListPath) {
+      const items = await listIgdbSeries(
+        { query: normalizeSearchQuery(url), ids: seriesLookupIds },
+        env,
+        token,
+        loggedFetch,
+        nowMs
+      );
       return jsonResponse({ items }, 200);
     }
 

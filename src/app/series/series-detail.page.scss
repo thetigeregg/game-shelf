@@ -1,0 +1,110 @@
+.series-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px 24px;
+  color: var(--ion-color-medium);
+  text-align: center;
+}
+
+// Set apart from the games by a full-width rule and extra space on both sides.
+.series-summary {
+  padding: 16px 16px 20px;
+  border-bottom: 1px solid
+    var(--ion-border-color, var(--ion-color-step-150, rgba(127, 127, 127, 0.3)));
+
+  p {
+    margin: 12px 0 0;
+  }
+}
+
+.series-timeline {
+  padding-top: 8px;
+}
+
+// Same box as Collection and Wishlist rows; the cover keeps its aspect ratio.
+.entry-art {
+  width: 64px;
+  min-width: 64px;
+  height: 90px;
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 6px;
+  }
+}
+
+.entry-label {
+  min-width: 0;
+}
+
+.entry-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+// A game on many platforms is cut at two lines.
+.entry-platforms {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+}
+
+.entry-status {
+  font-size: 22px;
+}
+
+.entry-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 10px;
+
+  ion-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-weight: 500;
+  }
+}
+
+// An inset shadow rather than a border, so the cover lines up with the other rows.
+.entry-next-up {
+  &::part(native) {
+    box-shadow: inset 4px 0 0 var(--ion-color-primary);
+  }
+
+  .entry-title {
+    font-weight: 600;
+  }
+}
+
+// Dropped counts as finished but is set apart from completed games.
+.entry-dropped {
+  .entry-title {
+    text-decoration: line-through;
+    color: var(--ion-color-medium);
+  }
+
+  .entry-art img {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+}
+
+.entry-upcoming .entry-title {
+  color: var(--ion-color-medium);
+}
+
+.entry-hidden {
+  opacity: 0.5;
+}

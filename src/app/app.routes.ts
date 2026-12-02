@@ -51,6 +51,14 @@ export const routes: Routes = [
         data: { listType: 'wishlist' },
       },
       {
+        path: 'series',
+        loadComponent: () => import('./series/series.page').then((m) => m.SeriesPage),
+      },
+      {
+        path: 'series/:id',
+        loadComponent: () => import('./series/series-detail.page').then((m) => m.SeriesDetailPage),
+      },
+      {
         path: '',
         redirectTo: '/tabs/collection',
         pathMatch: 'full',

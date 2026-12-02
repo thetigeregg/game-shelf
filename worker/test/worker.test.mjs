@@ -6,6 +6,7 @@ import {
   normalizeIgdbGame,
   normalizeIgdbReleaseDates,
   normalizeIgdbSeries,
+  rankSeriesSearchResults,
   resetCaches,
 } from '../src/index.mjs';
 
@@ -870,6 +871,13 @@ test('returns every game of a series in release order for the series endpoint', 
         first_release_date: 905990400,
         cover: { image_id: 'mgs1' },
         game_type: { type: 'Main Game' },
+        platforms: [
+          { id: 7, name: ' PlayStation ' },
+          { id: 7, name: 'PlayStation' },
+          { id: 6, name: 'PC (Microsoft Windows)' },
+          { name: 'Unknown id' },
+          { id: 9, name: ' ' },
+        ],
       },
       {
         id: 9001,
@@ -912,7 +920,14 @@ test('returns every game of a series in release order for the series endpoint', 
     gameType: 'main_game',
     parentGameIgdbId: null,
     versionParentIgdbId: null,
+    platforms: [
+      { id: 7, name: 'PlayStation' },
+      { id: 6, name: 'PC (Microsoft Windows)' },
+      { id: null, name: 'Unknown id' },
+    ],
   });
+  assert.equal(calls.gameBodies[0].includes('platforms.id,platforms.name'), true);
+  assert.deepEqual(payload.item.games[2].platforms, []);
   assert.equal(payload.item.games[2].gameType, 'remake');
   assert.equal(payload.item.games[2].parentGameIgdbId, '375');
   assert.equal(payload.item.games[3].releaseDate, null);
@@ -975,6 +990,130 @@ test('normalizeIgdbSeries keeps a game whose IGDB release date is out of range, 
       ['376', null, null],
     ]
   );
+});
+
+test('series search returns matching series with game counts', async () => {
+  resetCaches();
+
+  const { stub, calls } = createSeriesFetchStub({
+    collectionsBody: [
+      { id: 12, name: ' Metal Gear ', games: [375, 380, 385] },
+      { id: 340, name: 'Metal Gear Solid' },
+      { id: 0, name: 'Bad' },
+    ],
+  });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/series?q=metal%20%22gear'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(
+    calls.collectionBodies[0],
+    'fields id,name,games; where name ~ *"metal \\"gear"*; limit 200;'
+  );
+  assert.deepEqual((await response.json()).items, [
+    { igdbCollectionId: 12, name: 'Metal Gear', gameCount: 3 },
+    { igdbCollectionId: 340, name: 'Metal Gear Solid', gameCount: 0 },
+  ]);
+});
+
+test('rankSeriesSearchResults puts exact, then word matches first, bigger series first', () => {
+  const ranked = rankSeriesSearchResults(
+    [
+      { igdbCollectionId: 1, name: 'Dr. Mario', gameCount: 8 },
+      { igdbCollectionId: 2, name: 'Mario & Luigi', gameCount: 9 },
+      { igdbCollectionId: 3, name: 'Super Mario', gameCount: 123 },
+      { igdbCollectionId: 4, name: 'Mario', gameCount: 2 },
+      { igdbCollectionId: 5, name: 'Mario Kart', gameCount: 20 },
+      { igdbCollectionId: 6, name: 'Supermarioland', gameCount: 50 },
+      { igdbCollectionId: 7, name: 'A (Mario.*) tribute', gameCount: 1 },
+    ],
+    ' Mario '
+  );
+
+  assert.deepEqual(
+    ranked.map((summary) => summary.name),
+    [
+      'Mario',
+      'Super Mario',
+      'Mario Kart',
+      'Mario & Luigi',
+      'Dr. Mario',
+      'A (Mario.*) tribute',
+      'Supermarioland',
+    ]
+  );
+
+  // Multi-word queries match at a word boundary, and regex characters in the query are literal.
+  assert.deepEqual(
+    rankSeriesSearchResults(
+      [
+        { igdbCollectionId: 1, name: 'Ultimetal Gear', gameCount: 99 },
+        { igdbCollectionId: 2, name: 'The Metal Gear Saga', gameCount: 1 },
+      ],
+      'metal gear'
+    ).map((summary) => summary.igdbCollectionId),
+    [2, 1]
+  );
+  assert.equal(
+    rankSeriesSearchResults([{ igdbCollectionId: 1, name: 'x', gameCount: 0 }], '(').length,
+    1
+  );
+  assert.equal(
+    rankSeriesSearchResults(
+      Array.from({ length: 40 }, (_, index) => ({
+        igdbCollectionId: index + 1,
+        name: `Mario ${String(index)}`,
+        gameCount: index,
+      })),
+      'mario'
+    ).length,
+    30
+  );
+});
+
+test('series lookup by ids dedupes and validates ids', async () => {
+  resetCaches();
+
+  const { stub, calls } = createSeriesFetchStub({
+    collectionsBody: [{ id: 12, name: 'Metal Gear', games: [1] }],
+  });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/series?ids=12,abc,12,%20340%20,0'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(calls.collectionBodies[0], 'fields id,name,games; where id = (12,340); limit 2;');
+  assert.deepEqual((await response.json()).items, [
+    { igdbCollectionId: 12, name: 'Metal Gear', gameCount: 1 },
+  ]);
+});
+
+test('series list endpoint skips IGDB for empty lookups and rejects short searches', async () => {
+  resetCaches();
+
+  const { stub, calls } = createSeriesFetchStub({});
+
+  const empty = await handleRequest(
+    new Request('https://worker.example/v1/series?ids=x'),
+    env,
+    stub
+  );
+  assert.equal(empty.status, 200);
+  assert.deepEqual((await empty.json()).items, []);
+
+  const short = await handleRequest(new Request('https://worker.example/v1/series?q=m'), env, stub);
+  assert.equal(short.status, 400);
+
+  const missing = await handleRequest(new Request('https://worker.example/v1/series'), env, stub);
+  assert.equal(missing.status, 400);
+  assert.equal(calls.collectionBodies.length, 0);
 });
 
 test('normalizeIgdbSeries returns null without a usable id and name', () => {

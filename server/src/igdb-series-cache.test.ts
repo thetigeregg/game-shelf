@@ -63,7 +63,11 @@ function buildSeriesPayload(seriesId: number, name = 'Metal Gear', gameIds = ['3
     item: {
       igdbCollectionId: seriesId,
       name,
-      games: gameIds.map((igdbGameId) => ({ igdbGameId, title: `Game ${igdbGameId}` })),
+      games: gameIds.map((igdbGameId) => ({
+        igdbGameId,
+        title: `Game ${igdbGameId}`,
+        platforms: [],
+      })),
     },
   };
 }
@@ -172,6 +176,32 @@ void test('series cache refetches an entry older than the stale TTL', async () =
   const response = await app.inject({ method: 'GET', url: '/v1/series/12' });
   assert.equal(response.headers['x-gameshelf-igdb-cache'], 'MISS');
   assert.equal(fetchCalls, 1);
+
+  await app.close();
+});
+
+void test('series cache refetches an entry cached before games carried platforms', async () => {
+  const pool = new SeriesPoolMock();
+  const app = Fastify();
+  let fetchCalls = 0;
+
+  pool.seed(
+    '12',
+    { item: { igdbCollectionId: 12, name: 'Metal Gear', games: [{ igdbGameId: '375' }] } },
+    new Date().toISOString()
+  );
+
+  await registerIgdbSeriesCacheRoute(app, pool as unknown as Pool, {
+    fetchSeries: (seriesId) => {
+      fetchCalls += 1;
+      return Promise.resolve(jsonResponse(buildSeriesPayload(seriesId)));
+    },
+  });
+
+  const response = await app.inject({ method: 'GET', url: '/v1/series/12' });
+  assert.equal(response.headers['x-gameshelf-igdb-cache'], 'MISS');
+  assert.equal(fetchCalls, 1);
+  assert.deepEqual(pool.getEntry('12')?.response_json, buildSeriesPayload(12));
 
   await app.close();
 });

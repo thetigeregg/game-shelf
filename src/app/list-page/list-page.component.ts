@@ -1,11 +1,4 @@
-import {
-  AfterViewInit,
-  Component,
-  ViewChild,
-  inject,
-  signal,
-  ChangeDetectionStrategy,
-} from '@angular/core';
+import { Component, ViewChild, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
@@ -189,7 +182,7 @@ function buildConfig(listType: ListType): ListPageConfig {
     IonText,
   ],
 })
-export class ListPageComponent implements AfterViewInit {
+export class ListPageComponent {
   private static readonly SEARCH_DEBOUNCE_MS = 180;
   static readonly VIEWS_COUNT_DIAGNOSTIC_TIMEOUT_MS = 2000;
   readonly noneTagFilterValue = '__none__';
@@ -264,7 +257,10 @@ export class ListPageComponent implements AfterViewInit {
   private searchbarFocusRetryHandle: ReturnType<typeof setTimeout> | null = null;
   private searchDebounceHandle: ReturnType<typeof setTimeout> | null = null;
   // queryParamMap emits in the constructor, before @ViewChild(GameListComponent)
-  // is set — open-game requests wait on this before opening the detail.
+  // is set — open-game requests wait on this before opening the detail. It resolves
+  // on the first ionViewDidEnter, not ngAfterViewInit: a page created by the
+  // navigation itself (e.g. Series opening a Wishlist game) is still transitioning
+  // then, and Ionic ignores a detail modal opened that early.
   private markViewReady!: () => void;
   private readonly viewReady = new Promise<void>((resolve) => {
     this.markViewReady = resolve;
@@ -342,7 +338,7 @@ export class ListPageComponent implements AfterViewInit {
     });
   }
 
-  ngAfterViewInit(): void {
+  ionViewDidEnter(): void {
     this.markViewReady();
   }
 

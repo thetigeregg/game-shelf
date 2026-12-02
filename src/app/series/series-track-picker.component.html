@@ -1,0 +1,100 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-title>Track a Series</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismissed.emit()">Close</ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+  <ion-toolbar>
+    <ion-searchbar
+      placeholder="Search series"
+      [debounce]="0"
+      (ionInput)="onQueryChange($any($event).detail.value)"
+      (ionClear)="onQueryChange('')"
+    ></ion-searchbar>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  @switch (search.kind) {
+    @case ('loading') {
+      <div class="picker-state"><ion-spinner name="crescent"></ion-spinner></div>
+    }
+    @case ('error') {
+      <p class="picker-state">Unable to search series. Try again in a moment.</p>
+    }
+    @case ('results') {
+      @if (search.kind === 'results') {
+        <ion-list lines="full">
+          @for (series of search.items; track series.igdbCollectionId) {
+            <ng-container
+              *ngTemplateOutlet="seriesRow; context: { $implicit: series, libraryCount: null }"
+            ></ng-container>
+          } @empty {
+            <ion-item lines="none">
+              <ion-label color="medium">No series match that search.</ion-label>
+            </ion-item>
+          }
+        </ion-list>
+      }
+    }
+    @default {
+      <ion-list lines="full">
+        <ion-list-header>
+          <ion-label>From your library</ion-label>
+        </ion-list-header>
+        @switch (suggestionsState) {
+          @case ('loading') {
+            <div class="picker-state"><ion-spinner name="crescent"></ion-spinner></div>
+          }
+          @case ('error') {
+            <ion-item lines="none">
+              <ion-label color="medium">Unable to load series from your library.</ion-label>
+              <ion-button slot="end" fill="clear" (click)="loadSuggestions()">Retry</ion-button>
+            </ion-item>
+          }
+          @default {
+            @for (series of suggestions; track series.igdbCollectionId) {
+              <ng-container
+                *ngTemplateOutlet="
+                  seriesRow;
+                  context: { $implicit: series, libraryCount: series.libraryGameCount }
+                "
+              ></ng-container>
+            } @empty {
+              <ion-item lines="none">
+                <ion-label color="medium">
+                  No untracked series in your library. Search for one above.
+                </ion-label>
+              </ion-item>
+            }
+          }
+        }
+      </ion-list>
+    }
+  }
+</ion-content>
+
+<ng-template #seriesRow let-series let-libraryCount="libraryCount">
+  <ion-item
+    button
+    detail="false"
+    [disabled]="isTracked(series.igdbCollectionId)"
+    (click)="track(series)"
+  >
+    <ion-label>
+      <h2>{{ series.name }}</h2>
+      <p>
+        {{ getGameCountLabel(series.gameCount) }}
+        @if (libraryCount !== null) {
+          · {{ libraryCount }} in your library
+        }
+      </p>
+    </ion-label>
+    @if (isTracked(series.igdbCollectionId)) {
+      <ion-note slot="end">Tracking</ion-note>
+    } @else {
+      <ion-icon slot="end" name="add" aria-hidden="true"></ion-icon>
+    }
+  </ion-item>
+</ng-template>

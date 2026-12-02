@@ -256,7 +256,14 @@ function isCacheableSeriesPayload(seriesId: number, payload: unknown): boolean {
     entry['igdbCollectionId'] === seriesId &&
     typeof entry['name'] === 'string' &&
     entry['name'].trim().length > 0 &&
-    Array.isArray(entry['games'])
+    Array.isArray(entry['games']) &&
+    // Entries cached before games carried platforms are fetched again.
+    entry['games'].every(
+      (game: unknown) =>
+        game !== null &&
+        typeof game === 'object' &&
+        Array.isArray((game as Record<string, unknown>)['platforms'])
+    )
   );
 }
 

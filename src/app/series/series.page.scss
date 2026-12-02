@@ -1,0 +1,60 @@
+// Same box as Collection and Wishlist rows; the cover keeps its aspect ratio.
+.series-cover {
+  width: 64px;
+  min-width: 64px;
+  height: 90px;
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 6px;
+  }
+
+  ion-icon {
+    font-size: 28px;
+    color: var(--ion-color-medium);
+  }
+}
+
+// Long series and next-up game names wrap rather than being cut off.
+.series-label {
+  min-width: 0;
+}
+
+.series-name,
+.series-next-up {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.series-progress {
+  margin-top: 8px;
+}
+
+.series-loading {
+  height: 16px;
+}
+
+.series-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 360px;
+  margin: 15vh auto 0;
+  padding: 0 24px;
+  text-align: center;
+
+  > ion-icon {
+    font-size: 48px;
+    color: var(--ion-color-medium);
+  }
+
+  p {
+    color: var(--ion-color-medium);
+  }
+}

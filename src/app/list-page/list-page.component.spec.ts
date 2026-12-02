@@ -1109,7 +1109,7 @@ describe('ListPageComponent', () => {
       return { component, gameListComponentMock };
     }
 
-    it('opens the matching entry from the full list once the view is ready', async () => {
+    it('opens the matching entry from the full list once the page has entered', async () => {
       const { component, gameListComponentMock } = setUp();
       gameShelfServiceMock.watchList.mockReturnValue(of([otherPlatform, target]));
 
@@ -1121,7 +1121,7 @@ describe('ListPageComponent', () => {
       await Promise.resolve();
       expect(gameListComponentMock.openGameDetail).not.toHaveBeenCalled();
 
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
       await pending;
 
       expect(gameShelfServiceMock.watchList).toHaveBeenCalledWith('collection');
@@ -1137,7 +1137,7 @@ describe('ListPageComponent', () => {
     it('stays on the list and still clears the params when the game is not in it', async () => {
       const { component, gameListComponentMock } = setUp();
       gameShelfServiceMock.watchList.mockReturnValue(of([otherPlatform]));
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
 
       await (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams('123', '167');
 
@@ -1149,7 +1149,7 @@ describe('ListPageComponent', () => {
       const { component, gameListComponentMock } = setUp();
       gameListComponentMock.isSelectedGameBusy.mockResolvedValue(true);
       gameShelfServiceMock.watchList.mockReturnValue(of([target]));
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
 
       await (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams('123', '167');
 
@@ -1166,7 +1166,7 @@ describe('ListPageComponent', () => {
         })
       );
       gameShelfServiceMock.watchList.mockReturnValue(of([target]));
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
 
       const pending = (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams(
         '123',
@@ -1193,7 +1193,7 @@ describe('ListPageComponent', () => {
         })
       );
       gameShelfServiceMock.watchList.mockReturnValue(of([target]));
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
 
       const pending = (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams(
         '123',
@@ -1212,7 +1212,7 @@ describe('ListPageComponent', () => {
 
     it('ignores absent or invalid params without looking up or navigating', async () => {
       const { component, gameListComponentMock } = setUp();
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
       const open = (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams.bind(
         component
       );
@@ -1234,7 +1234,7 @@ describe('ListPageComponent', () => {
       const { component, gameListComponentMock } = setUp();
       const list$ = new Subject<(typeof target)[]>();
       gameShelfServiceMock.watchList.mockReturnValue(list$);
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
 
       const pending = (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams(
         '123',
@@ -1253,7 +1253,7 @@ describe('ListPageComponent', () => {
       const { component, gameListComponentMock } = setUp();
       const list$ = new Subject<(typeof target)[]>();
       gameShelfServiceMock.watchList.mockReturnValue(list$);
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
 
       const pending = (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams(
         '123',
@@ -1274,7 +1274,7 @@ describe('ListPageComponent', () => {
       const { component, gameListComponentMock } = setUp();
       const list$ = new Subject<(typeof target)[]>();
       gameShelfServiceMock.watchList.mockReturnValue(list$);
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
 
       const pending = (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams(
         '123',
@@ -1294,7 +1294,7 @@ describe('ListPageComponent', () => {
       const { component, gameListComponentMock } = setUp();
       const list$ = new Subject<(typeof target)[]>();
       gameShelfServiceMock.watchList.mockReturnValue(list$);
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
       const open = (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams.bind(
         component
       );
@@ -1315,7 +1315,7 @@ describe('ListPageComponent', () => {
       gameShelfServiceMock.watchList
         .mockReturnValueOnce(firstList$)
         .mockReturnValueOnce(of([otherPlatform, target]));
-      component.ngAfterViewInit();
+      component.ionViewDidEnter();
       const open = (component as unknown as OpenGameFromQueryParams).openGameFromQueryParams.bind(
         component
       );

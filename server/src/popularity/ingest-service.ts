@@ -105,6 +105,8 @@ interface WorkerGamePlatformOption {
 
 interface WorkerGameItem {
   igdbGameId: string;
+  /** Stored fields to remove because IGDB no longer has a value for them. */
+  clearedFields: string[];
   title: string;
   summary: string | null;
   storyline: string | null;
@@ -626,8 +628,13 @@ export class PopularityIngestService {
     gameMap: Map<string, WorkerGameItem>,
     queryable: Queryable
   ): Promise<void> {
-    const pendingRows: Array<{ igdbGameId: string; platformId: number; payload: string }> = [];
-    const serializedPayloads = new Map<string, string>();
+    const pendingRows: Array<{
+      igdbGameId: string;
+      platformId: number;
+      payload: string;
+      cleared: string;
+    }> = [];
+    const serializedPayloads = new Map<string, { payload: string; cleared: string }>();
 
     for (const pair of existingGamePlatforms) {
       const item = gameMap.get(pair.gameId);
@@ -635,16 +642,19 @@ export class PopularityIngestService {
         continue;
       }
 
-      let payload = serializedPayloads.get(pair.gameId);
-      if (!payload) {
-        payload = JSON.stringify(buildGameRefreshPayload(item));
-        serializedPayloads.set(pair.gameId, payload);
+      let serialized = serializedPayloads.get(pair.gameId);
+      if (!serialized) {
+        serialized = {
+          payload: JSON.stringify(buildGameRefreshPayload(item)),
+          cleared: JSON.stringify(item.clearedFields),
+        };
+        serializedPayloads.set(pair.gameId, serialized);
       }
 
       pendingRows.push({
         igdbGameId: item.igdbGameId,
         platformId: pair.platformId,
-        payload,
+        ...serialized,
       });
     }
 
@@ -659,14 +669,15 @@ export class PopularityIngestService {
 
       for (let index = 0; index < batch.length; index += 1) {
         const row = batch[index];
-        const base = index * 3;
+        const base = index * 4;
         const gameIdPlaceholder = String(base + 1);
         const platformIdPlaceholder = String(base + 2);
         const payloadPlaceholder = String(base + 3);
+        const clearedPlaceholder = String(base + 4);
         valueClauses.push(
-          `($${gameIdPlaceholder}, $${platformIdPlaceholder}, $${payloadPlaceholder}::jsonb)`
+          `($${gameIdPlaceholder}, $${platformIdPlaceholder}, $${payloadPlaceholder}::jsonb, $${clearedPlaceholder}::jsonb)`
         );
-        values.push(row.igdbGameId, row.platformId, row.payload);
+        values.push(row.igdbGameId, row.platformId, row.payload, row.cleared);
       }
 
       await queryable.query(
@@ -675,17 +686,20 @@ export class PopularityIngestService {
           SELECT
             v.igdb_game_id::text AS igdb_game_id,
             v.platform_igdb_id::integer AS platform_igdb_id,
-            jsonb_strip_nulls(v.payload::jsonb) AS payload
+            jsonb_strip_nulls(v.payload::jsonb) AS payload,
+            ARRAY(SELECT jsonb_array_elements_text(v.cleared::jsonb)) AS cleared
           FROM (
             VALUES ${valueClauses.join(', ')}
-          ) AS v(igdb_game_id, platform_igdb_id, payload)
+          ) AS v(igdb_game_id, platform_igdb_id, payload, cleared)
         ),
         -- Games the user has added to their collection/wishlist own their cover
         -- choice (coverUrl/coverSource/customCoverUrl), which may deliberately
         -- point at TheGamesDB, and their own star rating (rating). Only
         -- discovery-pool rows (never user-curated) get their cover from this
         -- feed. On rows the user doesn't own, rating can only be IGDB's score
-        -- from before it moved to igdbRating, so it is dropped.
+        -- from before it moved to igdbRating, so it is dropped, and so are the
+        -- IGDB fields it no longer has a value for. Library and wishlist rows
+        -- keep theirs.
         merged AS (
           SELECT
             g.igdb_game_id,
@@ -693,10 +707,11 @@ export class PopularityIngestService {
             g.payload AS current_payload,
             CASE
               WHEN COALESCE(g.payload ->> 'listType', '') = 'discovery'
-                THEN (g.payload - 'rating') || typed.payload
+                THEN (g.payload - 'rating' - typed.cleared) || typed.payload
               WHEN COALESCE(g.payload ->> 'listType', '') IN ('collection', 'wishlist')
                 THEN g.payload || (typed.payload - '{coverUrl,coverSource,customCoverUrl,rating}'::text[])
-              ELSE (g.payload - 'rating') || (typed.payload - '{coverUrl,coverSource,customCoverUrl}'::text[])
+              ELSE (g.payload - 'rating' - typed.cleared)
+                || (typed.payload - '{coverUrl,coverSource,customCoverUrl}'::text[])
             END AS next_payload
           FROM games AS g
           INNER JOIN typed
@@ -978,6 +993,30 @@ function dedupeSignals(rows: PopularityPrimitiveItem[]): PopularityPrimitiveItem
   return [...byKey.values()];
 }
 
+/**
+ * Stored fields that only IGDB sets, by the IGDB field they come from. When
+ * IGDB no longer has a value (a game delayed to TBA loses its date, a wrong
+ * parent link is removed), a refresh clears the stored one instead of keeping
+ * it forever. The feeds also read a date stored as firstReleaseDate.
+ */
+const IGDB_CLEARABLE_FIELDS: ReadonlyArray<[keyof RawIgdbGame, readonly string[]]> = [
+  ['first_release_date', ['releaseDate', 'releaseYear', 'first_release_date', 'firstReleaseDate']],
+  ['hypes', ['hypes']],
+  ['parent_game', ['parent_game', 'parentGame']],
+  ['version_parent', ['version_parent', 'versionParent']],
+];
+
+/**
+ * IGDB leaves out fields it has no value for. Only those count as cleared: a
+ * value that is present but can't be parsed (a date before 1970 is negative)
+ * keeps what is stored.
+ */
+function clearedIgdbFields(raw: RawIgdbGame): string[] {
+  return IGDB_CLEARABLE_FIELDS.flatMap(([field, stored]) =>
+    raw[field] === undefined || raw[field] === null ? stored : []
+  );
+}
+
 function normalizeIgdbGame(
   raw: RawIgdbGame,
   options?: {
@@ -1023,6 +1062,7 @@ function normalizeIgdbGame(
     summary: normalizeOptionalText(raw.summary),
     storyline: normalizeOptionalText(raw.storyline),
     coverUrl: buildCoverUrl(raw.cover?.image_id),
+    clearedFields: clearedIgdbFields(raw),
     releaseDate: toIsoFromUnix(raw.first_release_date),
     releaseYear: toReleaseYear(raw.first_release_date),
     rating: toFiniteNumber(raw.rating),

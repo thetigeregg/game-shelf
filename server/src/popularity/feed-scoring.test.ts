@@ -496,3 +496,139 @@ void test('real postgres: an ingest run fills the feeds and history', realPostgr
     await app.close();
   });
 });
+
+void test(
+  'real postgres: a refresh clears IGDB fields it no longer has, except on owned rows',
+  realPostgres,
+  async () => {
+    await withSchema(async (client) => {
+      const pool = {
+        connect: () =>
+          Promise.resolve({ query: client.query.bind(client), release: () => undefined }),
+        query: client.query.bind(client),
+      } as unknown as Pool;
+      const nowSec = Math.trunc(Date.now() / 1000);
+      const stale = {
+        title: 'Old Title',
+        releaseDate: '2026-01-01T00:00:00.000Z',
+        releaseYear: 2026,
+        first_release_date: 1_767_225_600,
+        firstReleaseDate: 1_767_225_600,
+        hypes: 50,
+        parent_game: '7',
+        parentGame: '7',
+        version_parent: '8',
+        versionParent: '8',
+      };
+      const rows: Array<[number, Record<string, unknown>]> = [
+        [6, {}],
+        [48, { listType: 'discovery' }],
+        [130, { listType: 'collection' }],
+        [167, { listType: 'wishlist' }],
+      ];
+      for (const [platformId, extra] of rows) {
+        await insertGame(client, '1', { ...stale, ...extra }, platformId);
+      }
+      await insertGame(client, '2', { releaseDate: '1963-01-01T00:00:00.000Z', releaseYear: 1963 });
+      const json = (body: unknown): Promise<Response> =>
+        Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      const fetchMock: typeof fetch = (input) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/oauth2/token')) {
+          return json({ access_token: 'token', expires_in: 3600 });
+        }
+        if (url.endsWith('/popularity_primitives')) {
+          return json([
+            { game_id: 1, popularity_type: 3, value: 0.002, calculated_at: nowSec },
+            { game_id: 2, popularity_type: 3, value: 0.001, calculated_at: nowSec },
+          ]);
+        }
+        if (url.endsWith('/games')) {
+          // Game 1 is delayed to TBA, with its parent links removed. Game 2's
+          // date is before 1970: present, though it can't be parsed.
+          return json([
+            {
+              id: 1,
+              name: 'New Title',
+              game_type: { type: 'Main Game' },
+              platforms: rows.map(([id]) => ({ id, name: `Platform ${String(id)}` })),
+            },
+            {
+              id: 2,
+              name: 'Spacewar',
+              first_release_date: -220_924_800,
+              game_type: { type: 'Main Game' },
+              platforms: [{ id: 6, name: 'Platform 6' }],
+            },
+          ]);
+        }
+        return json([]);
+      };
+      const service = new PopularityIngestService(
+        pool,
+        {
+          enabled: true,
+          signalLimit: 500,
+          sourceTypeIds: [POPULARITY_TYPE.playing],
+          twitchClientId: 'id',
+          twitchClientSecret: 'secret',
+          requestTimeoutMs: 5_000,
+          maxRequestsPerSecond: 10_000,
+        },
+        fetchMock
+      );
+
+      await service.runOnce();
+
+      const stored = await client.query<{
+        platform_igdb_id: number;
+        payload: Record<string, unknown>;
+      }>(`SELECT platform_igdb_id, payload FROM games WHERE igdb_game_id = '1' ORDER BY 1`);
+      const igdbFields = Object.keys(stale).filter((key) => key !== 'title');
+      for (const row of stored.rows) {
+        const owned = row.platform_igdb_id >= 130;
+        assert.equal(row.payload['title'], 'New Title');
+        for (const field of igdbFields) {
+          assert.equal(
+            field in row.payload,
+            owned,
+            `${field} on platform ${String(row.platform_igdb_id)}`
+          );
+        }
+      }
+      assert.equal(stored.rows[1]?.payload['listType'], 'discovery');
+
+      const old = await client.query<{ payload: Record<string, unknown> }>(
+        `SELECT payload FROM games WHERE igdb_game_id = '2'`
+      );
+      assert.equal(old.rows[0]?.payload['title'], 'Spacewar');
+      assert.equal(old.rows[0]?.payload['releaseDate'], '1963-01-01T00:00:00.000Z');
+      assert.equal(old.rows[0]?.payload['releaseYear'], 1963);
+    });
+  }
+);
+
+void test('real postgres: migrations drop the old per-game score', realPostgres, async () => {
+  await withSchema(async (client) => {
+    // As left by an earlier release.
+    await client.query(`ALTER TABLE games ADD COLUMN popularity_score NUMERIC`);
+    await client.query(`CREATE INDEX games_popularity_score_idx ON games (popularity_score)`);
+    await client.query(
+      `CREATE INDEX games_first_release_date_popularity_idx ON games (igdb_game_id)
+       WHERE popularity_score IS NOT NULL`
+    );
+
+    await runMigrations(client);
+
+    const leftovers = await client.query(
+      `SELECT 1 FROM pg_attribute
+       WHERE attrelid = 'games'::regclass AND attname = 'popularity_score' AND NOT attisdropped
+       UNION ALL
+       SELECT 1 FROM pg_indexes
+       WHERE schemaname = current_schema()
+         AND indexname IN ('games_popularity_score_idx', 'games_first_release_date_popularity_idx')`
+    );
+    assert.equal(leftovers.rowCount, 0);
+  });
+});

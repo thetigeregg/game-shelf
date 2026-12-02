@@ -1,0 +1,295 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
+import {
+  SERIES_LISTS_STORAGE_KEY,
+  SERIES_TIMELINE_STATUSES_STORAGE_KEY,
+  SeriesService,
+  buildIgdbSeriesListId,
+  getSeriesListDisplayName,
+} from './series.service';
+import { SyncEventsService } from './sync-events.service';
+import { SYNC_OUTBOX_WRITER } from '../data/sync-outbox-writer';
+
+describe('SeriesService', () => {
+  let changed$: Subject<void>;
+  const outboxWriterMock = {
+    enqueueOperation: vi.fn().mockResolvedValue(undefined),
+  };
+
+  function configure(includeOutboxWriter = true): SeriesService {
+    changed$ = new Subject<void>();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        SeriesService,
+        { provide: SyncEventsService, useValue: { changed$: changed$.asObservable() } },
+        ...(includeOutboxWriter
+          ? [{ provide: SYNC_OUTBOX_WRITER, useValue: outboxWriterMock }]
+          : []),
+      ],
+    });
+    return TestBed.inject(SeriesService);
+  }
+
+  function storedLists(): Array<Record<string, unknown>> {
+    const raw = localStorage.getItem(SERIES_LISTS_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as { lists: Array<Record<string, unknown>> }).lists : [];
+  }
+
+  beforeEach(() => {
+    localStorage.removeItem(SERIES_LISTS_STORAGE_KEY);
+    localStorage.removeItem(SERIES_TIMELINE_STATUSES_STORAGE_KEY);
+    vi.clearAllMocks();
+  });
+
+  it('tracks an IGDB series once, with remakes and remasters hidden, and syncs it', () => {
+    const service = configure();
+
+    const first = service.trackIgdbSeries({ igdbCollectionId: 12, name: ' Metal Gear ' });
+    const second = service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Other name' });
+
+    expect(first).toMatchObject({
+      id: 'igdb:12',
+      igdbCollectionId: 12,
+      igdbName: 'Metal Gear',
+      customName: null,
+      showRemakes: false,
+      showRemasters: false,
+      manualOrder: null,
+      games: [],
+    });
+    expect(second?.id).toBe('igdb:12');
+    expect(service.listLists()).toHaveLength(1);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledTimes(1);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: {
+        key: SERIES_LISTS_STORAGE_KEY,
+        value: localStorage.getItem(SERIES_LISTS_STORAGE_KEY),
+      },
+    });
+  });
+
+  it('rejects invalid series ids and blank custom names', () => {
+    const service = configure();
+
+    expect(service.trackIgdbSeries({ igdbCollectionId: 0, name: 'Zero' })).toBeNull();
+    expect(service.createCustomList('   ')).toBeNull();
+    expect(service.listLists()).toEqual([]);
+    expect(outboxWriterMock.enqueueOperation).not.toHaveBeenCalled();
+  });
+
+  it('creates custom lists and sorts lists by display name', () => {
+    const service = configure();
+
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+    const custom = service.createCustomList('Assassin’s Creed favorites');
+
+    expect(custom?.id).toMatch(/^custom:/);
+    expect(service.listLists().map((list) => getSeriesListDisplayName(list))).toEqual([
+      'Assassin’s Creed favorites',
+      'Metal Gear',
+    ]);
+  });
+
+  it('renames lists, and a blank name restores the IGDB name but not a custom list name', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+    const custom = service.createCustomList('Mine');
+
+    const displayName = (): string | null => {
+      const list = service.getList('igdb:12');
+      return list ? getSeriesListDisplayName(list) : null;
+    };
+
+    service.renameList('igdb:12', ' MGS ');
+    expect(displayName()).toBe('MGS');
+
+    service.renameList('igdb:12', '');
+    expect(displayName()).toBe('Metal Gear');
+
+    const customId = custom?.id ?? '';
+    service.renameList(customId, ' ');
+    expect(service.getList(customId)?.customName).toBe('Mine');
+  });
+
+  it('updates list settings and manual order, and resets to release order', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+
+    service.updateListSettings('igdb:12', { showRemakes: true });
+    service.setManualOrder('igdb:12', ['385', '375', '385', 'x']);
+    expect(service.getList('igdb:12')).toMatchObject({
+      showRemakes: true,
+      showRemasters: false,
+      manualOrder: ['385', '375'],
+    });
+
+    service.setManualOrder('igdb:12', null);
+    expect(service.getList('igdb:12')?.manualOrder).toBeNull();
+  });
+
+  it('keeps one override per game and drops it once nothing is left in it', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+
+    service.setGameVisibility('igdb:12', '9001', 'show');
+    service.addGame('igdb:12', '9001', {
+      title: 'Twin Snakes',
+      coverUrl: null,
+      releaseDate: '2004-03-09T00:00:00.000Z',
+      gameType: 'remake',
+    });
+    expect(service.getList('igdb:12')?.games).toEqual([
+      {
+        igdbGameId: '9001',
+        visibility: 'show',
+        added: {
+          title: 'Twin Snakes',
+          coverUrl: null,
+          releaseDate: '2004-03-09T00:00:00.000Z',
+          gameType: 'remake',
+        },
+      },
+    ]);
+
+    service.removeAddedGame('igdb:12', '9001');
+    service.setGameVisibility('igdb:12', '9001', null);
+    expect(service.getList('igdb:12')?.games).toEqual([]);
+  });
+
+  it('ignores game changes with an invalid id, a blank title, or an unknown list', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+    vi.clearAllMocks();
+
+    service.setGameVisibility('igdb:12', 'abc', 'hide');
+    service.addGame('igdb:12', '1', {
+      title: ' ',
+      coverUrl: null,
+      releaseDate: null,
+      gameType: null,
+    });
+    service.setGameVisibility('igdb:404', '1', 'hide');
+
+    expect(service.getList('igdb:12')?.games).toEqual([]);
+    expect(outboxWriterMock.enqueueOperation).not.toHaveBeenCalled();
+  });
+
+  it('deletes the setting everywhere when the last list is deleted', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+
+    service.deleteList('igdb:12');
+    service.deleteList('igdb:12');
+
+    expect(localStorage.getItem(SERIES_LISTS_STORAGE_KEY)).toBeNull();
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenLastCalledWith({
+      entityType: 'setting',
+      operation: 'delete',
+      payload: { key: SERIES_LISTS_STORAGE_KEY },
+    });
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledTimes(2);
+  });
+
+  it('sets and clears timeline statuses, syncing only real changes', () => {
+    const service = configure();
+
+    service.setTimelineStatus('375', 'completed');
+    service.setTimelineStatus('375', 'completed');
+    service.setTimelineStatus('380', 'dropped');
+    expect(service.getTimelineStatuses().get('375')?.status).toBe('completed');
+    expect(JSON.parse(localStorage.getItem(SERIES_TIMELINE_STATUSES_STORAGE_KEY) ?? '{}')).toEqual({
+      version: 1,
+      statuses: {
+        '375': { status: 'completed', updatedAt: expect.any(String) as string },
+        '380': { status: 'dropped', updatedAt: expect.any(String) as string },
+      },
+    });
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledTimes(2);
+
+    service.setTimelineStatus('380', null);
+    service.setTimelineStatus('380', null);
+    service.setTimelineStatus('375', null);
+    expect(localStorage.getItem(SERIES_TIMELINE_STATUSES_STORAGE_KEY)).toBeNull();
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledTimes(4);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenLastCalledWith({
+      entityType: 'setting',
+      operation: 'delete',
+      payload: { key: SERIES_TIMELINE_STATUSES_STORAGE_KEY },
+    });
+  });
+
+  it('reloads both settings when a sync pull changes them', () => {
+    const service = configure();
+    const emitted: number[] = [];
+    service.lists$.subscribe((lists) => emitted.push(lists.length));
+
+    localStorage.setItem(
+      SERIES_LISTS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        lists: [{ id: 'igdb:7', igdbCollectionId: 7, igdbName: 'Zelda' }],
+      })
+    );
+    localStorage.setItem(
+      SERIES_TIMELINE_STATUSES_STORAGE_KEY,
+      JSON.stringify({ version: 1, statuses: { '1': { status: 'completed', updatedAt: 'x' } } })
+    );
+    changed$.next();
+
+    expect(emitted).toEqual([0, 1]);
+    expect(service.getList('igdb:7')?.igdbName).toBe('Zelda');
+    expect(service.getTimelineStatuses().get('1')?.status).toBe('completed');
+  });
+
+  it('drops malformed stored values instead of failing', () => {
+    localStorage.setItem(
+      SERIES_LISTS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        lists: [
+          null,
+          { id: 'igdb:5', igdbCollectionId: 6, igdbName: 'Id mismatch' },
+          { id: 'custom:x', igdbCollectionId: null, customName: '' },
+          { id: 'custom:y', igdbCollectionId: null, customName: 'Kept', games: 'nope' },
+        ],
+      })
+    );
+    localStorage.setItem(
+      SERIES_TIMELINE_STATUSES_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        statuses: { abc: { status: 'completed' }, '2': { status: 'beaten' }, '3': 'completed' },
+      })
+    );
+    const service = configure();
+
+    expect(service.listLists()).toEqual([
+      expect.objectContaining({ id: 'custom:y', customName: 'Kept', games: [] }),
+    ]);
+    expect(service.getTimelineStatuses().size).toBe(0);
+  });
+
+  it('ignores stored values from another payload version or with bad JSON', () => {
+    localStorage.setItem(SERIES_LISTS_STORAGE_KEY, JSON.stringify({ version: 2, lists: [] }));
+    localStorage.setItem(SERIES_TIMELINE_STATUSES_STORAGE_KEY, '{not json');
+    const service = configure();
+
+    expect(service.listLists()).toEqual([]);
+    expect(service.getTimelineStatuses().size).toBe(0);
+    expect(service.getSerializedListsValue()).toBeNull();
+    expect(service.getSerializedStatusesValue()).toBeNull();
+  });
+
+  it('still saves locally without an outbox writer', () => {
+    const service = configure(false);
+
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+
+    expect(storedLists().map((list) => list['id'])).toEqual([buildIgdbSeriesListId(12)]);
+    expect(outboxWriterMock.enqueueOperation).not.toHaveBeenCalled();
+  });
+});

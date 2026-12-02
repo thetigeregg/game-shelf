@@ -28,6 +28,7 @@ import {
   PopularityFeedType,
   PriceSource,
 } from '../models/game.models';
+import type { SeriesCatalog, SeriesCatalogGame } from '../models/series.models';
 import { GameSearchApi } from './game-search-api';
 import { PLATFORM_CATALOG } from '../data/platform-catalog';
 import {
@@ -49,6 +50,10 @@ interface SearchResponse {
 
 interface GameByIdResponse {
   item: GameCatalogResult;
+}
+
+interface SeriesByIdResponse {
+  item?: unknown;
 }
 
 interface BoxArtSearchResponse {
@@ -171,6 +176,7 @@ export class IgdbProxyService implements GameSearchApi {
   private readonly platformCacheStorageKey = 'game-shelf-platform-list-cache-v1';
   private readonly searchUrl = `${environment.gameApiBaseUrl}/v1/games/search`;
   private readonly gameByIdBaseUrl = `${environment.gameApiBaseUrl}/v1/games`;
+  private readonly seriesByIdBaseUrl = `${environment.gameApiBaseUrl}/v1/series`;
   private readonly boxArtSearchUrl = `${environment.gameApiBaseUrl}/v1/images/boxart/search`;
   private readonly hltbSearchUrl = `${environment.gameApiBaseUrl}/v1/hltb/search`;
   private readonly metacriticSearchUrl = `${environment.gameApiBaseUrl}/v1/metacritic/search`;
@@ -265,6 +271,37 @@ export class IgdbProxyService implements GameSearchApi {
         }
 
         return throwError(() => new Error('Unable to refresh game metadata.'));
+      })
+    );
+  }
+
+  /** Every game IGDB lists in a series, in release order. */
+  getSeriesById(igdbCollectionId: number): Observable<SeriesCatalog> {
+    if (!Number.isSafeInteger(igdbCollectionId) || igdbCollectionId <= 0) {
+      return throwError(() => new Error('Unable to load series.'));
+    }
+
+    const cooldownError = this.createCooldownErrorIfActive();
+    if (cooldownError) {
+      return throwError(() => cooldownError);
+    }
+
+    const url = `${this.seriesByIdBaseUrl}/${String(igdbCollectionId)}`;
+    return this.httpClient.get<SeriesByIdResponse>(url).pipe(
+      map((response) => {
+        const series = this.normalizeSeriesCatalog(response.item, igdbCollectionId);
+        if (!series) {
+          throw new Error('Unable to load series.');
+        }
+        return series;
+      }),
+      catchError((error: unknown) => {
+        const rateLimitError = this.toRateLimitError(error);
+        if (rateLimitError) {
+          return throwError(() => rateLimitError);
+        }
+
+        return throwError(() => new Error('Unable to load series.'));
       })
     );
   }
@@ -1433,6 +1470,64 @@ export class IgdbProxyService implements GameSearchApi {
     }
 
     return null;
+  }
+
+  private normalizeSeriesCatalog(value: unknown, igdbCollectionId: number): SeriesCatalog | null {
+    if (!value || typeof value !== 'object') {
+      return null;
+    }
+
+    const item = value as Record<string, unknown>;
+    const name = typeof item['name'] === 'string' ? item['name'].trim() : '';
+    if (item['igdbCollectionId'] !== igdbCollectionId || name.length === 0) {
+      return null;
+    }
+
+    const games = Array.isArray(item['games'])
+      ? item['games']
+          .map((game) => this.normalizeSeriesCatalogGame(game))
+          .filter((game): game is SeriesCatalogGame => game !== null)
+      : [];
+    return { igdbCollectionId, name, games };
+  }
+
+  private normalizeSeriesCatalogGame(value: unknown): SeriesCatalogGame | null {
+    if (!value || typeof value !== 'object') {
+      return null;
+    }
+
+    const game = value as Record<string, unknown>;
+    const igdbGameId = typeof game['igdbGameId'] === 'string' ? game['igdbGameId'].trim() : '';
+    const title = typeof game['title'] === 'string' ? game['title'].trim() : '';
+    if (!/^\d+$/.test(igdbGameId) || title.length === 0) {
+      return null;
+    }
+
+    const releaseDate =
+      typeof game['releaseDate'] === 'string' && Number.isFinite(Date.parse(game['releaseDate']))
+        ? game['releaseDate']
+        : null;
+    const referenceId = (key: string): string | null => {
+      const raw = game[key];
+      return typeof raw === 'string' && /^\d+$/.test(raw) ? raw : null;
+    };
+
+    return {
+      igdbGameId,
+      title,
+      coverUrl: this.normalizeCoverUrl(
+        typeof game['coverUrl'] === 'string' ? game['coverUrl'] : null
+      ),
+      releaseDate,
+      releaseYear: releaseDate ? new Date(releaseDate).getUTCFullYear() : null,
+      // Kept as IGDB names it: the timeline knows more types than GameType does.
+      gameType:
+        typeof game['gameType'] === 'string' && game['gameType'].trim().length > 0
+          ? game['gameType'].trim()
+          : null,
+      parentGameIgdbId: referenceId('parentGameIgdbId'),
+      versionParentIgdbId: referenceId('versionParentIgdbId'),
+    };
   }
 
   private normalizeCoverUrl(coverUrl: string | null | undefined): string | null {

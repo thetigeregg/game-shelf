@@ -142,6 +142,11 @@ import {
   RecommendationIgnoreService,
 } from '../core/services/recommendation-ignore.service';
 import {
+  SERIES_LISTS_STORAGE_KEY,
+  SERIES_TIMELINE_STATUSES_STORAGE_KEY,
+  SeriesService,
+} from '../core/services/series.service';
+import {
   TimePreferenceService,
   TIME_PREFERENCE_STORAGE_KEY,
 } from '../core/services/time-preference.service';
@@ -359,6 +364,7 @@ export class SettingsPage {
   private readonly debugLogService = inject(DebugLogService);
   private readonly clientWriteAuthService = inject(ClientWriteAuthService);
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
+  private readonly seriesService = inject(SeriesService);
   private readonly notificationService = inject(NotificationService);
   private readonly timePreferenceService = inject(TimePreferenceService);
   private readonly pricePreferenceService = inject(PricePreferenceService);
@@ -3499,6 +3505,34 @@ export class SettingsPage {
       if (row.key === RECOMMENDATION_IGNORED_STORAGE_KEY) {
         this.recommendationIgnoreService.refreshFromStorage();
         const normalizedValue = this.recommendationIgnoreService.getSerializedSettingValue();
+
+        if (typeof normalizedValue === 'string') {
+          try {
+            this.preferenceStorage.setItem(row.key, normalizedValue);
+          } catch {
+            // Ignore storage write failures.
+          }
+          this.queueSettingUpsert(row.key, normalizedValue);
+        } else {
+          try {
+            this.preferenceStorage.removeItem(row.key);
+          } catch {
+            // Ignore storage write failures.
+          }
+          this.queueSettingDelete(row.key);
+        }
+      }
+
+      if (
+        row.key === SERIES_LISTS_STORAGE_KEY ||
+        row.key === SERIES_TIMELINE_STATUSES_STORAGE_KEY
+      ) {
+        // The generic write above stored the raw value; keep only what normalizes, then sync it.
+        this.seriesService.refreshFromStorage();
+        const normalizedValue =
+          row.key === SERIES_LISTS_STORAGE_KEY
+            ? this.seriesService.getSerializedListsValue()
+            : this.seriesService.getSerializedStatusesValue();
 
         if (typeof normalizedValue === 'string') {
           try {

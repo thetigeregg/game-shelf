@@ -29,6 +29,8 @@ vi.mock('@ionic/angular', () => {
     IonNote: {},
     IonPopover: {},
     IonProgressBar: {},
+    IonReorder: {},
+    IonReorderGroup: {},
     IonSearchbar: {},
     IonSpinner: {},
     IonThumbnail: {},
@@ -54,6 +56,8 @@ import { SeriesDetailPage } from './series-detail.page';
 import { SeriesPage } from './series.page';
 import { SeriesProgressComponent } from './series-progress.component';
 import { SeriesTrackPickerComponent } from './series-track-picker.component';
+import { SeriesAddGameComponent, buildSeriesGameSnapshot } from './series-add-game.component';
+import type { GameCatalogResult } from '../core/models/game.models';
 
 const LIST: SeriesList = {
   id: 'igdb:44',
@@ -111,8 +115,16 @@ describe('Series pages', () => {
     setTimelineStatus: vi.fn(),
     deleteList: vi.fn(),
     trackIgdbSeries: vi.fn(),
+    createCustomList: vi.fn(),
     getList: vi.fn().mockReturnValue(null),
+    updateListSettings: vi.fn(),
+    setGameVisibility: vi.fn(),
+    removeAddedGame: vi.fn(),
+    addGame: vi.fn(),
+    setManualOrder: vi.fn(),
+    renameList: vi.fn(),
   };
+  let queryParams: Record<string, string> = {};
   const dataMock = {
     watchOverviews: vi.fn().mockReturnValue(of([])),
     watchList: vi.fn(),
@@ -122,9 +134,19 @@ describe('Series pages', () => {
       library.targets.get(id) ?? null,
     loadSuggestions: vi.fn(),
     searchSeries: vi.fn(),
+    searchGames: vi.fn(),
   };
   let sheetOptions: { buttons: Array<{ text: string; role?: string; handler?: () => void }> };
-  let alertOptions: { buttons: Array<{ text: string; role?: string; handler?: () => void }> };
+  let alertOptions: {
+    header?: string;
+    message?: string;
+    inputs?: Array<{ name: string; value?: string; placeholder?: string }>;
+    buttons: Array<{
+      text: string;
+      role?: string;
+      handler?: (data?: { name?: string }) => unknown;
+    }>;
+  };
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -153,7 +175,12 @@ describe('Series pages', () => {
         },
         {
           provide: ActivatedRoute,
-          useValue: { paramMap: of(convertToParamMap({ id: 'igdb:44' })) },
+          useValue: {
+            paramMap: of(convertToParamMap({ id: 'igdb:44' })),
+            get snapshot() {
+              return { queryParamMap: convertToParamMap(queryParams) };
+            },
+          },
         },
         { provide: ChangeDetectorRef, useValue: { markForCheck: vi.fn() } },
         {
@@ -179,6 +206,7 @@ describe('Series pages', () => {
   });
 
   afterEach(() => {
+    queryParams = {};
     TestBed.resetTestingModule();
     vi.clearAllMocks();
     vi.useRealTimers();
@@ -227,7 +255,10 @@ describe('Series pages', () => {
       expect(page.getNextUpLabel(overview({ totalCount: 2, finishedCount: 2 }))).toBe(
         'All caught up'
       );
-      expect(page.getNextUpLabel(overview({}))).toBe('No released games yet');
+      expect(page.getNextUpLabel(overview({}))).toBe('No games yet');
+      expect(page.getNextUpLabel(overview({ entries: [entry({ state: 'upcoming' })] }))).toBe(
+        'No released games yet'
+      );
       expect(page.getCoverUrl(overview(null), EMPTY_LIBRARY)).toBeNull();
       expect(
         page.getCoverUrl(
@@ -247,12 +278,30 @@ describe('Series pages', () => {
       expect(routerMock.navigate).not.toHaveBeenCalled();
 
       page.onPickerDidDismiss();
-      expect(routerMock.navigate).toHaveBeenCalledWith(['/tabs/series', 'igdb:44']);
+      expect(routerMock.navigate).toHaveBeenCalledWith(['/tabs/series', 'igdb:44'], {});
 
       page.openPicker();
       page.closePicker();
       page.onPickerDidDismiss();
       expect(routerMock.navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens a new custom list in edit mode once the picker has closed', () => {
+      const page = create();
+      page.openPicker();
+      page.onCreated('custom:abc');
+      expect(page.isPickerOpen).toBe(false);
+
+      page.onPickerDidDismiss();
+      expect(routerMock.navigate).toHaveBeenCalledWith(['/tabs/series', 'custom:abc'], {
+        queryParams: { edit: '1' },
+      });
+
+      // A later tracked series opens normally.
+      page.openPicker();
+      page.onTracked('igdb:44');
+      page.onPickerDidDismiss();
+      expect(routerMock.navigate).toHaveBeenLastCalledWith(['/tabs/series', 'igdb:44'], {});
     });
   });
 
@@ -432,6 +481,143 @@ describe('Series pages', () => {
       expect(routerMock.navigate).toHaveBeenCalledWith(['/tabs/series'], { replaceUrl: true });
     });
 
+    it('opens in edit mode from the query param, and toggles edit mode', () => {
+      expect(create().editing).toBe(false);
+      queryParams = { edit: '1' };
+      const page = create();
+      expect(page.editing).toBe(true);
+
+      page.openActions(new Event('click'));
+      page.setEditing(false);
+      expect(page.editing).toBe(false);
+      expect(page.isActionsPopoverOpen).toBe(false);
+
+      page.openAddGame();
+      expect(page.isAddGameOpen).toBe(true);
+      page.closeAddGame();
+      expect(page.isAddGameOpen).toBe(false);
+    });
+
+    it('keeps a per-game override only where it differs from the list rules', () => {
+      const page = create();
+      const ready = overview({});
+
+      // A shown main game is hidden by an override; showing it again drops the override.
+      page.toggleVisibility(ready, entry());
+      expect(seriesServiceMock.setGameVisibility).toHaveBeenLastCalledWith('igdb:44', '1', 'hide');
+      page.toggleVisibility(ready, entry({ visible: false, hiddenBy: 'user' }));
+      expect(seriesServiceMock.setGameVisibility).toHaveBeenLastCalledWith('igdb:44', '1', null);
+
+      // A remake the rules hide needs an override to show, and loses it when hidden again.
+      const remake = entry({ igdbGameId: '2', category: 'remake', gameType: 'remake' });
+      page.toggleVisibility(ready, { ...remake, visible: false, hiddenBy: 'rules' });
+      expect(seriesServiceMock.setGameVisibility).toHaveBeenLastCalledWith('igdb:44', '2', 'show');
+      page.toggleVisibility(ready, remake);
+      expect(seriesServiceMock.setGameVisibility).toHaveBeenLastCalledWith('igdb:44', '2', null);
+
+      page.removeAddedGame(ready, entry({ added: true }));
+      expect(seriesServiceMock.removeAddedGame).toHaveBeenCalledWith('igdb:44', '1');
+
+      page.onShowRemakesChange(ready, true);
+      page.onShowRemastersChange(ready, false);
+      expect(seriesServiceMock.updateListSettings).toHaveBeenCalledWith('igdb:44', {
+        showRemakes: true,
+      });
+      expect(seriesServiceMock.updateListSettings).toHaveBeenCalledWith('igdb:44', {
+        showRemasters: false,
+      });
+      expect(page.getEntryIds(overview({ entries: [entry(), remake] }))).toEqual(
+        new Set(['1', '2'])
+      );
+      expect(page.getEntryIds(overview(null))).toEqual(new Set());
+    });
+
+    it('saves the whole timeline order on reorder, and resets to release order', () => {
+      const page = create();
+      const ready = overview({
+        entries: [entry(), entry({ igdbGameId: '2', visible: false }), entry({ igdbGameId: '3' })],
+      });
+      const complete = vi.fn();
+
+      page.onReorder(
+        ready,
+        new CustomEvent('ionItemReorder', { detail: { from: 2, to: 0, complete } })
+      );
+      expect(seriesServiceMock.setManualOrder).toHaveBeenCalledWith('igdb:44', ['3', '1', '2']);
+      expect(complete).toHaveBeenCalledTimes(1);
+
+      page.onReorder(
+        ready,
+        new CustomEvent('ionItemReorder', { detail: { from: 1, to: 1, complete } })
+      );
+      page.onReorder(
+        ready,
+        new CustomEvent('ionItemReorder', { detail: { from: 0, to: 9, complete } })
+      );
+      expect(seriesServiceMock.setManualOrder).toHaveBeenCalledTimes(1);
+      expect(complete).toHaveBeenCalledTimes(3);
+
+      page.resetOrder(ready);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', null);
+    });
+
+    it('renames an IGDB series, or goes back to the IGDB name', async () => {
+      const page = create();
+      page.openActions(new Event('click'));
+      await page.openRename(overview({}, { list: { ...LIST, customName: 'MG' }, name: 'MG' }));
+      expect(page.isActionsPopoverOpen).toBe(false);
+      expect(alertOptions.header).toBe('Rename Series');
+      expect(alertOptions.message).toBe('IGDB name: Metal Gear');
+      expect(alertOptions.inputs?.[0]).toMatchObject({ value: 'MG', placeholder: 'Metal Gear' });
+      expect(alertOptions.buttons.map((button) => button.text)).toEqual([
+        'Cancel',
+        'Use IGDB Name',
+        'Save',
+      ]);
+
+      alertOptions.buttons[1]?.handler?.();
+      expect(seriesServiceMock.renameList).toHaveBeenLastCalledWith('igdb:44', null);
+      alertOptions.buttons[2]?.handler?.({ name: 'Metal Gear Saga' });
+      expect(seriesServiceMock.renameList).toHaveBeenLastCalledWith('igdb:44', 'Metal Gear Saga');
+      alertOptions.buttons[2]?.handler?.(undefined);
+      expect(seriesServiceMock.renameList).toHaveBeenLastCalledWith('igdb:44', null);
+
+      // Without a custom name there is nothing to go back from.
+      await page.openRename(overview({}));
+      expect(alertOptions.buttons.map((button) => button.text)).toEqual(['Cancel', 'Save']);
+    });
+
+    it('renames and deletes custom lists in their own words', async () => {
+      const page = create();
+      const custom = overview(
+        {},
+        {
+          list: {
+            ...LIST,
+            id: 'custom:x',
+            igdbCollectionId: null,
+            igdbName: '',
+            customName: 'Mine',
+          },
+          name: 'Mine',
+        }
+      );
+      expect(page.isCustomList(custom)).toBe(true);
+      expect(page.isCustomList(overview({}))).toBe(false);
+
+      await page.openRename(custom);
+      expect(alertOptions.header).toBe('Rename List');
+      expect(alertOptions.message).toBeUndefined();
+      expect(alertOptions.buttons.map((button) => button.text)).toEqual(['Cancel', 'Save']);
+
+      await page.confirmStopTracking(custom);
+      expect(alertOptions.header).toBe('Delete list?');
+      const destructive = alertOptions.buttons.find((button) => button.role === 'destructive');
+      expect(destructive?.text).toBe('Delete List');
+      destructive?.handler?.();
+      expect(seriesServiceMock.deleteList).toHaveBeenCalledWith('custom:x');
+    });
+
     it('retries IGDB series only', () => {
       const page = create();
       page.closeActions();
@@ -513,6 +699,29 @@ describe('Series pages', () => {
       });
     });
 
+    it('creates a custom list from a name, and keeps asking while it is blank', async () => {
+      const picker = create();
+      const created = vi.fn();
+      picker.created.subscribe(created);
+
+      await picker.createCustomList();
+      expect(alertOptions.header).toBe('Create Custom List');
+      const create_ = alertOptions.buttons.find((button) => button.text === 'Create');
+
+      seriesServiceMock.createCustomList.mockReturnValueOnce(null);
+      expect(create_?.handler?.({ name: '  ' })).toBe(false);
+      expect(created).not.toHaveBeenCalled();
+
+      seriesServiceMock.createCustomList.mockReturnValueOnce({ id: 'custom:new' });
+      expect(create_?.handler?.({ name: 'Favorites' })).toBe(true);
+      expect(seriesServiceMock.createCustomList).toHaveBeenLastCalledWith('Favorites');
+      expect(created).toHaveBeenCalledWith('custom:new');
+
+      seriesServiceMock.createCustomList.mockReturnValueOnce(null);
+      create_?.handler?.(undefined);
+      expect(seriesServiceMock.createCustomList).toHaveBeenLastCalledWith('');
+    });
+
     it('shows a search error', () => {
       vi.useFakeTimers();
       dataMock.loadSuggestions.mockResolvedValue([]);
@@ -543,6 +752,85 @@ describe('Series pages', () => {
       expect(seriesServiceMock.getList).toHaveBeenCalledWith('igdb:44');
       expect(picker.getGameCountLabel(1)).toBe('1 game');
       expect(picker.getGameCountLabel(3)).toBe('3 games');
+    });
+  });
+
+  describe('SeriesAddGameComponent', () => {
+    function create(): SeriesAddGameComponent {
+      const component = TestBed.runInInjectionContext(() => new SeriesAddGameComponent());
+      component.listId = 'custom:x';
+      return component;
+    }
+
+    function game(overrides: Partial<GameCatalogResult> = {}): GameCatalogResult {
+      return {
+        igdbGameId: '500',
+        title: 'Metal Gear Solid 3',
+        coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/mgs3.jpg',
+        coverSource: 'igdb',
+        platforms: ['PlayStation 2'],
+        platformOptions: [{ id: 8, name: 'PlayStation 2' }],
+        platform: null,
+        releaseDate: '2004-11-17T00:00:00.000Z',
+        releaseYear: 2004,
+        gameType: 'main_game',
+        ...overrides,
+      };
+    }
+
+    it('debounces game searches and shows results, errors and idle', () => {
+      vi.useFakeTimers();
+      const results = new Subject<GameCatalogResult[]>();
+      dataMock.searchGames.mockReturnValueOnce(results);
+      dataMock.searchGames.mockReturnValueOnce(throwError(() => new Error('down')));
+      const component = create();
+      component.ngOnInit();
+
+      component.onQueryChange('mgs');
+      vi.advanceTimersByTime(300);
+      expect(component.search).toEqual({ kind: 'loading' });
+      results.next([game()]);
+      expect(component.search).toEqual({ kind: 'results', items: [game()] });
+
+      component.onQueryChange('mgs4');
+      vi.advanceTimersByTime(300);
+      expect(component.search).toEqual({ kind: 'error' });
+
+      component.onQueryChange(null);
+      vi.advanceTimersByTime(300);
+      expect(component.search).toEqual({ kind: 'idle' });
+      expect(dataMock.searchGames).toHaveBeenCalledTimes(2);
+    });
+
+    it('adds games not already in the list, with their platforms', () => {
+      const component = create();
+      component.existingGameIds = new Set(['1']);
+
+      expect(component.isInList(game({ igdbGameId: '1' }))).toBe(true);
+      component.add(game({ igdbGameId: '1' }));
+      expect(seriesServiceMock.addGame).not.toHaveBeenCalled();
+
+      component.add(game());
+      expect(seriesServiceMock.addGame).toHaveBeenCalledWith('custom:x', '500', {
+        title: 'Metal Gear Solid 3',
+        coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/mgs3.jpg',
+        releaseDate: '2004-11-17T00:00:00.000Z',
+        gameType: 'main_game',
+        platforms: [{ igdbId: 8, name: 'PlayStation 2' }],
+      });
+    });
+
+    it('labels results and falls back for missing covers, years and platform ids', () => {
+      const component = create();
+      expect(component.getDetailLabel(game())).toBe('2004');
+      expect(component.getDetailLabel(game({ releaseYear: null, gameType: 'remaster' }))).toBe(
+        'TBA · Remaster'
+      );
+      expect(component.getCoverUrl(game())).toContain('mgs3.jpg');
+      expect(component.getCoverUrl(game({ coverUrl: null }))).toBe('assets/icon/placeholder.png');
+      expect(
+        buildSeriesGameSnapshot(game({ platformOptions: undefined, gameType: undefined }))
+      ).toMatchObject({ gameType: null, platforms: [{ igdbId: null, name: 'PlayStation 2' }] });
     });
   });
 

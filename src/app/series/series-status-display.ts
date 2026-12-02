@@ -75,16 +75,20 @@ export function getSeriesHiddenReason(entry: SeriesTimelineEntry): string | null
   if (entry.edition) {
     return 'Edition';
   }
-  const gameType = entry.gameType;
-  if (gameType === null) {
-    return 'Other';
+  return getSeriesGameTypeLabel(entry.gameType) ?? 'Other';
+}
+
+/** "Remaster", "Port", "DLC" and the like; null for a main game or an unknown type. */
+export function getSeriesGameTypeLabel(gameType: string | null | undefined): string | null {
+  if (!gameType || gameType === 'main_game') {
+    return null;
   }
   const known = GAME_TYPE_LABELS[gameType] as string | undefined;
   if (known) {
     return known;
   }
   const words = gameType.replace(/_/g, ' ').trim();
-  return words.length > 0 ? words.charAt(0).toUpperCase() + words.slice(1) : 'Other';
+  return words.length > 0 ? words.charAt(0).toUpperCase() + words.slice(1) : null;
 }
 
 export function getSeriesEntryYearLabel(entry: SeriesTimelineEntry): string {

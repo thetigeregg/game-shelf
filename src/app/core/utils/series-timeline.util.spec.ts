@@ -8,6 +8,7 @@ import type {
 } from '../models/series.models';
 import {
   buildSeriesTimeline,
+  isSeriesGameVisibleByRules,
   categorizeSeriesGame,
   indexLibraryForSeries,
   pickLibraryStatus,
@@ -195,6 +196,7 @@ describe('buildSeriesTimeline', () => {
               coverUrl: null,
               releaseDate: '2004-12-16T00:00:00.000Z',
               gameType: 'port',
+              platforms: [{ igdbId: 38, name: 'PSP' }],
             },
           },
         ],
@@ -202,7 +204,12 @@ describe('buildSeriesTimeline', () => {
     });
 
     const added = timeline.entries.find((entry) => entry.igdbGameId === '7777');
-    expect(added).toMatchObject({ title: 'Metal Gear Acid', added: true, visible: true });
+    expect(added).toMatchObject({
+      title: 'Metal Gear Acid',
+      added: true,
+      visible: true,
+      platforms: [{ igdbId: 38, name: 'PSP' }],
+    });
     expect(visibleIds(timeline)).toEqual(['375', '380', '385', '7777', '9999']);
   });
 
@@ -223,6 +230,7 @@ describe('buildSeriesTimeline', () => {
               coverUrl: null,
               releaseDate: '2011-01-01T00:00:00.000Z',
               gameType: null,
+              platforms: [],
             },
           },
           {
@@ -233,6 +241,7 @@ describe('buildSeriesTimeline', () => {
               coverUrl: null,
               releaseDate: '2009-01-01T00:00:00.000Z',
               gameType: null,
+              platforms: [],
             },
           },
         ],
@@ -397,6 +406,7 @@ describe('buildSeriesTimeline', () => {
               coverUrl: null,
               releaseDate: 'May 1, 2005',
               gameType: null,
+              platforms: [],
             },
           },
         ],
@@ -463,5 +473,17 @@ describe('indexLibraryForSeries', () => {
       inWishlist: true,
     });
     expect(index.get('2')).toEqual({ statuses: [], inCollection: false, inWishlist: true });
+  });
+});
+
+describe('isSeriesGameVisibleByRules', () => {
+  const rules = { showRemakes: false, showRemasters: true };
+
+  it('shows main games and added games, and remakes or remasters per the list', () => {
+    expect(isSeriesGameVisibleByRules(rules, { category: 'main', added: false })).toBe(true);
+    expect(isSeriesGameVisibleByRules(rules, { category: 'remake', added: false })).toBe(false);
+    expect(isSeriesGameVisibleByRules(rules, { category: 'remaster', added: false })).toBe(true);
+    expect(isSeriesGameVisibleByRules(rules, { category: 'other', added: false })).toBe(false);
+    expect(isSeriesGameVisibleByRules(rules, { category: 'other', added: true })).toBe(true);
   });
 });

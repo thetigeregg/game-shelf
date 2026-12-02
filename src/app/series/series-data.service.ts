@@ -3,7 +3,7 @@ import { BehaviorSubject, Observable, combineLatest, firstValueFrom, of } from '
 import { catchError, map, shareReplay, startWith, switchMap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import { IgdbProxyService } from '../core/api/igdb-proxy.service';
-import type { GameEntry, ListType } from '../core/models/game.models';
+import type { GameCatalogResult, GameEntry, ListType } from '../core/models/game.models';
 import type {
   SeriesCatalog,
   SeriesList,
@@ -95,6 +95,10 @@ export class SeriesDataService {
 
   searchSeries(query: string): Observable<SeriesSummary[]> {
     return this.igdbProxyService.searchSeries(query);
+  }
+
+  searchGames(query: string): Observable<GameCatalogResult[]> {
+    return this.igdbProxyService.searchGames(query);
   }
 
   watchOverviews(): Observable<SeriesOverview[]> {

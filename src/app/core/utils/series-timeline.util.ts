@@ -140,7 +140,7 @@ export function buildSeriesTimeline(params: {
         category: categorizeSeriesGame(override.added.gameType),
         gameType: override.added.gameType,
         edition: false,
-        platforms: [],
+        platforms: override.added.platforms,
         added: true,
       });
     }
@@ -213,12 +213,20 @@ function resolveVisibility(
   if (override?.visibility) {
     return override.visibility === 'show';
   }
+  return isSeriesGameVisibleByRules(list, candidate);
+}
+
+/** Whether the list's rules show a game when the user has not shown or hidden it themselves. */
+export function isSeriesGameVisibleByRules(
+  list: Pick<SeriesList, 'showRemakes' | 'showRemasters'>,
+  game: Pick<SeriesTimelineEntry, 'category' | 'added'>
+): boolean {
   // A game the user added by hand is shown whatever its type.
-  if (candidate.added) {
+  if (game.added) {
     return true;
   }
 
-  switch (candidate.category) {
+  switch (game.category) {
     case 'main':
       return true;
     case 'remake':

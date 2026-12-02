@@ -1,0 +1,25 @@
+.add-game-state {
+  display: flex;
+  justify-content: center;
+  padding: 24px 16px;
+  margin: 0;
+  color: var(--ion-color-medium);
+  text-align: center;
+}
+
+.add-game-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 62px;
+  padding: 4px 0;
+  margin-inline-end: 12px;
+
+  img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 3px;
+  }
+}

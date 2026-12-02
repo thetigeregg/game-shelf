@@ -7,9 +7,14 @@
       <ion-title>{{ vm.overview?.name ?? 'Series' }}</ion-title>
       @if (vm.overview) {
         <ion-buttons slot="end">
-          <ion-button aria-label="Open series actions" (click)="openActions($event)">
-            <ion-icon slot="icon-only" name="ellipsis-horizontal"></ion-icon>
-          </ion-button>
+          @if (editing) {
+            <ion-button strong (click)="setEditing(false)">Done</ion-button>
+          } @else {
+            <ion-button (click)="setEditing(true)">Edit</ion-button>
+            <ion-button aria-label="Open series actions" (click)="openActions($event)">
+              <ion-icon slot="icon-only" name="ellipsis-horizontal"></ion-icon>
+            </ion-button>
+          }
         </ion-buttons>
       }
     </ion-toolbar>
@@ -37,13 +42,46 @@
                   Show hidden games ({{ getHiddenCount(overview) }})
                 </ion-toggle>
               </ion-item>
+              @if (!isCustomList(overview)) {
+                <ion-item>
+                  <ion-toggle
+                    [checked]="overview.list.showRemakes"
+                    (ionChange)="onShowRemakesChange(overview, $any($event).detail.checked)"
+                  >
+                    Include remakes
+                  </ion-toggle>
+                </ion-item>
+                <ion-item>
+                  <ion-toggle
+                    [checked]="overview.list.showRemasters"
+                    (ionChange)="onShowRemastersChange(overview, $any($event).detail.checked)"
+                  >
+                    Include remasters
+                  </ion-toggle>
+                </ion-item>
+              }
+              <ion-item button detail="false" (click)="openRename(overview)">
+                <ion-label>Rename</ion-label>
+              </ion-item>
               <ion-item button detail="false" (click)="confirmStopTracking(overview)">
-                <ion-label color="danger">Stop Tracking</ion-label>
+                <ion-label color="danger">
+                  {{ isCustomList(overview) ? 'Delete List' : 'Stop Tracking' }}
+                </ion-label>
               </ion-item>
             </ion-list>
           </ion-content>
         </ng-template>
       </ion-popover>
+
+      <ion-modal [isOpen]="isAddGameOpen" (didDismiss)="closeAddGame()">
+        <ng-template>
+          <app-series-add-game
+            [listId]="overview.list.id"
+            [existingGameIds]="getEntryIds(overview)"
+            (dismissed)="closeAddGame()"
+          ></app-series-add-game>
+        </ng-template>
+      </ion-modal>
 
       @if (overview.loading) {
         <div class="series-state"><ion-spinner name="crescent"></ion-spinner></div>
@@ -53,84 +91,156 @@
           <ion-button fill="outline" (click)="retry(overview)">Retry</ion-button>
         </div>
       } @else {
-        <div class="series-summary">
-          <app-series-progress
-            [finished]="overview.timeline.finishedCount"
-            [total]="overview.timeline.totalCount"
-          ></app-series-progress>
-          @if (overview.timeline.nextUp; as nextUp) {
-            <p class="series-summary-next">
-              Next up:
-              <strong>{{ nextUp.title }}</strong>
-            </p>
-          }
-        </div>
+        @if (overview.timeline.entries.length > 0) {
+          <div class="series-summary">
+            <app-series-progress
+              [finished]="overview.timeline.finishedCount"
+              [total]="overview.timeline.totalCount"
+            ></app-series-progress>
+            @if (overview.timeline.nextUp; as nextUp) {
+              <p class="series-summary-next">
+                Next up:
+                <strong>{{ nextUp.title }}</strong>
+              </p>
+            }
+          </div>
+        }
 
-        <ion-list lines="full" class="series-timeline">
-          @for (entry of getVisibleEntries(overview); track entry.igdbGameId) {
-            <ion-item
-              button
-              detail="false"
-              [ngClass]="getEntryClasses(entry)"
-              [style.--background]="getRowBackground(entry)"
-              (click)="onEntryClick(entry, vm.library)"
-            >
-              <div slot="start" class="entry-art">
-                <img
-                  [src]="getCoverUrl(entry, vm.library)"
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                />
-              </div>
-              <ion-label class="entry-label">
-                <h2 class="entry-title">{{ entry.title }}</h2>
-                @if (getPlatformLabel(entry, vm.library); as platformLabel) {
-                  <p class="entry-platforms">{{ platformLabel }}</p>
-                }
-                <p>{{ getYearLabel(entry) }} · {{ getLibraryLabel(entry) }}</p>
-                @if (entry.state === 'nextUp' || !entry.visible || entry.state === 'upcoming') {
-                  <div class="entry-badges">
-                    @if (entry.state === 'nextUp') {
-                      <ion-badge color="primary">Next up</ion-badge>
-                    }
-                    @if (entry.state === 'upcoming') {
-                      <ion-badge color="medium">Upcoming</ion-badge>
-                    }
-                    @if (getHiddenReason(entry); as hiddenReason) {
-                      <ion-badge color="light">
-                        <ion-icon name="eye-off-outline" aria-hidden="true"></ion-icon>
-                        Hidden · {{ hiddenReason }}
-                      </ion-badge>
-                    }
+        @if (editing) {
+          <ion-list lines="full" class="series-timeline series-edit">
+            <ion-item button detail="false" (click)="openAddGame()">
+              <ion-icon
+                slot="start"
+                name="add-circle-outline"
+                color="primary"
+                aria-hidden="true"
+              ></ion-icon>
+              <ion-label color="primary">Add Games</ion-label>
+            </ion-item>
+            <ion-reorder-group [disabled]="false" (ionItemReorder)="onReorder(overview, $event)">
+              @for (entry of overview.timeline.entries; track entry.igdbGameId) {
+                <ion-item [ngClass]="{ 'edit-hidden': !entry.visible }">
+                  <div slot="start" class="entry-art entry-art-small">
+                    <img
+                      [src]="getCoverUrl(entry, vm.library)"
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
                   </div>
-                }
-              </ion-label>
-              @if (entry.status; as status) {
-                <ion-icon
-                  slot="end"
-                  class="entry-status"
-                  [name]="getStatusIcon(status)"
-                  [style.color]="getStatusColor(status)"
-                  [attr.aria-label]="getStatusLabel(status)"
-                  [title]="getStatusLabel(status)"
-                  role="img"
-                ></ion-icon>
+                  <ion-label class="entry-label">
+                    <h2 class="entry-title">{{ entry.title }}</h2>
+                    <p>
+                      {{ getYearLabel(entry) }}
+                      @if (getHiddenReason(entry); as hiddenReason) {
+                        · Hidden · {{ hiddenReason }}
+                      } @else if (entry.added) {
+                        · Added by you
+                      }
+                    </p>
+                  </ion-label>
+                  @if (entry.added) {
+                    <ion-button
+                      slot="end"
+                      fill="clear"
+                      color="danger"
+                      [attr.aria-label]="'Remove ' + entry.title"
+                      (click)="removeAddedGame(overview, entry)"
+                    >
+                      <ion-icon slot="icon-only" name="remove-circle-outline"></ion-icon>
+                    </ion-button>
+                  }
+                  <ion-button
+                    slot="end"
+                    fill="clear"
+                    [color]="entry.visible ? 'primary' : 'medium'"
+                    [attr.aria-label]="(entry.visible ? 'Hide ' : 'Show ') + entry.title"
+                    (click)="toggleVisibility(overview, entry)"
+                  >
+                    <ion-icon
+                      slot="icon-only"
+                      [name]="entry.visible ? 'eye-outline' : 'eye-off-outline'"
+                    ></ion-icon>
+                  </ion-button>
+                  <ion-reorder slot="end"></ion-reorder>
+                </ion-item>
               }
-            </ion-item>
-          } @empty {
-            <ion-item lines="none">
-              <ion-label color="medium" class="ion-text-wrap">
-                @if (getHiddenCount(overview) > 0) {
-                  All {{ getHiddenCount(overview) }} games are hidden. Turn on Show hidden games in
-                  the menu to see them.
-                } @else {
-                  IGDB lists no games for this series yet.
+            </ion-reorder-group>
+            @if (overview.list.manualOrder !== null) {
+              <ion-item button detail="false" lines="none" (click)="resetOrder(overview)">
+                <ion-label color="primary">Reset to Release Order</ion-label>
+              </ion-item>
+            }
+          </ion-list>
+        } @else {
+          <ion-list lines="full" class="series-timeline">
+            @for (entry of getVisibleEntries(overview); track entry.igdbGameId) {
+              <ion-item
+                button
+                detail="false"
+                [ngClass]="getEntryClasses(entry)"
+                [style.--background]="getRowBackground(entry)"
+                (click)="onEntryClick(entry, vm.library)"
+              >
+                <div slot="start" class="entry-art">
+                  <img
+                    [src]="getCoverUrl(entry, vm.library)"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <ion-label class="entry-label">
+                  <h2 class="entry-title">{{ entry.title }}</h2>
+                  @if (getPlatformLabel(entry, vm.library); as platformLabel) {
+                    <p class="entry-platforms">{{ platformLabel }}</p>
+                  }
+                  <p>{{ getYearLabel(entry) }} · {{ getLibraryLabel(entry) }}</p>
+                  @if (entry.state === 'nextUp' || !entry.visible || entry.state === 'upcoming') {
+                    <div class="entry-badges">
+                      @if (entry.state === 'nextUp') {
+                        <ion-badge color="primary">Next up</ion-badge>
+                      }
+                      @if (entry.state === 'upcoming') {
+                        <ion-badge color="medium">Upcoming</ion-badge>
+                      }
+                      @if (getHiddenReason(entry); as hiddenReason) {
+                        <ion-badge color="light">
+                          <ion-icon name="eye-off-outline" aria-hidden="true"></ion-icon>
+                          Hidden · {{ hiddenReason }}
+                        </ion-badge>
+                      }
+                    </div>
+                  }
+                </ion-label>
+                @if (entry.status; as status) {
+                  <ion-icon
+                    slot="end"
+                    class="entry-status"
+                    [name]="getStatusIcon(status)"
+                    [style.color]="getStatusColor(status)"
+                    [attr.aria-label]="getStatusLabel(status)"
+                    [title]="getStatusLabel(status)"
+                    role="img"
+                  ></ion-icon>
                 }
-              </ion-label>
-            </ion-item>
-          }
-        </ion-list>
+              </ion-item>
+            } @empty {
+              <ion-item lines="none">
+                <ion-label color="medium" class="ion-text-wrap">
+                  @if (getHiddenCount(overview) > 0) {
+                    All {{ getHiddenCount(overview) }} games are hidden. Turn on Show hidden games
+                    in the menu to see them.
+                  } @else if (isCustomList(overview)) {
+                    No games yet. Tap Edit to add games.
+                  } @else {
+                    IGDB lists no games for this series yet.
+                  }
+                </ion-label>
+              </ion-item>
+            }
+          </ion-list>
+        }
       }
     } @else {
       <div class="series-state">

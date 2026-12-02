@@ -7,6 +7,7 @@ import type {
   SeriesGameVisibility,
   SeriesList,
   SeriesListGameOverride,
+  SeriesPlatform,
   SeriesTimelineStatus,
 } from '../models/series.models';
 import { generateOperationId } from '../data/outbox-entry.util';
@@ -457,7 +458,32 @@ function normalizeSnapshot(value: unknown): SeriesGameSnapshot | null {
     coverUrl: typeof value['coverUrl'] === 'string' && value['coverUrl'] ? value['coverUrl'] : null,
     releaseDate: normalizeIsoDate(value['releaseDate']),
     gameType: typeof value['gameType'] === 'string' && value['gameType'] ? value['gameType'] : null,
+    platforms: normalizeSnapshotPlatforms(value['platforms']),
   };
+}
+
+function normalizeSnapshotPlatforms(value: unknown): SeriesPlatform[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const platforms: SeriesPlatform[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const name = normalizeName(entry['name']);
+    const rawId = entry['igdbId'];
+    const igdbId =
+      typeof rawId === 'number' && Number.isSafeInteger(rawId) && rawId > 0 ? rawId : null;
+    if (
+      name === null ||
+      platforms.some((known) => known.name === name && known.igdbId === igdbId)
+    ) {
+      continue;
+    }
+    platforms.push({ igdbId, name });
+  }
+  return platforms;
 }
 
 /** Any date Date.parse reads, stored as ISO so it sorts and compares like IGDB's dates. */

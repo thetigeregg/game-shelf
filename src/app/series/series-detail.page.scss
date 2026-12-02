@@ -108,3 +108,22 @@
 .entry-hidden {
   opacity: 0.5;
 }
+
+// Edit mode rows are compact so more of the timeline fits while reordering.
+.entry-art-small {
+  width: 44px;
+  min-width: 44px;
+  height: 62px;
+}
+
+.series-edit ion-reorder {
+  margin-inline-start: 4px;
+}
+
+// Hidden games in edit mode: dim the game, not its show button or drag handle.
+.edit-hidden {
+  .entry-art,
+  .entry-label {
+    opacity: 0.45;
+  }
+}

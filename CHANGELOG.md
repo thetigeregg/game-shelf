@@ -4456,3 +4456,7 @@
 ## v1.100.8 - 2026-12-02
 
 - c4331091 fix(popularity): clear fields IGDB removes; drop old score column (#716)
+
+## v1.100.9 - 2026-12-02
+
+- 0e115d0a fix(recommendations): measure repeat penalty in rebuild intervals (#717)

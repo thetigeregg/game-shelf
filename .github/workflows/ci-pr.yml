@@ -82,9 +82,22 @@ jobs:
       - name: Script tests
         run: npm run test:scripts
 
+      # The popularity tests get their own database, with the vector extension
+      # already installed: their files migrate in parallel and would otherwise
+      # race to create it, and they stay clear of the drift test's schema.
+      - name: Prepare popularity test database
+        env:
+          PGPASSWORD: drift
+        run: |
+          psql -h 127.0.0.1 -p 55432 -U drift -d drift_test -v ON_ERROR_STOP=1 \
+            -c 'CREATE DATABASE popularity_test'
+          psql -h 127.0.0.1 -p 55432 -U drift -d popularity_test -v ON_ERROR_STOP=1 \
+            -c 'CREATE EXTENSION IF NOT EXISTS vector SCHEMA public'
+
       - name: Backend tests
         env:
           MIGRATION_DRIFT_TEST_DATABASE_URL: postgresql://drift:drift@127.0.0.1:55432/drift_test
+          POPULARITY_FEED_TEST_DATABASE_URL: postgresql://drift:drift@127.0.0.1:55432/popularity_test
         run: npm run test:backend:coverage
 
       - name: Upload frontend coverage to Codecov

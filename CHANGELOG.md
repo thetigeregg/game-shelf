@@ -4452,3 +4452,7 @@
 ## v1.100.7 - 2026-12-02
 
 - 887d0517 fix(popularity): rank Discovery feeds by IGDB PopScore (#715)
+
+## v1.100.8 - 2026-12-02
+
+- c4331091 fix(popularity): clear fields IGDB removes; drop old score column (#716)

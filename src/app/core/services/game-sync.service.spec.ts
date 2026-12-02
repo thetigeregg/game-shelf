@@ -798,6 +798,40 @@ describe('GameSyncService', () => {
     expect(stored?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
+  it('keeps series ids unset or stored when a pulled upsert has none or null', async () => {
+    await servicePrivate.applyGameChange({
+      eventId: '4c-series-unknown',
+      entityType: 'game',
+      operation: 'upsert',
+      payload: createBaseGame({ collectionIds: null }),
+      serverTimestamp: '2026-01-01T00:00:00.000Z',
+    });
+
+    const unknown = await db.games
+      .where('[igdbGameId+platformIgdbId]')
+      .equals(['123', 130])
+      .first();
+    expect(unknown?.collectionIds).toBeUndefined();
+
+    await servicePrivate.applyGameChange({
+      eventId: '4c-series-known',
+      entityType: 'game',
+      operation: 'upsert',
+      payload: createBaseGame({ collectionIds: [12] }),
+      serverTimestamp: '2026-01-01T00:00:00.000Z',
+    });
+    await servicePrivate.applyGameChange({
+      eventId: '4c-series-null-again',
+      entityType: 'game',
+      operation: 'upsert',
+      payload: createBaseGame({ collectionIds: null }),
+      serverTimestamp: '2026-01-01T00:00:00.000Z',
+    });
+
+    const stored = await db.games.where('[igdbGameId+platformIgdbId]').equals(['123', 130]).first();
+    expect(stored?.collectionIds).toEqual([12]);
+  });
+
   it('preserves existing enriched arrays when a pulled upsert omits them', async () => {
     await db.games.put({
       igdbGameId: '123',

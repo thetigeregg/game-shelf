@@ -191,6 +191,26 @@ describe('LocalGameRepository', () => {
     expect(created.keywordIds).toEqual([5, 6]);
   });
 
+  it('leaves series ids unset until they are known, so the server backfill still runs', async () => {
+    const created = await repository.upsertFromCatalog({ ...mario }, 'collection');
+    expect(created.collectionIds).toBeUndefined();
+
+    await repository.upsertFromCatalog(
+      { ...mario, title: 'Refreshed', collectionIds: null as unknown as number[] },
+      'collection'
+    );
+    const refreshed = await repository.exists(mario.igdbGameId, mario.platformIgdbId);
+    expect(refreshed?.collectionIds).toBeUndefined();
+
+    await repository.upsertFromCatalog({ ...mario, collectionIds: [12] }, 'collection');
+    await repository.upsertFromCatalog(
+      { ...mario, collectionIds: null as unknown as number[] },
+      'collection'
+    );
+    const stored = await repository.exists(mario.igdbGameId, mario.platformIgdbId);
+    expect(stored?.collectionIds).toEqual([12]);
+  });
+
   it('preserves existing taxonomy and media arrays when catalog update omits those fields', async () => {
     await repository.upsertFromCatalog(
       {

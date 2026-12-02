@@ -163,10 +163,7 @@ export class LocalGameRepository implements GameRepository {
           existing.similarGameIgdbIds
         ),
         collections: this.normalizeTextList(result.collections),
-        collectionIds:
-          result.collectionIds === undefined
-            ? this.normalizePositiveIntegerList(existing.collectionIds)
-            : this.normalizePositiveIntegerList(result.collectionIds),
+        collectionIds: this.resolveCollectionIds(result.collectionIds, existing.collectionIds),
         developers: this.normalizeTextList(result.developers),
         franchises: this.normalizeTextList(result.franchises),
         genres: this.normalizeTextList(result.genres),
@@ -305,7 +302,7 @@ export class LocalGameRepository implements GameRepository {
       metacriticUrl: this.normalizeMetacriticUrl(incomingMetacriticUrl),
       similarGameIgdbIds: this.normalizeGameIdList(result.similarGameIgdbIds),
       collections: this.normalizeTextList(result.collections),
-      collectionIds: this.normalizePositiveIntegerList(result.collectionIds),
+      collectionIds: this.resolveCollectionIds(result.collectionIds, undefined),
       developers: this.normalizeTextList(result.developers),
       franchises: this.normalizeTextList(result.franchises),
       genres: this.normalizeTextList(result.genres),
@@ -1073,6 +1070,22 @@ export class LocalGameRepository implements GameRepository {
           .filter((value) => /^\d+$/.test(value))
       ),
     ];
+  }
+
+  /**
+   * Series ids stay unset until they are known: the server backfills games whose payload has no
+   * `collectionIds` array, so an invented `[]` pushed from here would stop that backfill, or
+   * overwrite ids the server already filled in.
+   */
+  private resolveCollectionIds(
+    incoming: number[] | null | undefined,
+    existing: number[] | null | undefined
+  ): number[] | undefined {
+    if (Array.isArray(incoming)) {
+      return this.normalizePositiveIntegerList(incoming);
+    }
+
+    return Array.isArray(existing) ? this.normalizePositiveIntegerList(existing) : undefined;
   }
 
   private normalizePositiveIntegerList(values: number[] | undefined): number[] {

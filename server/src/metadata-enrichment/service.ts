@@ -181,6 +181,7 @@ function buildMetadataPatch(params: {
     if (!params.metadata) {
       // No IGDB data: bump enrichment timestamps and record no_data status so stored state is consistent.
       return pickChangedTopLevelFields(params.row.payload, {
+        ...(hasCollectionIds(params.row.payload) ? {} : { collectionIds: [] }),
         taxonomyEnrichmentStatus: 'no_data',
         taxonomyEnrichedAt: params.completedAt,
         mediaEnrichmentStatus: 'no_data',

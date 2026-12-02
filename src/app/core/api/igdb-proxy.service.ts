@@ -1293,7 +1293,7 @@ export class IgdbProxyService implements GameSearchApi {
         (result as GameCatalogResult & { similarGameIgdbIds?: unknown }).similarGameIgdbIds
       ),
       collections: this.normalizeTextList(result.collections),
-      ...(result.collectionIds !== undefined
+      ...(Array.isArray(result.collectionIds)
         ? { collectionIds: this.normalizePositiveIntegerList(result.collectionIds) }
         : {}),
       developers: this.normalizeTextList(result.developers),

@@ -1133,6 +1133,40 @@ void test('periodic refresh row with no IGDB record bumps timestamps and records
   assert.notEqual(patch['taxonomyEnrichedAt'], oldTimestamp);
   assert.equal(typeof patch['metadataSyncEnqueuedAt'], 'string');
   assert.notEqual(patch['metadataSyncEnqueuedAt'], oldTimestamp);
+  // Without stored series ids, an empty list stops the series backfill from refetching it.
+  assert.deepEqual(patch['collectionIds'], []);
+});
+
+void test('periodic refresh with no IGDB record keeps series ids that are already stored', async () => {
+  const oldTimestamp = '2025-12-01T00:00:00.000Z';
+  const repository = new RepositoryMock();
+  repository.rows = [
+    {
+      igdbGameId: '5004',
+      platformIgdbId: 6,
+      payload: {
+        title: 'Removed Game With Series',
+        collectionIds: [12],
+        taxonomyEnrichedAt: oldTimestamp,
+        mediaEnrichedAt: oldTimestamp,
+        steamEnrichedAt: oldTimestamp,
+        websitesEnrichedAt: oldTimestamp,
+        metadataSyncEnqueuedAt: oldTimestamp,
+      },
+      isPeriodicRefresh: true,
+    },
+  ];
+  const service = new MetadataEnrichmentService(
+    repository as never,
+    new IgdbClientMock(new Map()) as never,
+    SERIES_TEST_OPTIONS
+  );
+
+  await service.runOnce();
+  const patch = repository.updates[0]?.payloadPatch;
+  assert.ok(patch);
+  assert.equal('collectionIds' in patch, false);
+  assert.deepEqual(repository.rows[0]?.payload['collectionIds'], [12]);
 });
 
 void test('runOnce with no overrides passes force: false to the repository', async () => {

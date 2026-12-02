@@ -1264,6 +1264,19 @@ export class GameSyncService implements SyncOutboxWriter {
       : null;
   }
 
+  /**
+   * Series ids stay unset until they are known: the server backfills games whose payload has no
+   * `collectionIds` array, so an invented `[]` pushed from here would stop that backfill, or
+   * overwrite ids the server already filled in.
+   */
+  private resolveCollectionIds(incoming: unknown, existing: unknown): number[] | undefined {
+    if (Array.isArray(incoming)) {
+      return this.normalizePositiveIntegerList(incoming);
+    }
+
+    return Array.isArray(existing) ? this.normalizePositiveIntegerList(existing) : undefined;
+  }
+
   private normalizePositiveIntegerList(value: unknown): number[] {
     if (!Array.isArray(value)) {
       return [];
@@ -1811,10 +1824,10 @@ export class GameSyncService implements SyncOutboxWriter {
             : null,
       similarGameIgdbIds: this.normalizeGameIdList(payload.similarGameIgdbIds),
       collections: this.normalizeStringList(payload.collections),
-      collectionIds:
-        payload.collectionIds === undefined
-          ? this.normalizePositiveIntegerList(existingByIdentity?.collectionIds)
-          : this.normalizePositiveIntegerList(payload.collectionIds),
+      collectionIds: this.resolveCollectionIds(
+        payload.collectionIds,
+        existingByIdentity?.collectionIds
+      ),
       developers: this.normalizeStringList(payload.developers),
       franchises: this.normalizeStringList(payload.franchises),
       genres: this.normalizeStringList(payload.genres),

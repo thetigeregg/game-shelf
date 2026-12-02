@@ -23,8 +23,9 @@ export interface SeriesLibraryGameInfo {
  */
 const STATUS_PRECEDENCE: readonly GameStatus[] = [
   'completed',
-  'playing',
+  // Replaying means the game was finished before, so it counts as finished.
   'replay',
+  'playing',
   'paused',
   'dropped',
   'wantToPlay',
@@ -158,7 +159,13 @@ export function buildSeriesTimeline(params: {
         libraryStatus !== null ? 'library' : timelineStatus !== null ? 'timeline' : null,
       inCollection: libraryInfo?.inCollection ?? false,
       inWishlist: libraryInfo?.inWishlist ?? false,
-      state: resolveState(status, candidate.releaseDate, nowMs),
+      state: resolveState({
+        status,
+        releaseMs: parseReleaseMs(candidate.releaseDate),
+        // Undated games are usually unannounced, but not one the user added or owns.
+        assumeReleased: candidate.added || (libraryInfo?.inCollection ?? false),
+        nowMs,
+      }),
     };
   });
 
@@ -208,11 +215,13 @@ function resolveVisibility(
   }
 }
 
-function resolveState(
-  status: GameStatus | null,
-  releaseDate: string | null,
-  nowMs: number
-): SeriesTimelineEntryState {
+function resolveState(params: {
+  status: GameStatus | null;
+  releaseMs: number | null;
+  assumeReleased: boolean;
+  nowMs: number;
+}): SeriesTimelineEntryState {
+  const { status, releaseMs } = params;
   if (status === 'completed' || status === 'replay') {
     return 'completed';
   }
@@ -222,23 +231,29 @@ function resolveState(
   if (status === 'playing') {
     return 'playing';
   }
-  // Undated games are almost always unannounced or unreleased.
-  const releaseMs = releaseDate ? Date.parse(releaseDate) : Number.NaN;
-  if (!Number.isFinite(releaseMs) || releaseMs > nowMs) {
+  // Paused and want-to-play fall through: a paused game is the one to resume next.
+  if (releaseMs === null ? !params.assumeReleased : releaseMs > params.nowMs) {
     return 'upcoming';
   }
   return 'notPlayed';
 }
 
+function parseReleaseMs(releaseDate: string | null): number | null {
+  const releaseMs = releaseDate ? Date.parse(releaseDate) : Number.NaN;
+  return Number.isFinite(releaseMs) ? releaseMs : null;
+}
+
 function compareByRelease(left: TimelineCandidate, right: TimelineCandidate): number {
-  if (left.releaseDate !== right.releaseDate) {
-    if (left.releaseDate === null) {
+  const leftMs = parseReleaseMs(left.releaseDate);
+  const rightMs = parseReleaseMs(right.releaseDate);
+  if (leftMs !== rightMs) {
+    if (leftMs === null) {
       return 1;
     }
-    if (right.releaseDate === null) {
+    if (rightMs === null) {
       return -1;
     }
-    return left.releaseDate < right.releaseDate ? -1 : 1;
+    return leftMs - rightMs;
   }
   return Number(left.igdbGameId) - Number(right.igdbGameId);
 }
@@ -271,13 +286,14 @@ function orderCandidates(
     if (placed.has(candidate.igdbGameId)) {
       continue;
     }
+    const candidateMs = parseReleaseMs(candidate.releaseDate);
     const insertAt =
-      candidate.releaseDate === null
+      candidateMs === null
         ? -1
-        : ordered.findIndex(
-            (existing) =>
-              existing.releaseDate !== null && existing.releaseDate > (candidate.releaseDate ?? '')
-          );
+        : ordered.findIndex((existing) => {
+            const existingMs = parseReleaseMs(existing.releaseDate);
+            return existingMs !== null && existingMs > candidateMs;
+          });
     if (insertAt === -1) {
       ordered.push(candidate);
     } else {

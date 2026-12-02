@@ -160,6 +160,28 @@ describe('SeriesService', () => {
     expect(service.getList('igdb:12')?.games).toEqual([]);
   });
 
+  it('stores an added game release date as ISO', () => {
+    const service = configure();
+    service.createCustomList('Mine');
+    const id = service.listLists()[0]?.id ?? '';
+
+    service.addGame(id, '1', {
+      title: 'Text date',
+      coverUrl: null,
+      releaseDate: 'May 1, 2005 UTC',
+      gameType: null,
+    });
+    service.addGame(id, '2', {
+      title: 'Bad date',
+      coverUrl: null,
+      releaseDate: 'soon',
+      gameType: null,
+    });
+
+    const added = service.getList(id)?.games.map((override) => override.added?.releaseDate);
+    expect(added).toEqual(['2005-05-01T00:00:00.000Z', null]);
+  });
+
   it('ignores game changes with an invalid id, a blank title, or an unknown list', () => {
     const service = configure();
     service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
@@ -262,7 +284,12 @@ describe('SeriesService', () => {
       SERIES_TIMELINE_STATUSES_STORAGE_KEY,
       JSON.stringify({
         version: 1,
-        statuses: { abc: { status: 'completed' }, '2': { status: 'beaten' }, '3': 'completed' },
+        statuses: {
+          abc: { status: 'completed' },
+          '2': { status: 'beaten' },
+          '3': 'completed',
+          '4': { status: 'toString' },
+        },
       })
     );
     const service = configure();

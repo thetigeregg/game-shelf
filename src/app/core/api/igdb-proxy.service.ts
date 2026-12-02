@@ -1503,10 +1503,9 @@ export class IgdbProxyService implements GameSearchApi {
       return null;
     }
 
-    const releaseDate =
-      typeof game['releaseDate'] === 'string' && Number.isFinite(Date.parse(game['releaseDate']))
-        ? game['releaseDate']
-        : null;
+    const releaseMs =
+      typeof game['releaseDate'] === 'string' ? Date.parse(game['releaseDate']) : Number.NaN;
+    const releaseDate = Number.isFinite(releaseMs) ? new Date(releaseMs).toISOString() : null;
     const referenceId = (key: string): string | null => {
       const raw = game[key];
       return typeof raw === 'string' && /^\d+$/.test(raw) ? raw : null;

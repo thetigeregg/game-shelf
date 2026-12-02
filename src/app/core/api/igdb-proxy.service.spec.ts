@@ -471,6 +471,7 @@ describe('IgdbProxyService', () => {
             parentGameIgdbId: '375',
             versionParentIgdbId: 375,
           },
+          { igdbGameId: '42', title: 'Text date', releaseDate: 'May 1, 2005 UTC' },
           { igdbGameId: 'x', title: 'Bad id' },
           { igdbGameId: '1', title: ' ' },
           null,
@@ -480,7 +481,11 @@ describe('IgdbProxyService', () => {
 
     const series = await promise;
     expect(series.name).toBe('Metal Gear');
-    expect(series.games).toHaveLength(2);
+    expect(series.games).toHaveLength(3);
+    expect(series.games[2]).toMatchObject({
+      releaseDate: '2005-05-01T00:00:00.000Z',
+      releaseYear: 2005,
+    });
     expect(series.games[0]).toEqual({
       igdbGameId: '375',
       title: 'Metal Gear Solid',

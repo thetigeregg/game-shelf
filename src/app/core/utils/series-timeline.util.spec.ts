@@ -114,6 +114,8 @@ describe('pickLibraryStatus', () => {
   it('picks the most advanced status across platform entries', () => {
     expect(pickLibraryStatus(['wantToPlay', 'completed', 'playing'])).toBe('completed');
     expect(pickLibraryStatus(['dropped', 'paused'])).toBe('paused');
+    // Replay means it was finished before, so it beats playing on another platform.
+    expect(pickLibraryStatus(['playing', 'replay'])).toBe('replay');
     expect(pickLibraryStatus([])).toBeNull();
   });
 });
@@ -304,6 +306,94 @@ describe('buildSeriesTimeline', () => {
     const undated = timeline.entries.find((entry) => entry.igdbGameId === '9999');
     expect(undated?.state).toBe('completed');
     expect(timeline.totalCount).toBe(4);
+  });
+
+  it('treats an undated game as released when the user added it or owns it, not when wishlisted', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [catalogGame('1', null), catalogGame('2', null), catalogGame('3', null)],
+      },
+      list: buildList({
+        games: [
+          {
+            igdbGameId: '4',
+            visibility: null,
+            added: { title: 'Added undated', coverUrl: null, releaseDate: null, gameType: null },
+          },
+        ],
+      }),
+      library: [libraryEntry('2', null, 'collection'), libraryEntry('3', null, 'wishlist')],
+    });
+
+    const states = Object.fromEntries(
+      timeline.entries.map((entry) => [entry.igdbGameId, entry.state])
+    );
+    expect(states).toEqual({ '1': 'upcoming', '2': 'nextUp', '3': 'upcoming', '4': 'notPlayed' });
+    expect(timeline.totalCount).toBe(2);
+  });
+
+  it('keeps a future-dated game upcoming even when it is owned', () => {
+    const timeline = build({
+      catalog: { ...CATALOG, games: [catalogGame('1', '2027-03-01T00:00:00.000Z')] },
+      library: [libraryEntry('1', null, 'collection')],
+    });
+
+    expect(timeline.entries[0]?.state).toBe('upcoming');
+  });
+
+  it('counts replay on one platform as finished over playing on another', () => {
+    const timeline = build({
+      library: [libraryEntry('375', 'playing'), libraryEntry('375', 'replay', 'wishlist')],
+    });
+
+    expect(timeline.entries[0]).toMatchObject({ status: 'replay', state: 'completed' });
+    expect(timeline.finishedCount).toBe(1);
+  });
+
+  it('orders by date value, not by the text of the date', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('1', '2003-01-01T00:00:00.000Z'),
+          catalogGame('2', '2020-01-01T00:00:00.000Z'),
+        ],
+      },
+      list: buildList({
+        games: [
+          {
+            igdbGameId: '3',
+            visibility: null,
+            added: {
+              title: 'Text date',
+              coverUrl: null,
+              releaseDate: 'May 1, 2005',
+              gameType: null,
+            },
+          },
+        ],
+      }),
+    });
+
+    expect(timeline.entries.map((entry) => entry.igdbGameId)).toEqual(['1', '3', '2']);
+  });
+
+  it('slots a new game into a manual order by date value', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('1', '2003-01-01T00:00:00.000Z'),
+          catalogGame('2', 'May 1, 2005'),
+          catalogGame('3', '2020-01-01T00:00:00.000Z'),
+        ],
+      },
+      list: buildList({ manualOrder: ['3', '1'] }),
+    });
+
+    // 2005 goes before the first ordered game released after it: 3 (2020).
+    expect(timeline.entries.map((entry) => entry.igdbGameId)).toEqual(['2', '3', '1']);
   });
 
   it('keeps the manual order and slots games new to the series in by release date', () => {

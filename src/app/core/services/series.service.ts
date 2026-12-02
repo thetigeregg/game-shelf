@@ -25,14 +25,16 @@ export const SERIES_TIMELINE_STATUSES_STORAGE_KEY = 'game-shelf:series-timeline-
 
 const SERIES_LISTS_PAYLOAD_VERSION = 1;
 const SERIES_TIMELINE_STATUSES_PAYLOAD_VERSION = 1;
-const GAME_STATUSES: readonly GameStatus[] = [
-  'completed',
-  'dropped',
-  'playing',
-  'paused',
-  'replay',
-  'wantToPlay',
-];
+// A Record so the build fails when a GameStatus is added here but not listed: an unlisted
+// status would be dropped from stored timeline statuses on the next read.
+const GAME_STATUS_LOOKUP: Record<GameStatus, true> = {
+  completed: true,
+  dropped: true,
+  playing: true,
+  paused: true,
+  replay: true,
+  wantToPlay: true,
+};
 
 interface SeriesListsPayload {
   version: number;
@@ -453,12 +455,18 @@ function normalizeSnapshot(value: unknown): SeriesGameSnapshot | null {
   return {
     title,
     coverUrl: typeof value['coverUrl'] === 'string' && value['coverUrl'] ? value['coverUrl'] : null,
-    releaseDate:
-      typeof value['releaseDate'] === 'string' && Number.isFinite(Date.parse(value['releaseDate']))
-        ? value['releaseDate']
-        : null,
+    releaseDate: normalizeIsoDate(value['releaseDate']),
     gameType: typeof value['gameType'] === 'string' && value['gameType'] ? value['gameType'] : null,
   };
+}
+
+/** Any date Date.parse reads, stored as ISO so it sorts and compares like IGDB's dates. */
+function normalizeIsoDate(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
 function normalizeStatuses(value: unknown): Map<string, SeriesTimelineStatus> {
@@ -473,7 +481,10 @@ function normalizeStatuses(value: unknown): Map<string, SeriesTimelineStatus> {
       continue;
     }
     const status = entry['status'];
-    if (!GAME_STATUSES.includes(status as GameStatus)) {
+    if (
+      typeof status !== 'string' ||
+      !Object.prototype.hasOwnProperty.call(GAME_STATUS_LOOKUP, status)
+    ) {
       continue;
     }
     statuses.set(igdbGameId, {

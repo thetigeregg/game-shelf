@@ -38,6 +38,7 @@ import { map, switchMap } from 'rxjs/operators';
 import type { GameStatus } from '../core/models/game.models';
 import type { SeriesTimelineEntry } from '../core/models/series.models';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
+import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
 import {
   OPEN_GAME_PLATFORM_QUERY_PARAM,
@@ -110,6 +111,7 @@ export class SeriesDetailPage {
   private readonly alertController = inject(AlertController);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly platformCustomizationService = inject(PlatformCustomizationService);
+  private readonly platformOrderService = inject(PlatformOrderService);
 
   /** Session-only: hidden games are a peek, not a setting. */
   showHidden = false;
@@ -138,27 +140,23 @@ export class SeriesDetailPage {
   }
 
   /**
-   * Library games show the platforms they are on in that list, named as in Collection rows;
-   * other games show every platform IGDB lists.
+   * Library games show the platforms they are on in that list, other games every platform IGDB
+   * lists; either way in the user's platform order and with their platform display names, as in
+   * Collection rows.
    */
   getPlatformLabel(entry: SeriesTimelineEntry, library: SeriesLibrarySnapshot): string {
-    const libraryPlatforms = library.targets.get(entry.igdbGameId)?.platforms;
-    const names = libraryPlatforms
-      ? libraryPlatforms.map((platform) =>
-          this.platformCustomizationService.getDisplayNameWithAliasSource(
-            platform.name,
-            platform.igdbId
-          )
-        )
-      : entry.platforms.map((platform) =>
-          this.platformCustomizationService.getDisplayNameWithoutAlias(
-            platform.name,
-            platform.igdbId
-          )
-        );
-    return [...new Set(names.map((name) => name.trim()).filter((name) => name.length > 0))].join(
-      ' / '
-    );
+    const platforms = library.targets.get(entry.igdbGameId)?.platforms ?? entry.platforms;
+    const names = [...platforms]
+      .sort((left, right) =>
+        this.platformOrderService.comparePlatformNamesByCustomOrder(left.name, right.name)
+      )
+      .map((platform) =>
+        this.platformCustomizationService
+          .getDisplayNameWithAliasSource(platform.name, platform.igdbId)
+          .trim()
+      )
+      .filter((name) => name.length > 0);
+    return [...new Set(names)].join(' / ');
   }
 
   /** Completed (or replayed) and dropped rows get a light wash of their status color. */

@@ -43,6 +43,7 @@ vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
 import { ActionSheetController, AlertController } from '@ionic/angular';
 import type { SeriesList, SeriesTimeline, SeriesTimelineEntry } from '../core/models/series.models';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
+import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
 import {
   SeriesDataService,
@@ -134,8 +135,20 @@ describe('Series pages', () => {
         {
           provide: PlatformCustomizationService,
           useValue: {
-            getDisplayNameWithAliasSource: (name: string) => `aliased:${name}`,
-            getDisplayNameWithoutAlias: (name: string) => (name.trim() ? `plain:${name}` : ''),
+            getDisplayNameWithAliasSource: (name: string) => (name.trim() ? `aliased:${name}` : ''),
+          },
+        },
+        {
+          provide: PlatformOrderService,
+          useValue: {
+            comparePlatformNamesByCustomOrder: (left: string, right: string) => {
+              const order = ['PC', 'PlayStation 2', 'PlayStation'];
+              const rank = (name: string) => {
+                const index = order.indexOf(name);
+                return index === -1 ? order.length : index;
+              };
+              return rank(left) - rank(right);
+            },
           },
         },
         {
@@ -324,12 +337,13 @@ describe('Series pages', () => {
         { igdbId: null, name: ' ' },
       ];
 
+      // The user's platform order puts PC first, then PlayStation 2, then PlayStation.
       expect(page.getPlatformLabel(entry({ platforms: igdbPlatforms }), library)).toBe(
-        'aliased:PlayStation / aliased:PlayStation 2'
+        'aliased:PlayStation 2 / aliased:PlayStation'
       );
       expect(
         page.getPlatformLabel(entry({ igdbGameId: '2', platforms: igdbPlatforms }), library)
-      ).toBe('plain:PlayStation / plain:PC');
+      ).toBe('aliased:PC / aliased:PlayStation');
       expect(page.getPlatformLabel(entry({ igdbGameId: '2' }), library)).toBe('');
       expect(page.getCoverUrl(entry(), library)).toContain('mine.jpg');
       expect(page.getCoverUrl(entry({ igdbGameId: '2' }), library)).toBe(

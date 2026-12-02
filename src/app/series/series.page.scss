@@ -21,20 +21,15 @@
   }
 }
 
-// Long series names wrap; the next-up line stays on one line and is truncated.
+// Long series and next-up game names wrap rather than being cut off.
 .series-label {
   min-width: 0;
 }
 
-.series-name {
+.series-name,
+.series-next-up {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.series-next-up {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .series-progress {

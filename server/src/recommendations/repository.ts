@@ -6,7 +6,11 @@ import {
 } from './discovery-enrichment-query.js';
 import { parseDiscoveryGameKeys } from '../discovery-game-keys.js';
 import type { DiscoveryEnrichmentSelectionOptions } from './discovery-enrichment-query.js';
-import { repeatHistoryTiming, RepeatHistoryTiming } from './history.js';
+import {
+  DEFAULT_REBUILD_INTERVAL_HOURS,
+  repeatHistoryTiming,
+  RepeatHistoryTiming,
+} from './history.js';
 import { normalizeDbGameRow } from './normalize.js';
 import { parseRecommendationRuntimeMode } from './runtime.js';
 import { buildGameKey } from './semantic.js';
@@ -696,7 +700,8 @@ export class RecommendationRepository {
     /** Defaults to daily rebuilds. */
     repeatHistory?: RepeatHistoryTiming;
   }): Promise<void> {
-    const repeatHistory = params.repeatHistory ?? repeatHistoryTiming(24);
+    const repeatHistory =
+      params.repeatHistory ?? repeatHistoryTiming(DEFAULT_REBUILD_INTERVAL_HOURS);
     await params.client.query('BEGIN');
 
     try {

@@ -37,15 +37,16 @@ export function normalizeHistoryMap(
 
 /**
  * Repeat-penalty timing is measured in rebuild intervals
- * (RECOMMENDATIONS_DAILY_STALE_HOURS), so the penalty behaves the same however
- * often recommendations rebuild: a game shown on 7 rebuilds in a row reaches
- * the full penalty, and its memory halves every 7 rebuilds it rests. With
- * fixed days, weekly rebuilds left the penalty stuck around -0.1.
+ * (RECOMMENDATIONS_DAILY_STALE_HOURS), so the penalty follows the same curve
+ * however often recommendations rebuild: a game's count halves every 7
+ * rebuilds it rests. How soon a repeatedly shown game reaches the full -1
+ * depends on RECOMMENDATIONS_REPEAT_PENALTY_STEP (about the 7th rebuild at the
+ * default 0.2). With fixed days, weekly rebuilds left it stuck around -0.1.
  */
 export const RECOMMENDATION_HISTORY_HALF_LIFE_REBUILDS = 7;
 /** Counts at most once per this share of an interval, so manual rebuilds don't stack. */
 const RECOMMENDATION_HISTORY_MIN_INCREMENT_SHARE = 20 / 24;
-const DEFAULT_REBUILD_INTERVAL_HOURS = 24;
+export const DEFAULT_REBUILD_INTERVAL_HOURS = 24;
 
 export interface RepeatHistoryTiming {
   halfLifeHours: number;

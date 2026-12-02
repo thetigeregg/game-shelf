@@ -1,4 +1,5 @@
 import type { QueryResult, QueryResultRow } from 'pg';
+import { sqlFirstReleaseDatePayload } from './release-date-sql.js';
 
 export type PopularityFeed = 'trending' | 'upcoming' | 'recent';
 
@@ -20,7 +21,11 @@ export const POPULARITY_TYPE = {
   twitchHoursWatched: 34,
 } as const;
 
-/** Not an IGDB popularity type: hypes come from the game itself. */
+/**
+ * Not an IGDB popularity type: hypes come from the game itself. They help order
+ * a feed but don't count as one of the lists a game needs to qualify: a single
+ * hype would otherwise be enough.
+ */
 export const HYPES_SIGNAL = 0;
 
 /**
@@ -70,6 +75,8 @@ const NUMERIC_PATTERN = '^[0-9]+(\\.[0-9]+)?$';
  * Raw values can't be compared across types, so only a game's rank within each
  * type counts. Ranks are log-scaled: the top of a list is worth far more than
  * its tail. Games that have dropped out of every list lose their score.
+ *
+ * signal_count counts only the IGDB lists a game ranks on, never hypes.
  */
 export async function rebuildFeedScores(queryable: Queryable, now: Date): Promise<number> {
   const feedSignals = Object.entries(POPULARITY_FEED_SIGNALS).flatMap(([feed, signals]) =>
@@ -93,9 +100,12 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
       INNER JOIN latest_fetch AS lf
         ON lf.popularity_type = gp.popularity_type
        AND lf.fetched_at = gp.fetched_at
-      WHERE COALESCE(gp.calculated_at, gp.fetched_at)
-        > $3::timestamptz - make_interval(days => $4::integer)
+      -- Rows without calculated_at never pass: they predate this scoring and were
+      -- stamped per batch, so a type's latest fetch can't be told from its tail.
+      WHERE gp.calculated_at > $3::timestamptz - make_interval(days => $4::integer)
     ),
+    -- A game is released once any of its rows says so. Games without a date
+    -- count as unreleased: IGDB's hypes are mostly for announced games.
     unreleased_hypes AS (
       SELECT
         g.igdb_game_id AS game_id,
@@ -107,13 +117,11 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
         ) AS value
       FROM games AS g
       WHERE g.igdb_game_id IN (SELECT game_id FROM current_signals)
-        AND CASE
-          WHEN BTRIM(COALESCE(g.payload->>'first_release_date', '')) ~ '^[0-9]+$'
-          THEN BTRIM(g.payload->>'first_release_date')::bigint
-            > EXTRACT(EPOCH FROM $3::timestamptz)
-          ELSE TRUE
-        END
       GROUP BY g.igdb_game_id
+      HAVING NOT COALESCE(
+        BOOL_OR(${sqlFirstReleaseDatePayload('g.payload')} <= EXTRACT(EPOCH FROM $3::timestamptz)),
+        FALSE
+      )
     ),
     signals AS (
       SELECT game_id, popularity_type AS signal, value FROM current_signals WHERE value > 0
@@ -135,6 +143,7 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
       SELECT
         f.feed,
         s.game_id,
+        s.signal,
         s.strength,
         ROW_NUMBER() OVER (PARTITION BY f.feed, s.game_id ORDER BY s.strength DESC) AS position
       FROM strengths AS s
@@ -146,7 +155,7 @@ export async function rebuildFeedScores(queryable: Queryable, now: Date): Promis
         game_id,
         100 * SUM(strength) FILTER (WHERE position <= ${String(SIGNALS_PER_SCORE)})
           / ${String(SIGNALS_PER_SCORE)} AS score,
-        COUNT(*)::integer AS signal_count
+        COUNT(*) FILTER (WHERE signal <> ${String(HYPES_SIGNAL)})::integer AS signal_count
       FROM strongest_first
       GROUP BY feed, game_id
     ),

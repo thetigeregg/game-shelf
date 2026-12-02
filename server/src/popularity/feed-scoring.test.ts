@@ -48,7 +48,13 @@ async function insertSignal(
   await client.query(
     `INSERT INTO game_popularity (game_id, popularity_type, value, fetched_at, calculated_at)
      VALUES ($1, $2, $3, $4, $5)`,
-    [row.gameId, row.type, row.value, row.fetchedAt ?? NOW, row.calculatedAt ?? null]
+    [
+      row.gameId,
+      row.type,
+      row.value,
+      row.fetchedAt ?? NOW,
+      row.calculatedAt === undefined ? (row.fetchedAt ?? NOW) : row.calculatedAt,
+    ]
   );
 }
 
@@ -231,7 +237,23 @@ void test('real postgres: hypes count only for unreleased games', realPostgres, 
     await insertGame(client, 'undated', { hypes: 40 });
     await insertGame(client, 'out', { hypes: 900, first_release_date: past });
     await insertGame(client, 'bad', { hypes: 'lots', first_release_date: 'TBD' });
-    for (const gameId of ['soon', 'undated', 'out', 'bad']) {
+    // Released, by the app's date fields or by any one of its rows.
+    await insertGame(client, 'out-camel', { hypes: 900, firstReleaseDate: past });
+    await insertGame(client, 'out-iso', { hypes: 900, releaseDate: '2026-11-01' });
+    await insertGame(client, 'out-mixed', { hypes: 900, first_release_date: past });
+    await insertGame(client, 'out-mixed', { hypes: 900 }, 48);
+    await insertGame(client, 'out-port-later', { hypes: 900, first_release_date: past });
+    await insertGame(client, 'out-port-later', { hypes: 900, first_release_date: future }, 48);
+    for (const gameId of [
+      'soon',
+      'undated',
+      'out',
+      'bad',
+      'out-camel',
+      'out-iso',
+      'out-mixed',
+      'out-port-later',
+    ]) {
       await insertSignal(client, { gameId, type: POPULARITY_TYPE.visits, value: 0.1 });
     }
 
@@ -242,6 +264,76 @@ void test('real postgres: hypes count only for unreleased games', realPostgres, 
     assert.ok(Math.abs((scores.get('soon') ?? 0) - 50) < 1e-9);
   });
 });
+
+void test(
+  'real postgres: hypes order Upcoming but are not one of its lists',
+  realPostgres,
+  async () => {
+    await withSchema(async (client) => {
+      const { wantToPlay, steamMostWishlisted } = POPULARITY_TYPE;
+      const future = Math.trunc(NOW.getTime() / 1000) + 86_400;
+      const lists: Array<[string, number[]]> = [
+        ['one-list', [wantToPlay]],
+        ['two-lists', [wantToPlay, steamMostWishlisted]],
+      ];
+      for (const [gameId, types] of lists) {
+        await insertGame(client, gameId, { hypes: 1, first_release_date: future });
+        for (const type of types) {
+          await insertSignal(client, { gameId, type, value: 0.5 });
+        }
+      }
+
+      await rebuildFeedScores(client, NOW);
+
+      const counts = await client.query<{ game_id: string; signal_count: number }>(
+        `SELECT game_id, signal_count FROM game_popularity_feed_scores
+       WHERE feed = 'upcoming' ORDER BY game_id`
+      );
+      assert.deepEqual(
+        counts.rows.map((row) => [row.game_id, row.signal_count]),
+        [
+          ['one-list', 1],
+          ['two-lists', 2],
+        ]
+      );
+    });
+  }
+);
+
+void test(
+  'real postgres: ignores signals stored before IGDB calculation times',
+  realPostgres,
+  async () => {
+    await withSchema(async (client) => {
+      const { playing, visits } = POPULARITY_TYPE;
+      // Old rows were stamped per 500-row batch, so the latest stamp held only a
+      // type's tail: the game ranked last would have led the list.
+      await insertSignal(client, {
+        gameId: 'leader',
+        type: playing,
+        value: 0.9,
+        fetchedAt: daysAgo(1),
+        calculatedAt: null,
+      });
+      await insertSignal(client, { gameId: 'tail', type: playing, value: 0.1, calculatedAt: null });
+      // Once a type is fetched again, its old rows no longer count.
+      await insertSignal(client, {
+        gameId: 'dropped',
+        type: visits,
+        value: 0.9,
+        fetchedAt: daysAgo(1),
+        calculatedAt: null,
+      });
+      await insertSignal(client, { gameId: 'current', type: visits, value: 0.1 });
+
+      await rebuildFeedScores(client, NOW);
+
+      const scores = await readScores(client, 'trending');
+      assert.deepEqual([...scores.keys()], ['current']);
+      assert.equal(scores.get('current'), 50);
+    });
+  }
+);
 
 void test('real postgres: feeds show the right kinds of games', realPostgres, async () => {
   await withSchema(async (client) => {
@@ -302,7 +394,10 @@ void test('real postgres: an ingest run fills the feeds and history', realPostgr
     const calculatedAt = nowSec - 2 * 86_400;
     let playing: Array<Record<string, unknown>> = [
       { game_id: 1, popularity_type: 3, value: 0.002, calculated_at: calculatedAt },
-      { game_id: 2, popularity_type: 3, value: 0.001, calculated_at: calculatedAt },
+      // Without a calculation time, the value counts as of this fetch.
+      { game_id: 2, popularity_type: 3, value: 0.001 },
+      // IGDB still serves values it stopped recalculating long ago.
+      { game_id: 3, popularity_type: 3, value: 0.0005, calculated_at: nowSec - 100 * 86_400 },
     ];
     const game = (id: number, releaseDate: number): Record<string, unknown> => ({
       id,
@@ -368,12 +463,29 @@ void test('real postgres: an ingest run fills the feeds and history', realPostgr
     assert.deepEqual(await feedIds('recent'), ['2']);
     assert.deepEqual(await feedIds('upcoming'), []);
     const capturedOn = new Date(calculatedAt * 1000).toISOString().slice(0, 10);
-    const expectedHistory = [`1|${capturedOn}|0.002`, `2|${capturedOn}|0.001`];
+    const today = new Date().toISOString().slice(0, 10);
+    const expectedHistory = [`1|${capturedOn}|0.002`, `2|${today}|0.001`];
     assert.deepEqual(await history(), expectedHistory);
 
-    // Fetching values IGDB hasn't recalculated adds no new history point.
+    // Fetching values IGDB hasn't recalculated adds no history point, and
+    // values too old to keep aren't written only to be pruned in the same run.
     await new Promise((resolve) => setTimeout(resolve, 5));
+    // Unflushed counts from earlier transactions also show here, so compare.
+    const deletedRows = async (): Promise<number> =>
+      Number(
+        (
+          await client.query<{ n_tup_del: string }>(
+            `SELECT n_tup_del FROM pg_stat_xact_user_tables
+             WHERE schemaname = current_schema() AND relname = 'game_popularity_history'`
+          )
+        ).rows[0]?.n_tup_del
+      );
+    await client.query('BEGIN');
+    const deletedBefore = await deletedRows();
     await service.runOnce();
+    const deletedByRun = (await deletedRows()) - deletedBefore;
+    await client.query('COMMIT');
+    assert.equal(deletedByRun, 0);
     assert.deepEqual(await history(), expectedHistory);
 
     playing = playing.slice(1);

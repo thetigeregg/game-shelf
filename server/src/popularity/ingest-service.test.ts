@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
-import { PopularityIngestService, type PopularityIngestServiceOptions } from './ingest-service.js';
+import {
+  MAX_THROTTLED_RETRIES,
+  PopularityIngestService,
+  type PopularityIngestServiceOptions,
+  type PopularityIngestSummary,
+  throttledRetryDelayMs,
+} from './ingest-service.js';
 
 type QueryHandler = (sql: string, params: unknown[] | undefined) => QueryResult<QueryResultRow>;
 
@@ -255,6 +261,7 @@ void test('runOnce resolves type ids, dedupes primitives, and rebuilds feed scor
   assert.equal(summary.missingGamesDiscovered, 0);
   assert.equal(summary.gamesInserted, 0);
   assert.equal(summary.scoresUpdated, 2);
+  assert.equal(summary.retryAfterSeconds, null);
 
   assert.equal(upsertParams.length, 1);
   const [gameIds, types, values, calculatedAts, fetchedAt] = upsertParams[0] ?? [];
@@ -1135,9 +1142,12 @@ void test('runOnce applies cooldown when popularity type fetch is rate limited',
   assert.equal(firstSummary.enabled, true);
   assert.equal(firstSummary.fetchedTypes, 0);
   assert.equal(firstSummary.fetchedSignals, 0);
+  assert.equal(firstSummary.retryAfterSeconds, 120);
   assert.equal(secondSummary.enabled, true);
   assert.equal(secondSummary.fetchedTypes, 0);
   assert.equal(secondSummary.fetchedSignals, 0);
+  // Still cooling down: retry when the cooldown ends, not straight away.
+  assert.ok((secondSummary.retryAfterSeconds ?? 0) >= 119);
   assert.equal(popularityTypesFetchCalls, 1);
 });
 
@@ -1252,6 +1262,7 @@ void test('runOnce returns partial summary when primitive fetch is rate limited'
   assert.equal(summary.fetchedSignals, 1);
   assert.equal(summary.upsertedSignals, 1);
   assert.equal(summary.scoresUpdated, 1);
+  assert.ok((summary.retryAfterSeconds ?? 0) > 0);
   assert.equal(signalsUpserted, 1);
 });
 
@@ -1333,4 +1344,23 @@ void test('runOnce keeps persisted signal results when game metadata fetch is ra
   assert.equal(summary.missingGamesDiscovered, 0);
   assert.equal(summary.gamesInserted, 0);
   assert.equal(summary.scoresUpdated, 1);
+  assert.ok((summary.retryAfterSeconds ?? 0) > 0);
+});
+
+void test('a rate-limited run is retried after its cooldown, a few times in a row', () => {
+  const summary = (retryAfterSeconds: number | null): PopularityIngestSummary => ({
+    enabled: true,
+    fetchedTypes: 0,
+    fetchedSignals: 0,
+    upsertedSignals: 0,
+    missingGamesDiscovered: 0,
+    gamesInserted: 0,
+    scoresUpdated: 0,
+    retryAfterSeconds,
+  });
+
+  assert.equal(throttledRetryDelayMs(summary(null), 0), null);
+  assert.equal(throttledRetryDelayMs(summary(60), 0), 61_000);
+  assert.equal(throttledRetryDelayMs(summary(60), MAX_THROTTLED_RETRIES - 1), 61_000);
+  assert.equal(throttledRetryDelayMs(summary(60), MAX_THROTTLED_RETRIES), null);
 });

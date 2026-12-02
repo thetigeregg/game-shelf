@@ -24,6 +24,23 @@ const IGDB_RATE_LIMIT_COOLDOWN_FALLBACK_MS = 60_000;
 const HISTORY_RETENTION_DAYS = 90;
 const SOURCE_NAME_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * A rate-limited run is retried once IGDB's cooldown ends, up to this many times
+ * in a row; after that the regular interval takes over.
+ */
+export const MAX_THROTTLED_RETRIES = 5;
+
+/** When to retry a run, or null when the regular interval should take over. */
+export function throttledRetryDelayMs(
+  summary: PopularityIngestSummary,
+  retriesSoFar: number
+): number | null {
+  if (summary.retryAfterSeconds === null || retriesSoFar >= MAX_THROTTLED_RETRIES) {
+    return null;
+  }
+  return (summary.retryAfterSeconds + 1) * 1000;
+}
+
 interface Queryable {
   query<T extends QueryResultRow = QueryResultRow>(
     text: string,
@@ -140,6 +157,8 @@ export interface PopularityIngestSummary {
   missingGamesDiscovered: number;
   gamesInserted: number;
   scoresUpdated: number;
+  /** Set when IGDB rate-limited the run: seconds until it can be retried. */
+  retryAfterSeconds: number | null;
 }
 
 export interface PopularityIngestServiceOptions {
@@ -187,11 +206,12 @@ export class PopularityIngestService {
         missingGamesDiscovered: 0,
         gamesInserted: 0,
         scoresUpdated: 0,
+        retryAfterSeconds: null,
       };
     }
 
     if (this.limiter.getCooldownRemainingSeconds() > 0) {
-      return this.emptyEnabledSummary();
+      return { ...this.emptyEnabledSummary(), retryAfterSeconds: this.retryAfterSeconds() };
     }
     const lock = await this.repository.withAdvisoryLock({
       namespace: POPULARITY_INGEST_LOCK_NAMESPACE,
@@ -202,7 +222,10 @@ export class PopularityIngestService {
           typeIds = await this.resolvePopularityTypeIds();
         } catch (error) {
           if (error instanceof IgdbRateLimitError) {
-            return this.emptyEnabledSummary();
+            return {
+              ...this.emptyEnabledSummary(),
+              retryAfterSeconds: this.retryAfterSeconds(error),
+            };
           }
           throw error;
         }
@@ -212,7 +235,7 @@ export class PopularityIngestService {
         }
 
         const signalRows: PopularityPrimitiveItem[] = [];
-        let throttledByRateLimit = false;
+        let rateLimit: IgdbRateLimitError | null = null;
         let fetchedTypeCount = 0;
 
         for (const typeId of typeIds) {
@@ -221,7 +244,7 @@ export class PopularityIngestService {
             items = await this.fetchPopularityPrimitives(typeId, this.options.signalLimit);
           } catch (error) {
             if (error instanceof IgdbRateLimitError) {
-              throttledByRateLimit = true;
+              rateLimit = error;
               break;
             }
             throw error;
@@ -233,12 +256,13 @@ export class PopularityIngestService {
         if (signalRows.length === 0) {
           return {
             enabled: true,
-            fetchedTypes: throttledByRateLimit ? fetchedTypeCount : typeIds.length,
+            fetchedTypes: rateLimit ? fetchedTypeCount : typeIds.length,
             fetchedSignals: 0,
             upsertedSignals: 0,
             missingGamesDiscovered: 0,
             gamesInserted: 0,
             scoresUpdated: 0,
+            retryAfterSeconds: rateLimit ? this.retryAfterSeconds(rateLimit) : null,
           };
         }
 
@@ -255,6 +279,8 @@ export class PopularityIngestService {
           if (!(error instanceof IgdbRateLimitError)) {
             throw error;
           }
+          // Signals are stored and scored; the retry adds the games left out.
+          rateLimit ??= error;
         }
 
         const { existingGamePlatforms, missingGamePlatforms } = await this.partitionGamePlatforms(
@@ -274,6 +300,7 @@ export class PopularityIngestService {
           missingGamesDiscovered: missingGameIds.length,
           gamesInserted,
           scoresUpdated,
+          retryAfterSeconds: rateLimit ? this.retryAfterSeconds(rateLimit) : null,
         };
       },
     });
@@ -474,11 +501,17 @@ export class PopularityIngestService {
     for (let offset = 0; offset < rows.length; offset += SIGNAL_UPSERT_BATCH_SIZE) {
       const batch = rows.slice(offset, offset + SIGNAL_UPSERT_BATCH_SIZE);
       // One timestamp for the whole run, so the rows of a type's latest fetch can
-      // be told apart from games that have since dropped out of it.
+      // be told apart from games that have since dropped out of it. A value IGDB
+      // gives no calculation time for is taken as current, so a missing
+      // calculated_at marks only rows stored before it was fetched.
       await queryable.query(
         `
         WITH incoming AS (
-          SELECT v.game_id, v.popularity_type, v.value, v.calculated_at
+          SELECT
+            v.game_id,
+            v.popularity_type,
+            v.value,
+            COALESCE(v.calculated_at, $5::timestamptz) AS calculated_at
           FROM UNNEST($1::text[], $2::integer[], $3::double precision[], $4::timestamptz[])
             AS v(game_id, popularity_type, value, calculated_at)
         ),
@@ -487,9 +520,11 @@ export class PopularityIngestService {
           SELECT
             popularity_type,
             game_id,
-            (COALESCE(calculated_at, $5::timestamptz) AT TIME ZONE 'UTC')::date,
+            (calculated_at AT TIME ZONE 'UTC')::date,
             value
           FROM incoming
+          WHERE (calculated_at AT TIME ZONE 'UTC')::date
+            >= ($5::timestamptz AT TIME ZONE 'UTC')::date - $6::integer
           ON CONFLICT (popularity_type, game_id, captured_on)
           DO UPDATE SET value = EXCLUDED.value
           WHERE game_popularity_history.value IS DISTINCT FROM EXCLUDED.value
@@ -509,6 +544,7 @@ export class PopularityIngestService {
           batch.map((row) => row.value),
           batch.map((row) => row.calculatedAt),
           fetchedAt.toISOString(),
+          HISTORY_RETENTION_DAYS,
         ]
       );
     }
@@ -877,7 +913,16 @@ export class PopularityIngestService {
       missingGamesDiscovered: 0,
       gamesInserted: 0,
       scoresUpdated: 0,
+      retryAfterSeconds: null,
     };
+  }
+
+  private retryAfterSeconds(error?: IgdbRateLimitError): number {
+    return Math.max(
+      1,
+      this.limiter.getCooldownRemainingSeconds(),
+      error ? Math.ceil(error.retryAfterMs / 1000) : 0
+    );
   }
 
   private createIgdbRateLimitError(response: Response, operation: string): IgdbRateLimitError {
@@ -908,7 +953,10 @@ export class PopularityIngestService {
 }
 
 class IgdbRateLimitError extends Error {
-  constructor(operation: string, retryAfterMs: number) {
+  constructor(
+    operation: string,
+    readonly retryAfterMs: number
+  ) {
     super(
       `IGDB rate limited while fetching ${operation}; retry after approximately ${String(retryAfterMs)}ms.`
     );

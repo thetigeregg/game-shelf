@@ -8,7 +8,11 @@ import { createPool } from './db.js';
 import { MetadataEnrichmentIgdbClient } from './metadata-enrichment/igdb-client.js';
 import { MetadataEnrichmentRepository } from './metadata-enrichment/repository.js';
 import { MetadataEnrichmentService } from './metadata-enrichment/service.js';
-import { PopularityIngestService } from './popularity/ingest-service.js';
+import {
+  PopularityIngestService,
+  type PopularityIngestSummary,
+  throttledRetryDelayMs,
+} from './popularity/ingest-service.js';
 import { processQueuedIgdbCacheRevalidation } from './igdb-cache.js';
 import { processQueuedHltbCacheRevalidation } from './hltb-cache.js';
 import { processQueuedManualsCatalogRefresh } from './manuals.js';
@@ -398,6 +402,8 @@ async function main(): Promise<void> {
   let recommendationSchedulerTimer: ReturnType<typeof setInterval> | null = null;
   let metadataTimer: ReturnType<typeof setInterval> | null = null;
   let popularityIngestTimer: ReturnType<typeof setInterval> | null = null;
+  let popularityIngestRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let popularityIngestThrottledRetries = 0;
   let discoveryEnrichmentTimer: ReturnType<typeof setInterval> | null = null;
   let backgroundJobsCleanupTimer: ReturnType<typeof setInterval> | null = null;
   let queueStatsTimer: ReturnType<typeof setInterval> | null = null;
@@ -425,6 +431,10 @@ async function main(): Promise<void> {
     if (popularityIngestTimer) {
       clearInterval(popularityIngestTimer);
       popularityIngestTimer = null;
+    }
+    if (popularityIngestRetryTimer) {
+      clearTimeout(popularityIngestRetryTimer);
+      popularityIngestRetryTimer = null;
     }
     if (discoveryEnrichmentTimer) {
       clearInterval(discoveryEnrichmentTimer);
@@ -644,6 +654,28 @@ async function main(): Promise<void> {
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  };
+
+  // A rate-limited run still succeeds as a job, so retry it here once IGDB's
+  // cooldown ends rather than waiting for the next interval.
+  const schedulePopularityIngestRetry = (summary: PopularityIngestSummary): void => {
+    const delayMs = throttledRetryDelayMs(summary, popularityIngestThrottledRetries);
+    if (delayMs === null || shuttingDown) {
+      popularityIngestThrottledRetries = 0;
+      return;
+    }
+    popularityIngestThrottledRetries += 1;
+    if (popularityIngestRetryTimer) {
+      clearTimeout(popularityIngestRetryTimer);
+    }
+    popularityIngestRetryTimer = setTimeout(() => {
+      popularityIngestRetryTimer = null;
+      void schedulePopularityIngestJob();
+    }, delayMs);
+    console.info('[background-worker] popularity_ingest_retry_scheduled', {
+      delayMs,
+      retry: popularityIngestThrottledRetries,
+    });
   };
 
   const runBackgroundJobsCleanup = async (): Promise<void> => {
@@ -1083,6 +1115,7 @@ async function main(): Promise<void> {
       }
       case 'igdb_popularity_ingest': {
         const summary = await popularityIngestService.runOnce();
+        schedulePopularityIngestRetry(summary);
         return { summary };
       }
       case 'release_monitor_game': {

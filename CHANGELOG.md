@@ -4444,3 +4444,7 @@
 ## v1.100.5 - 2026-12-01
 
 - d726a674 test(e2e): stop the App Updated alert from blocking tests (#713)
+
+## v1.100.6 - 2026-12-02
+
+- adae0548 fix(ui): lock iPhone to portrait, move genre filter, fix stray taps (#714)

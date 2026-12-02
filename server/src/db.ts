@@ -655,6 +655,33 @@ export const MIGRATIONS: string[] = [
   ON game_popularity (value DESC);
   `,
   `
+  ALTER TABLE game_popularity
+  ADD COLUMN IF NOT EXISTS calculated_at TIMESTAMPTZ;
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS game_popularity_history (
+    popularity_type INTEGER NOT NULL,
+    game_id TEXT NOT NULL,
+    captured_on DATE NOT NULL,
+    value DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (popularity_type, game_id, captured_on)
+  );
+  `,
+  `
+  CREATE INDEX IF NOT EXISTS game_popularity_history_captured_on_idx
+  ON game_popularity_history (captured_on);
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS game_popularity_feed_scores (
+    feed TEXT NOT NULL,
+    game_id TEXT NOT NULL,
+    score DOUBLE PRECISION NOT NULL,
+    signal_count INTEGER NOT NULL,
+    computed_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (feed, game_id)
+  );
+  `,
+  `
   CREATE INDEX IF NOT EXISTS background_jobs_pending_idx
   ON background_jobs (status, priority, available_at, id);
   `,

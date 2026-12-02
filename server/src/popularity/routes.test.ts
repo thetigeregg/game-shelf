@@ -57,15 +57,22 @@ async function insertGame(
 ): Promise<void> {
   await client.query(
     `
-    INSERT INTO games (igdb_game_id, platform_igdb_id, popularity_score, payload)
-    VALUES ($1, $2, $3, $4::jsonb)
+    INSERT INTO games (igdb_game_id, platform_igdb_id, payload)
+    VALUES ($1, $2, $3::jsonb)
     `,
-    [row.igdbGameId, row.platformIgdbId, row.popularityScore, JSON.stringify(row.payload)]
+    [row.igdbGameId, row.platformIgdbId, JSON.stringify(row.payload)]
+  );
+  await client.query(
+    `
+    INSERT INTO game_popularity_feed_scores (feed, game_id, score, signal_count, computed_at)
+    VALUES ('trending', $1, $2, 1, NOW())
+    ON CONFLICT (feed, game_id) DO NOTHING
+    `,
+    [row.igdbGameId, row.popularityScore]
   );
 }
 
 void test('GET /v1/games/trending returns mapped popularity feed items', async () => {
-  const threshold = 37;
   const rowLimit = 75;
   const app = fastifyFactory({ logger: false });
   const pool = new PoolMock([
@@ -82,7 +89,7 @@ void test('GET /v1/games/trending returns mapped popularity feed items', async (
       },
     },
   ]);
-  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit, threshold });
+  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit });
 
   const response = await app.inject({
     method: 'GET',
@@ -118,7 +125,8 @@ void test('GET /v1/games/trending returns mapped popularity feed items', async (
   assert.ok(query.text.includes('AND NOT EXISTS'));
   assert.ok(query.text.includes("(owned.payload->>'listType') IN ('collection', 'wishlist')"));
   assert.ok(query.text.includes('LIMIT $2'));
-  assert.equal(query.params[0], threshold);
+  assert.equal(query.params[0], 'trending');
+  assert.ok(query.text.includes('fs.feed = $1'));
   assert.equal(query.params[1], 11);
 
   await app.close();
@@ -139,7 +147,7 @@ void test('GET /v1/games/upcoming applies release window in SQL predicate', asyn
       },
     },
   ]);
-  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50, threshold: 50 });
+  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50 });
 
   const response = await app.inject({
     method: 'GET',
@@ -157,7 +165,7 @@ void test('GET /v1/games/upcoming applies release window in SQL predicate', asyn
   assert.ok(query.text.includes('IS NOT NULL AND'));
   assert.ok(query.text.includes('> $2'));
   assert.ok(query.text.includes('LIMIT $3'));
-  assert.equal(query.params[0], 50);
+  assert.equal(query.params[0], 'upcoming');
   assert.equal(query.params[2], 11);
   assert.equal(typeof query.params[1], 'number');
 
@@ -180,7 +188,7 @@ void test('GET /v1/games/trending falls back to row platform id when payload pla
         },
       },
     ]) as unknown as Pool,
-    { rowLimit: 50, threshold: 50 }
+    { rowLimit: 50 }
   );
 
   const response = await app.inject({
@@ -217,7 +225,7 @@ void test("GET /v1/games/trending never reports an owned row's star rating as IG
         payload: { title: 'Owned Game', listType: 'collection', rating: 4 },
       },
     ]) as unknown as Pool,
-    { rowLimit: 50, threshold: 50 }
+    { rowLimit: 50 }
   );
 
   const response = await app.inject({ method: 'GET', url: '/v1/games/trending' });
@@ -245,7 +253,7 @@ void test('GET /v1/games/recent returns only last 90 days', async () => {
       },
     },
   ]);
-  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50, threshold: 50 });
+  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50 });
 
   const response = await app.inject({
     method: 'GET',
@@ -263,7 +271,7 @@ void test('GET /v1/games/recent returns only last 90 days', async () => {
   assert.ok(query.text.includes('> $3'));
   assert.ok(query.text.includes('<= $2'));
   assert.ok(query.text.includes('LIMIT $4'));
-  assert.equal(query.params[0], 50);
+  assert.equal(query.params[0], 'recent');
   assert.equal(query.params[3], 11);
   assert.equal(typeof query.params[1], 'number');
   assert.equal(typeof query.params[2], 'number');
@@ -275,7 +283,7 @@ void test('GET /v1/games/recent returns only last 90 days', async () => {
 void test('GET /v1/games/trending dedupes by igdb id in SQL before applying the limit', async () => {
   const app = fastifyFactory({ logger: false });
   const pool = new PoolMock([]);
-  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50, threshold: 50 });
+  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50 });
 
   const response = await app.inject({
     method: 'GET',
@@ -302,7 +310,7 @@ void test('GET /v1/games/trending dedupes by igdb id in SQL before applying the 
 void test('GET /v1/games/trending excludes collection and wishlist games in SQL before applying the limit', async () => {
   const app = fastifyFactory({ logger: false });
   const pool = new PoolMock([]);
-  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50, threshold: 50 });
+  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50 });
 
   const response = await app.inject({
     method: 'GET',
@@ -371,7 +379,7 @@ void test(
       const queryablePool = {
         query: client.query.bind(client),
       } as unknown as Pool;
-      await registerPopularityRoutes(app, queryablePool, { rowLimit: 2, threshold: 50 });
+      await registerPopularityRoutes(app, queryablePool, { rowLimit: 2 });
 
       const response = await app.inject({
         method: 'GET',
@@ -431,7 +439,7 @@ void test('GET /v1/games/trending keeps post-query mapping filters for invalid r
         payload: { title: 'Invalid score' },
       },
     ]) as unknown as Pool,
-    { rowLimit: 50, threshold: 50 }
+    { rowLimit: 50 }
   );
 
   const response = await app.inject({
@@ -478,7 +486,7 @@ void test('GET /v1/games/trending keeps hasMore when an extra fetched row is fil
         payload: { title: 'Invalid score' },
       },
     ]) as unknown as Pool,
-    { rowLimit: 50, threshold: 50 }
+    { rowLimit: 50 }
   );
 
   const response = await app.inject({
@@ -528,7 +536,7 @@ void test('GET /v1/games/trending does not pull the lookahead row into the curre
         },
       },
     ]) as unknown as Pool,
-    { rowLimit: 50, threshold: 50 }
+    { rowLimit: 50 }
   );
 
   const response = await app.inject({
@@ -568,7 +576,6 @@ void test('GET /v1/games/trending caps response page metadata to the configured 
 
   await registerPopularityRoutes(app, new PoolMock(rows) as unknown as Pool, {
     rowLimit: 2,
-    threshold: 50,
   });
 
   const response = await app.inject({
@@ -599,7 +606,7 @@ void test('GET /v1/games/trending caps response page metadata to the configured 
 void test('GET /v1/games/trending caps oversized offsets to a safe maximum', async () => {
   const app = fastifyFactory({ logger: false });
   const pool = new PoolMock([]);
-  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50, threshold: 50 });
+  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 50 });
 
   const response = await app.inject({
     method: 'GET',
@@ -648,7 +655,7 @@ void test('GET /v1/games/trending stops advertising next pages beyond the max of
         },
       },
     ]) as unknown as Pool,
-    { rowLimit: 50, threshold: 50 }
+    { rowLimit: 50 }
   );
 
   const response = await app.inject({
@@ -701,7 +708,7 @@ void test('GET /v1/games/trending skips rows with invalid payload or non-finite 
         },
       },
     ]) as unknown as Pool,
-    { rowLimit: 50, threshold: 50 }
+    { rowLimit: 50 }
   );
 
   const response = await app.inject({
@@ -731,7 +738,7 @@ void test('GET /v1/games/trending skips rows with invalid payload or non-finite 
 void test('GET /v1/games/trending uses the configured row limit value passed to the route', async () => {
   const app = fastifyFactory({ logger: false });
   const pool = new PoolMock([]);
-  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 200, threshold: 50 });
+  await registerPopularityRoutes(app, pool as unknown as Pool, { rowLimit: 200 });
 
   const response = await app.inject({
     method: 'GET',

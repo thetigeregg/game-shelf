@@ -301,6 +301,7 @@ export class ExplorePage implements OnInit {
   private ignoredRecommendationGameIds = new Set<string>();
   private recommendationVisibilityRevision = 0;
   private popularityVisibilityRevision = 0;
+  private popularityRequestId = 0;
   private similarVisibilityRevision = 0;
   private cachedVisibleRecommendationItemsRevision = -1;
   private cachedVisiblePopularityItemsRevision = -1;
@@ -1506,8 +1507,12 @@ export class ExplorePage implements OnInit {
       this.popularityCatalogHydrationAttempted.clear();
     }
 
-    const cached = this.popularityFeedCache.get(this.selectedPopularityFeed);
+    const feedType = this.selectedPopularityFeed;
+    const requestId = ++this.popularityRequestId;
+    const isCurrent = () => this.popularityRequestId === requestId;
+    const cached = this.popularityFeedCache.get(feedType);
     if (!forceRefresh && cached) {
+      this.isLoadingPopularity = false;
       this.activePopularityResponse = cached;
       this.activePopularityItems = cached.items;
       this.popularityError = '';
@@ -1518,25 +1523,40 @@ export class ExplorePage implements OnInit {
 
     this.isLoadingPopularity = true;
     this.popularityError = '';
+    if (!cached) {
+      // Otherwise the previous feed could still be paged while this one loads.
+      this.activePopularityResponse = null;
+      this.activePopularityItems = [];
+    }
 
     try {
       const [response, localGames] = await Promise.all([
         firstValueFrom(
           this.igdbProxyService.getPopularityFeed({
-            feedType: this.selectedPopularityFeed,
+            feedType,
             offset: 0,
             limit: ExplorePage.RECOMMENDATION_PAGE_SIZE,
           })
         ),
         this.gameShelfService.listLibraryGames(),
       ]);
+      // A response for a feed the user has since left is still that feed's
+      // latest data, unless a newer load for it has already been stored.
+      if (isCurrent() || this.popularityFeedCache.get(feedType) === cached) {
+        this.popularityFeedCache.set(feedType, response);
+        this.replaceLocalGameCache(localGames);
+      }
+      if (!isCurrent()) {
+        return;
+      }
       this.activePopularityResponse = response;
       this.activePopularityItems = response.items;
-      this.popularityFeedCache.set(this.selectedPopularityFeed, response);
-      this.replaceLocalGameCache(localGames);
       await this.ensureActivePopularityFeedFilled();
       this.scheduleVisiblePopularityCatalogHydration();
     } catch (error) {
+      if (!isCurrent()) {
+        return;
+      }
       if (error instanceof Error && error.message.trim().length > 0) {
         this.popularityError = error.message;
       } else {
@@ -1547,7 +1567,9 @@ export class ExplorePage implements OnInit {
         this.activePopularityItems = [];
       }
     } finally {
-      this.isLoadingPopularity = false;
+      if (isCurrent()) {
+        this.isLoadingPopularity = false;
+      }
     }
   }
 
@@ -1672,12 +1694,11 @@ export class ExplorePage implements OnInit {
           })
         );
       } catch (error) {
-        this.popularityError =
-          error instanceof Error && error.message.trim().length > 0
-            ? error.message
-            : 'Unable to load popularity feed right now.';
-
         if (this.activePopularityResponse === response) {
+          this.popularityError =
+            error instanceof Error && error.message.trim().length > 0
+              ? error.message
+              : 'Unable to load popularity feed right now.';
           const haltedResponse: PopularityFeedResponse = {
             ...response,
             page: {
@@ -1686,9 +1707,9 @@ export class ExplorePage implements OnInit {
               nextOffset: null,
             },
           };
+          // Not cached: coming back to this feed tries the failed page again.
           this.activePopularityResponse = haltedResponse;
           this.activePopularityItems = haltedResponse.items;
-          this.popularityFeedCache.set(feedType, haltedResponse);
         }
         return;
       }

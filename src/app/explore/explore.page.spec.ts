@@ -1286,6 +1286,45 @@ describe('ExplorePage explore modes UX', () => {
     expect(page.getActivePopularityItems()).toHaveLength(10);
   });
 
+  it('retries a failed popularity page after switching feeds and back', async () => {
+    const page = createPage();
+    const trendPage = (from: number, hasMore: boolean) => ({
+      items: Array.from({ length: 10 }, (_, index) => ({
+        ...mockPopularityFeedItem,
+        id: `trend-${String(from + index)}`,
+      })),
+      page: { offset: from, limit: 10, hasMore, nextOffset: hasMore ? from + 10 : null },
+    });
+
+    igdbProxyServiceMock.getPopularityFeed
+      .mockReturnValueOnce(of(trendPage(0, true)))
+      .mockReturnValueOnce(throwError(() => new Error('Popularity page unavailable')))
+      .mockReturnValueOnce(
+        of({
+          items: [{ ...mockPopularityFeedItem, id: 'upcoming-1' }],
+          page: { offset: 0, limit: 10, hasMore: false, nextOffset: null },
+        })
+      )
+      .mockReturnValueOnce(of(trendPage(10, false)));
+
+    await page.onExploreModeChange('popularity');
+    await flushAsync();
+    const complete = vi.fn().mockResolvedValue(undefined);
+    await page.loadMorePopularity({ target: { complete } } as unknown as Event);
+    expect(page.activePopularityResponse?.page.hasMore).toBe(false);
+
+    await page.onPopularityFeedChange('upcoming');
+    await page.onPopularityFeedChange('trending');
+    expect(page.popularityError).toBe('');
+    expect(page.activePopularityResponse?.page.hasMore).toBe(true);
+
+    await page.loadMorePopularity({ target: { complete } } as unknown as Event);
+    expect(page.getActivePopularityItems()).toHaveLength(20);
+    expect(igdbProxyServiceMock.getPopularityFeed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ feedType: 'trending', offset: 10 })
+    );
+  });
+
   it('paginates similar recommendations in pages of 5', async () => {
     const page = createPage();
     const similarItems = Array.from({ length: 12 }, (_, index) => ({
@@ -4028,7 +4067,92 @@ describe('ExplorePage explore modes UX', () => {
     expect(page.activePopularityItems.map((item) => item.id)).toEqual(['702']);
     const cache = (page as unknown as { popularityFeedCache: Map<string, unknown> })
       .popularityFeedCache;
-    expect([...cache.keys()]).toEqual(['upcoming']);
+    expect([...cache.keys()].sort()).toEqual(['trending', 'upcoming']);
+  });
+
+  it('keeps a pull-to-refresh that finishes after another feed was selected', async () => {
+    const page = createPage();
+    const refreshed$ = new Subject<typeof mockPopularityFeedResponse>();
+    const feedOf = (id: string) => ({
+      items: [{ ...mockPopularityFeedItem, id }],
+      page: { ...mockPopularityFeedResponse.page, hasMore: false, nextOffset: null },
+    });
+    const internals = page as unknown as {
+      popularityFeedCache: Map<string, typeof mockPopularityFeedResponse>;
+    };
+    internals.popularityFeedCache.set('trending', feedOf('old-trend'));
+    internals.popularityFeedCache.set('upcoming', feedOf('upcoming-1'));
+    igdbProxyServiceMock.getPopularityFeed.mockReturnValueOnce(refreshed$);
+
+    await page.onExploreModeChange('popularity');
+    const complete = vi.fn().mockResolvedValue(undefined);
+    const refresh = page.refreshExplore({ target: { complete } } as unknown as Event);
+    await page.onPopularityFeedChange('upcoming');
+    refreshed$.next(feedOf('new-trend'));
+    refreshed$.complete();
+    await refresh;
+
+    expect(page.activePopularityItems.map((item) => item.id)).toEqual(['upcoming-1']);
+    await page.onPopularityFeedChange('trending');
+    expect(page.activePopularityItems.map((item) => item.id)).toEqual(['new-trend']);
+    expect(igdbProxyServiceMock.getPopularityFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it('caches a pull-to-refresh that finishes after the feed was paged', async () => {
+    const page = createPage();
+    const refreshed$ = new Subject<typeof mockPopularityFeedResponse>();
+    const trendPage = (prefix: string, from: number, hasMore: boolean) => ({
+      items: Array.from({ length: 10 }, (_, index) => ({
+        ...mockPopularityFeedItem,
+        id: `${prefix}-${String(from + index)}`,
+      })),
+      page: { offset: from, limit: 10, hasMore, nextOffset: hasMore ? from + 10 : null },
+    });
+    const internals = page as unknown as {
+      popularityFeedCache: Map<string, typeof mockPopularityFeedResponse>;
+    };
+    internals.popularityFeedCache.set('trending', trendPage('old', 0, true));
+    internals.popularityFeedCache.set('upcoming', trendPage('upcoming', 0, false));
+    igdbProxyServiceMock.getPopularityFeed
+      .mockReturnValueOnce(refreshed$)
+      .mockReturnValueOnce(of(trendPage('old', 10, false)));
+
+    await page.onExploreModeChange('popularity');
+    const complete = vi.fn().mockResolvedValue(undefined);
+    const refresh = page.refreshExplore({ target: { complete } } as unknown as Event);
+    await page.loadMorePopularity({ target: { complete } } as unknown as Event);
+    refreshed$.next(trendPage('new', 0, false));
+    refreshed$.complete();
+    await refresh;
+
+    await page.onPopularityFeedChange('upcoming');
+    await page.onPopularityFeedChange('trending');
+    expect(page.activePopularityItems[0]?.id).toBe('new-0');
+  });
+
+  it('does not let a late response replace a newer one for the same feed', async () => {
+    const page = createPage();
+    const first$ = new Subject<typeof mockPopularityFeedResponse>();
+    const feedOf = (id: string) => ({
+      items: [{ ...mockPopularityFeedItem, id }],
+      page: { ...mockPopularityFeedResponse.page, hasMore: false, nextOffset: null },
+    });
+    igdbProxyServiceMock.getPopularityFeed
+      .mockReturnValueOnce(first$)
+      .mockReturnValueOnce(of(feedOf('upcoming-1')))
+      .mockReturnValueOnce(of(feedOf('second-trend')));
+
+    const firstLoad = page.onExploreModeChange('popularity');
+    await page.onPopularityFeedChange('upcoming');
+    await page.onPopularityFeedChange('trending');
+    first$.next(feedOf('first-trend'));
+    first$.complete();
+    await firstLoad;
+
+    expect(page.activePopularityItems.map((item) => item.id)).toEqual(['second-trend']);
+    const cache = (page as unknown as { popularityFeedCache: Map<string, unknown> })
+      .popularityFeedCache;
+    expect(cache.get('trending')).toEqual(feedOf('second-trend'));
   });
 
   it('ignores a feed error that arrives after another feed was selected', async () => {

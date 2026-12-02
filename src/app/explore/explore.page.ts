@@ -1532,13 +1532,17 @@ export class ExplorePage implements OnInit {
         ),
         this.gameShelfService.listLibraryGames(),
       ]);
+      // A response for a feed the user has since left is still that feed's
+      // latest data, unless a newer load for it has already been stored.
+      if (isCurrent() || this.popularityFeedCache.get(feedType) === cached) {
+        this.popularityFeedCache.set(feedType, response);
+        this.replaceLocalGameCache(localGames);
+      }
       if (!isCurrent()) {
         return;
       }
       this.activePopularityResponse = response;
       this.activePopularityItems = response.items;
-      this.popularityFeedCache.set(feedType, response);
-      this.replaceLocalGameCache(localGames);
       await this.ensureActivePopularityFeedFilled();
       this.scheduleVisiblePopularityCatalogHydration();
     } catch (error) {
@@ -1695,9 +1699,9 @@ export class ExplorePage implements OnInit {
               nextOffset: null,
             },
           };
+          // Not cached: coming back to this feed tries the failed page again.
           this.activePopularityResponse = haltedResponse;
           this.activePopularityItems = haltedResponse.items;
-          this.popularityFeedCache.set(feedType, haltedResponse);
         }
         return;
       }

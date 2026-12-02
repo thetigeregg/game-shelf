@@ -854,6 +854,7 @@ test.describe('touch input', () => {
     });
     await page.waitForTimeout(80);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
 
     await expect(detail.getByText('Loading discovery suggestions...')).toBeVisible();
     // Guards the setup: if the page did not snap up, this test could not catch the bug.

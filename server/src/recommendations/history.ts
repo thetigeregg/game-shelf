@@ -35,29 +35,54 @@ export function normalizeHistoryMap(
   return result;
 }
 
-/** Repeat-penalty memory fades by half every week a game goes unrecommended. */
-export const RECOMMENDATION_HISTORY_HALF_LIFE_DAYS = 7;
+/**
+ * Repeat-penalty timing is measured in rebuild intervals
+ * (RECOMMENDATIONS_DAILY_STALE_HOURS), so the penalty behaves the same however
+ * often recommendations rebuild: a game shown on 7 rebuilds in a row reaches
+ * the full penalty, and its memory halves every 7 rebuilds it rests. With
+ * fixed days, weekly rebuilds left the penalty stuck around -0.1.
+ */
+export const RECOMMENDATION_HISTORY_HALF_LIFE_REBUILDS = 7;
+/** Counts at most once per this share of an interval, so manual rebuilds don't stack. */
+const RECOMMENDATION_HISTORY_MIN_INCREMENT_SHARE = 20 / 24;
+const DEFAULT_REBUILD_INTERVAL_HOURS = 24;
+
+export interface RepeatHistoryTiming {
+  halfLifeHours: number;
+  minIncrementHours: number;
+}
+
+export function repeatHistoryTiming(rebuildIntervalHours: number): RepeatHistoryTiming {
+  const interval =
+    Number.isFinite(rebuildIntervalHours) && rebuildIntervalHours > 0
+      ? rebuildIntervalHours
+      : DEFAULT_REBUILD_INTERVAL_HOURS;
+  return {
+    halfLifeHours: interval * RECOMMENDATION_HISTORY_HALF_LIFE_REBUILDS,
+    minIncrementHours: interval * RECOMMENDATION_HISTORY_MIN_INCREMENT_SHARE,
+  };
+}
 
 /**
  * The recorded count, faded by time since the game was last recommended, so a
- * game that has rested for a few weeks can come back instead of carrying its
- * penalty forever.
+ * game that has rested a while can come back instead of carrying its penalty
+ * forever.
  */
 export function decayRecommendationCount(
   recommendationCount: number,
   lastRecommendedAt: string,
   nowMs: number,
-  halfLifeDays = RECOMMENDATION_HISTORY_HALF_LIFE_DAYS
+  halfLifeHours = repeatHistoryTiming(DEFAULT_REBUILD_INTERVAL_HOURS).halfLifeHours
 ): number {
   const count = Number.isFinite(recommendationCount) ? Math.max(0, recommendationCount) : 0;
   const lastMs = Date.parse(lastRecommendedAt);
 
-  if (count === 0 || !Number.isFinite(lastMs) || halfLifeDays <= 0) {
+  if (count === 0 || !Number.isFinite(lastMs) || !(halfLifeHours > 0)) {
     return count;
   }
 
-  const ageDays = Math.max(0, (nowMs - lastMs) / (24 * 60 * 60 * 1000));
-  return count * Math.pow(0.5, ageDays / halfLifeDays);
+  const ageHours = Math.max(0, (nowMs - lastMs) / (60 * 60 * 1000));
+  return count * Math.pow(0.5, ageHours / halfLifeHours);
 }
 
 export interface RecommendationHistoryUpdate {

@@ -4,7 +4,11 @@ import { selectCandidates } from './candidates.js';
 import { buildEmbeddingText } from './embedding-text.js';
 import { EmbeddingClient, OpenAiEmbeddingClient } from './embedding-client.js';
 import { buildExplanation } from './explanations.js';
-import { buildDisplayedHistoryUpdates, decayRecommendationCount } from './history.js';
+import {
+  buildDisplayedHistoryUpdates,
+  decayRecommendationCount,
+  repeatHistoryTiming,
+} from './history.js';
 import { buildRecommendationLanes } from './lanes.js';
 import { buildKeywordArtifacts } from './keyword-stats.js';
 import { normalizeTokenKey } from './normalize.js';
@@ -318,6 +322,7 @@ export class RecommendationService implements RecommendationServiceApi {
           lanesByMode,
           historyUpdates,
           similarityEdges,
+          repeatHistory: repeatHistoryTiming(this.options.staleHours),
         });
 
         return {
@@ -673,13 +678,15 @@ export class RecommendationService implements RecommendationServiceApi {
       });
 
       const nowMs = this.nowProvider();
+      const { halfLifeHours } = repeatHistoryTiming(this.options.staleHours);
       const normalized = new Map<string, { recommendationCount: number }>();
       for (const [key, entry] of map.entries()) {
         normalized.set(key, {
           recommendationCount: decayRecommendationCount(
             entry.recommendationCount,
             entry.lastRecommendedAt,
-            nowMs
+            nowMs,
+            halfLifeHours
           ),
         });
       }

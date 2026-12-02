@@ -445,6 +445,103 @@ describe('IgdbProxyService', () => {
     await expect(promise).rejects.toThrow('Unable to refresh game metadata.');
   });
 
+  it('loads a series by IGDB id and normalizes its games', async () => {
+    const promise = firstValueFrom(service.getSeriesById(12));
+    const req = httpMock.expectOne(`${environment.gameApiBaseUrl}/v1/series/12`);
+    req.flush({
+      item: {
+        igdbCollectionId: 12,
+        name: ' Metal Gear ',
+        games: [
+          {
+            igdbGameId: '375',
+            title: ' Metal Gear Solid ',
+            coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/mgs1.jpg',
+            releaseDate: '1998-09-03T00:00:00.000Z',
+            gameType: 'main_game',
+            parentGameIgdbId: null,
+            versionParentIgdbId: null,
+          },
+          {
+            igdbGameId: '9001',
+            title: 'The Twin Snakes',
+            coverUrl: '',
+            releaseDate: 'not a date',
+            gameType: 'remake',
+            parentGameIgdbId: '375',
+            versionParentIgdbId: 375,
+          },
+          { igdbGameId: '42', title: 'Text date', releaseDate: 'May 1, 2005 UTC' },
+          { igdbGameId: 'x', title: 'Bad id' },
+          { igdbGameId: '1', title: ' ' },
+          null,
+        ],
+      },
+    });
+
+    const series = await promise;
+    expect(series.name).toBe('Metal Gear');
+    expect(series.games).toHaveLength(3);
+    expect(series.games[2]).toMatchObject({
+      releaseDate: '2005-05-01T00:00:00.000Z',
+      releaseYear: 2005,
+    });
+    expect(series.games[0]).toEqual({
+      igdbGameId: '375',
+      title: 'Metal Gear Solid',
+      coverUrl: expect.stringContaining('mgs1.jpg') as string,
+      releaseDate: '1998-09-03T00:00:00.000Z',
+      releaseYear: 1998,
+      gameType: 'main_game',
+      parentGameIgdbId: null,
+      versionParentIgdbId: null,
+    });
+    expect(series.games[1]).toMatchObject({
+      coverUrl: null,
+      releaseDate: null,
+      releaseYear: null,
+      gameType: 'remake',
+      parentGameIgdbId: '375',
+      versionParentIgdbId: null,
+    });
+  });
+
+  it('rejects a series payload for another id and maps failures to a safe error', async () => {
+    const mismatched = firstValueFrom(service.getSeriesById(12));
+    httpMock
+      .expectOne(`${environment.gameApiBaseUrl}/v1/series/12`)
+      .flush({ item: { igdbCollectionId: 13, name: 'Other', games: [] } });
+    await expect(mismatched).rejects.toThrow('Unable to load series.');
+
+    const missing = firstValueFrom(service.getSeriesById(404));
+    httpMock
+      .expectOne(`${environment.gameApiBaseUrl}/v1/series/404`)
+      .flush({ error: 'Series not found.' }, { status: 404, statusText: 'Not Found' });
+    await expect(missing).rejects.toThrow('Unable to load series.');
+
+    await expect(firstValueFrom(service.getSeriesById(0))).rejects.toThrow(
+      'Unable to load series.'
+    );
+    httpMock.expectNone((request) => request.url.includes('/v1/series/0'));
+  });
+
+  it('maps a rate-limited series response and honors the cooldown', async () => {
+    const limited = firstValueFrom(service.getSeriesById(12));
+    httpMock.expectOne(`${environment.gameApiBaseUrl}/v1/series/12`).flush(
+      { message: 'rate limited' },
+      {
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: new HttpHeaders({ 'Retry-After': '9' }),
+      }
+    );
+    await expect(limited).rejects.toThrow('Rate limit exceeded. Retry after 9s.');
+
+    const duringCooldown = firstValueFrom(service.getSeriesById(12));
+    httpMock.expectNone(`${environment.gameApiBaseUrl}/v1/series/12`);
+    await expect(duringCooldown).rejects.toThrow(/Rate limit exceeded/);
+  });
+
   it('rejects invalid IGDB game ids before HTTP call', async () => {
     await expect(firstValueFrom(service.getGameById('abc'))).rejects.toThrow(
       'Unable to refresh game metadata.'

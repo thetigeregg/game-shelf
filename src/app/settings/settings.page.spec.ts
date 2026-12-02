@@ -117,6 +117,10 @@ import {
   WISHLIST_RELEASE_DATE_DISPLAY_STORAGE_KEY,
 } from '../core/services/game-row-release-date-display.service';
 import { RECOMMENDATION_IGNORED_STORAGE_KEY } from '../core/services/recommendation-ignore.service';
+import {
+  SERIES_LISTS_STORAGE_KEY,
+  SERIES_TIMELINE_STATUSES_STORAGE_KEY,
+} from '../core/services/series.service';
 import { isNativePlatform } from '../core/utils/native-platform.util';
 import { presentShareFile } from '../core/utils/share-file.util';
 
@@ -1349,6 +1353,62 @@ describe('SettingsPage CSV review fields', () => {
       payload: {
         key: RECOMMENDATION_IGNORED_STORAGE_KEY,
       },
+    });
+  });
+
+  it('normalizes imported series lists before persisting and syncing', async () => {
+    const page = createPage();
+    const importedValue = JSON.stringify({
+      version: 1,
+      lists: [
+        {
+          id: 'igdb:12',
+          igdbCollectionId: 12,
+          igdbName: 'Metal Gear',
+          customName: null,
+          showRemakes: true,
+          games: [
+            { igdbGameId: '375', visibility: 'hide', added: null },
+            { igdbGameId: 'bad', visibility: 'hide', added: null },
+          ],
+        },
+        { id: 'igdb:99', igdbCollectionId: 12, igdbName: 'Mismatched id' },
+      ],
+    });
+
+    await page['applyImportedSettings']([
+      { kind: 'setting', key: SERIES_LISTS_STORAGE_KEY, value: importedValue },
+    ]);
+
+    const persisted = localStorage.getItem(SERIES_LISTS_STORAGE_KEY);
+    const parsed = JSON.parse(persisted ?? '{}') as {
+      lists: Array<{ id: string; showRemakes: boolean; games: unknown[] }>;
+    };
+    expect(parsed.lists.map((list) => list.id)).toEqual(['igdb:12']);
+    expect(parsed.lists[0]?.showRemakes).toBe(true);
+    expect(parsed.lists[0]?.games).toEqual([
+      { igdbGameId: '375', visibility: 'hide', added: null },
+    ]);
+    expect(page['seriesService'].getList('igdb:12')).not.toBeNull();
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: SERIES_LISTS_STORAGE_KEY, value: persisted },
+    });
+  });
+
+  it('deletes the series timeline statuses setting when the imported payload is malformed', async () => {
+    const page = createPage();
+
+    await page['applyImportedSettings']([
+      { kind: 'setting', key: SERIES_TIMELINE_STATUSES_STORAGE_KEY, value: '{bad json' },
+    ]);
+
+    expect(localStorage.getItem(SERIES_TIMELINE_STATUSES_STORAGE_KEY)).toBeNull();
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'delete',
+      payload: { key: SERIES_TIMELINE_STATUSES_STORAGE_KEY },
     });
   });
 

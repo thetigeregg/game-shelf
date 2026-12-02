@@ -1,0 +1,440 @@
+import { describe, expect, it } from 'vitest';
+import type { GameEntry } from '../models/game.models';
+import type {
+  SeriesCatalog,
+  SeriesCatalogGame,
+  SeriesList,
+  SeriesTimelineStatus,
+} from '../models/series.models';
+import {
+  buildSeriesTimeline,
+  categorizeSeriesGame,
+  indexLibraryForSeries,
+  pickLibraryStatus,
+} from './series-timeline.util';
+
+const NOW = new Date('2026-12-02T12:00:00.000Z');
+
+function catalogGame(
+  igdbGameId: string,
+  releaseDate: string | null,
+  overrides: Partial<SeriesCatalogGame> = {}
+): SeriesCatalogGame {
+  return {
+    igdbGameId,
+    title: `Game ${igdbGameId}`,
+    coverUrl: null,
+    releaseDate,
+    releaseYear: releaseDate ? new Date(releaseDate).getUTCFullYear() : null,
+    gameType: 'main_game',
+    parentGameIgdbId: null,
+    versionParentIgdbId: null,
+    ...overrides,
+  };
+}
+
+function buildList(overrides: Partial<SeriesList> = {}): SeriesList {
+  return {
+    id: 'igdb:12',
+    igdbCollectionId: 12,
+    igdbName: 'Metal Gear',
+    customName: null,
+    showRemakes: false,
+    showRemasters: false,
+    manualOrder: null,
+    games: [],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+const CATALOG: SeriesCatalog = {
+  igdbCollectionId: 12,
+  name: 'Metal Gear',
+  games: [
+    catalogGame('375', '1998-09-03T00:00:00.000Z'),
+    catalogGame('380', '2001-11-13T00:00:00.000Z'),
+    catalogGame('9001', '2004-03-09T00:00:00.000Z', {
+      gameType: 'remake',
+      parentGameIgdbId: '375',
+    }),
+    catalogGame('385', '2004-11-17T00:00:00.000Z'),
+    catalogGame('9002', '2011-11-08T00:00:00.000Z', { gameType: 'remaster' }),
+    catalogGame('9003', '2005-01-01T00:00:00.000Z', { versionParentIgdbId: '385' }),
+    catalogGame('9004', '2003-01-01T00:00:00.000Z', { gameType: 'port' }),
+    catalogGame('9999', null),
+  ],
+};
+
+function libraryEntry(
+  igdbGameId: string,
+  status: GameEntry['status'],
+  listType: GameEntry['listType'] = 'collection'
+): Pick<GameEntry, 'igdbGameId' | 'status' | 'listType'> {
+  return { igdbGameId, status, listType };
+}
+
+function build(
+  params: {
+    list?: SeriesList;
+    catalog?: SeriesCatalog | null;
+    library?: Array<Pick<GameEntry, 'igdbGameId' | 'status' | 'listType'>>;
+    timelineStatuses?: Record<string, SeriesTimelineStatus>;
+  } = {}
+) {
+  return buildSeriesTimeline({
+    list: params.list ?? buildList(),
+    catalog: params.catalog === undefined ? CATALOG : params.catalog,
+    library: indexLibraryForSeries(params.library ?? []),
+    timelineStatuses: new Map(Object.entries(params.timelineStatuses ?? {})),
+    now: NOW,
+  });
+}
+
+function visibleIds(timeline: ReturnType<typeof build>): string[] {
+  return timeline.entries.filter((entry) => entry.visible).map((entry) => entry.igdbGameId);
+}
+
+describe('categorizeSeriesGame', () => {
+  it('sorts IGDB game types into timeline categories', () => {
+    expect(categorizeSeriesGame('main_game')).toBe('main');
+    expect(categorizeSeriesGame(null)).toBe('main');
+    expect(categorizeSeriesGame('standalone_expansion')).toBe('main');
+    expect(categorizeSeriesGame('remake')).toBe('remake');
+    expect(categorizeSeriesGame('remaster')).toBe('remaster');
+    expect(categorizeSeriesGame('expanded_game')).toBe('remaster');
+    expect(categorizeSeriesGame('port')).toBe('other');
+    expect(categorizeSeriesGame('bundle')).toBe('other');
+    expect(categorizeSeriesGame('main_game', '385')).toBe('other');
+  });
+});
+
+describe('pickLibraryStatus', () => {
+  it('picks the most advanced status across platform entries', () => {
+    expect(pickLibraryStatus(['wantToPlay', 'completed', 'playing'])).toBe('completed');
+    expect(pickLibraryStatus(['dropped', 'paused'])).toBe('paused');
+    // Replay means it was finished before, so it beats playing on another platform.
+    expect(pickLibraryStatus(['playing', 'replay'])).toBe('replay');
+    expect(pickLibraryStatus([])).toBeNull();
+  });
+});
+
+describe('buildSeriesTimeline', () => {
+  it('shows main games in release order and hides remakes, remasters and variants by default', () => {
+    const timeline = build();
+
+    expect(timeline.entries.map((entry) => entry.igdbGameId)).toEqual([
+      '375',
+      '380',
+      '9004',
+      '9001',
+      '385',
+      '9003',
+      '9002',
+      '9999',
+    ]);
+    expect(visibleIds(timeline)).toEqual(['375', '380', '385', '9999']);
+  });
+
+  it('shows remakes and remasters when the list allows them', () => {
+    const timeline = build({ list: buildList({ showRemakes: true, showRemasters: true }) });
+
+    expect(visibleIds(timeline)).toEqual(['375', '380', '9001', '385', '9002', '9999']);
+  });
+
+  it('lets a per-game override beat the list rules either way', () => {
+    const timeline = build({
+      list: buildList({
+        games: [
+          { igdbGameId: '9001', visibility: 'show', added: null },
+          { igdbGameId: '380', visibility: 'hide', added: null },
+        ],
+      }),
+    });
+
+    expect(visibleIds(timeline)).toEqual(['375', '9001', '385', '9999']);
+  });
+
+  it('adds games the user added by hand, shown whatever their type', () => {
+    const timeline = build({
+      list: buildList({
+        games: [
+          {
+            igdbGameId: '7777',
+            visibility: null,
+            added: {
+              title: 'Metal Gear Acid',
+              coverUrl: null,
+              releaseDate: '2004-12-16T00:00:00.000Z',
+              gameType: 'port',
+            },
+          },
+        ],
+      }),
+    });
+
+    const added = timeline.entries.find((entry) => entry.igdbGameId === '7777');
+    expect(added).toMatchObject({ title: 'Metal Gear Acid', added: true, visible: true });
+    expect(visibleIds(timeline)).toEqual(['375', '380', '385', '7777', '9999']);
+  });
+
+  it('builds a custom list from added games alone', () => {
+    const timeline = build({
+      catalog: null,
+      list: buildList({
+        id: 'custom:abc',
+        igdbCollectionId: null,
+        igdbName: '',
+        customName: 'Souls-likes',
+        games: [
+          {
+            igdbGameId: '2',
+            visibility: null,
+            added: {
+              title: 'B',
+              coverUrl: null,
+              releaseDate: '2011-01-01T00:00:00.000Z',
+              gameType: null,
+            },
+          },
+          {
+            igdbGameId: '1',
+            visibility: null,
+            added: {
+              title: 'A',
+              coverUrl: null,
+              releaseDate: '2009-01-01T00:00:00.000Z',
+              gameType: null,
+            },
+          },
+        ],
+      }),
+    });
+
+    expect(timeline.entries.map((entry) => entry.title)).toEqual(['A', 'B']);
+    expect(timeline.nextUp?.title).toBe('A');
+  });
+
+  it('uses the library status first and falls back to the timeline status', () => {
+    const timeline = build({
+      library: [libraryEntry('375', 'wantToPlay'), libraryEntry('375', 'completed', 'wishlist')],
+      timelineStatuses: {
+        '375': { status: 'dropped', updatedAt: '2026-01-01T00:00:00.000Z' },
+        '380': { status: 'completed', updatedAt: '2026-01-01T00:00:00.000Z' },
+      },
+    });
+
+    const first = timeline.entries[0];
+    const second = timeline.entries[1];
+    expect(first).toMatchObject({
+      status: 'completed',
+      statusSource: 'library',
+      inCollection: true,
+      inWishlist: true,
+    });
+    expect(second).toMatchObject({
+      status: 'completed',
+      statusSource: 'timeline',
+      inCollection: false,
+      inWishlist: false,
+    });
+  });
+
+  it('uses the timeline status when the library entry has no status', () => {
+    const timeline = build({
+      library: [libraryEntry('375', null)],
+      timelineStatuses: { '375': { status: 'completed', updatedAt: '2026-01-01T00:00:00.000Z' } },
+    });
+
+    expect(timeline.entries[0]).toMatchObject({ statusSource: 'timeline', inCollection: true });
+  });
+
+  it('picks next up past finished games, counting dropped ones but never blocking on them', () => {
+    const timeline = build({
+      library: [libraryEntry('375', 'completed'), libraryEntry('380', 'dropped')],
+    });
+
+    expect(timeline.nextUp?.igdbGameId).toBe('385');
+    expect(timeline.entries.find((entry) => entry.igdbGameId === '385')?.state).toBe('nextUp');
+    expect(timeline.finishedCount).toBe(2);
+    // Undated 9999 is upcoming, so it isn't counted.
+    expect(timeline.totalCount).toBe(3);
+  });
+
+  it('treats replay as finished and playing as current, not next up', () => {
+    const timeline = build({
+      library: [libraryEntry('375', 'replay'), libraryEntry('380', 'playing')],
+    });
+
+    expect(timeline.entries[0]?.state).toBe('completed');
+    expect(timeline.entries[1]?.state).toBe('playing');
+    expect(timeline.nextUp?.igdbGameId).toBe('385');
+    expect(timeline.finishedCount).toBe(1);
+  });
+
+  it('lets a paused or want-to-play game be next up', () => {
+    const timeline = build({ library: [libraryEntry('375', 'paused')] });
+
+    expect(timeline.nextUp?.igdbGameId).toBe('375');
+  });
+
+  it('never makes an unreleased or hidden game next up', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('1', '2001-01-01T00:00:00.000Z', { gameType: 'remake' }),
+          catalogGame('2', '2027-06-01T00:00:00.000Z'),
+          catalogGame('3', null),
+        ],
+      },
+    });
+
+    expect(timeline.nextUp).toBeNull();
+    expect(timeline.entries.map((entry) => entry.state)).toEqual([
+      'notPlayed',
+      'upcoming',
+      'upcoming',
+    ]);
+    expect(timeline.totalCount).toBe(0);
+  });
+
+  it('shows a finished undated game as finished rather than upcoming', () => {
+    const timeline = build({ library: [libraryEntry('9999', 'completed')] });
+
+    const undated = timeline.entries.find((entry) => entry.igdbGameId === '9999');
+    expect(undated?.state).toBe('completed');
+    expect(timeline.totalCount).toBe(4);
+  });
+
+  it('treats an undated game as released when the user added it or owns it, not when wishlisted', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [catalogGame('1', null), catalogGame('2', null), catalogGame('3', null)],
+      },
+      list: buildList({
+        games: [
+          {
+            igdbGameId: '4',
+            visibility: null,
+            added: { title: 'Added undated', coverUrl: null, releaseDate: null, gameType: null },
+          },
+        ],
+      }),
+      library: [libraryEntry('2', null, 'collection'), libraryEntry('3', null, 'wishlist')],
+    });
+
+    const states = Object.fromEntries(
+      timeline.entries.map((entry) => [entry.igdbGameId, entry.state])
+    );
+    expect(states).toEqual({ '1': 'upcoming', '2': 'nextUp', '3': 'upcoming', '4': 'notPlayed' });
+    expect(timeline.totalCount).toBe(2);
+  });
+
+  it('keeps a future-dated game upcoming even when it is owned', () => {
+    const timeline = build({
+      catalog: { ...CATALOG, games: [catalogGame('1', '2027-03-01T00:00:00.000Z')] },
+      library: [libraryEntry('1', null, 'collection')],
+    });
+
+    expect(timeline.entries[0]?.state).toBe('upcoming');
+  });
+
+  it('counts replay on one platform as finished over playing on another', () => {
+    const timeline = build({
+      library: [libraryEntry('375', 'playing'), libraryEntry('375', 'replay', 'wishlist')],
+    });
+
+    expect(timeline.entries[0]).toMatchObject({ status: 'replay', state: 'completed' });
+    expect(timeline.finishedCount).toBe(1);
+  });
+
+  it('orders by date value, not by the text of the date', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('1', '2003-01-01T00:00:00.000Z'),
+          catalogGame('2', '2020-01-01T00:00:00.000Z'),
+        ],
+      },
+      list: buildList({
+        games: [
+          {
+            igdbGameId: '3',
+            visibility: null,
+            added: {
+              title: 'Text date',
+              coverUrl: null,
+              releaseDate: 'May 1, 2005',
+              gameType: null,
+            },
+          },
+        ],
+      }),
+    });
+
+    expect(timeline.entries.map((entry) => entry.igdbGameId)).toEqual(['1', '3', '2']);
+  });
+
+  it('slots a new game into a manual order by date value', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('1', '2003-01-01T00:00:00.000Z'),
+          catalogGame('2', 'May 1, 2005'),
+          catalogGame('3', '2020-01-01T00:00:00.000Z'),
+        ],
+      },
+      list: buildList({ manualOrder: ['3', '1'] }),
+    });
+
+    // 2005 goes before the first ordered game released after it: 3 (2020).
+    expect(timeline.entries.map((entry) => entry.igdbGameId)).toEqual(['2', '3', '1']);
+  });
+
+  it('keeps the manual order and slots games new to the series in by release date', () => {
+    const timeline = build({
+      list: buildList({ manualOrder: ['385', '375', 'gone'] }),
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('375', '1998-09-03T00:00:00.000Z'),
+          catalogGame('385', '2004-11-17T00:00:00.000Z'),
+          catalogGame('380', '2001-11-13T00:00:00.000Z'),
+          catalogGame('400', '2008-06-12T00:00:00.000Z'),
+          catalogGame('9999', null),
+        ],
+      },
+    });
+
+    // 380 (2001) goes before the first ordered game released after it: 385 (2004).
+    expect(timeline.entries.map((entry) => entry.igdbGameId)).toEqual([
+      '380',
+      '385',
+      '375',
+      '400',
+      '9999',
+    ]);
+  });
+});
+
+describe('indexLibraryForSeries', () => {
+  it('merges platform entries of one game', () => {
+    const index = indexLibraryForSeries([
+      libraryEntry('1', 'completed', 'collection'),
+      libraryEntry('1', null, 'wishlist'),
+      libraryEntry('2', null, 'wishlist'),
+    ]);
+
+    expect(index.get('1')).toEqual({
+      statuses: ['completed'],
+      inCollection: true,
+      inWishlist: true,
+    });
+    expect(index.get('2')).toEqual({ statuses: [], inCollection: false, inWishlist: true });
+  });
+});

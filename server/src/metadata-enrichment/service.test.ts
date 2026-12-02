@@ -576,6 +576,12 @@ void test('metadata enrichment backfills series ids for enriched rows that lack 
   assert.equal(first.updatedRows, 1);
   assert.deepEqual(repository.rows[0]?.payload['collections'], ['Metal Gear', 'Metal Gear Solid']);
   assert.deepEqual(repository.rows[0]?.payload['collectionIds'], [12, 340]);
+  // Only the series fields are written; the rest of the enriched row is left alone.
+  assert.deepEqual(Object.keys(repository.updates[0]?.payloadPatch ?? {}).sort(), [
+    'collectionIds',
+    'collections',
+  ]);
+  assert.equal(repository.rows[0]?.payload['taxonomyEnrichedAt'], '2026-03-01T00:00:00.000Z');
 
   const second = await service.runOnce();
   assert.ok(second);
@@ -603,6 +609,7 @@ void test('metadata enrichment stores empty series ids when IGDB has no record, 
   assert.ok(first);
   assert.equal(first.uniqueGamesRequested, 1);
   assert.deepEqual(repository.rows[0]?.payload['collectionIds'], []);
+  assert.deepEqual(Object.keys(repository.updates[0]?.payloadPatch ?? {}), ['collectionIds']);
   // Existing series names are left alone when IGDB returned nothing.
   assert.deepEqual(repository.rows[0]?.payload['collections'], ['Old Series Name']);
 
@@ -610,6 +617,76 @@ void test('metadata enrichment stores empty series ids when IGDB has no record, 
   assert.ok(second);
   assert.equal(second.uniqueGamesRequested, 0);
   assert.equal(second.updatedRows, 0);
+});
+
+void test('series-only backfill sets the sync marker when it is missing', async () => {
+  const repository = new RepositoryMock();
+  const payload = buildEnrichedPayloadWithoutSeriesIds('No Sync Marker');
+  delete payload['metadataSyncEnqueuedAt'];
+  repository.rows = [{ igdbGameId: '377', platformIgdbId: 7, payload, isPeriodicRefresh: false }];
+  const igdbClient = new IgdbClientMock(
+    new Map([
+      [
+        '377',
+        {
+          collections: ['Metal Gear'],
+          collectionIds: [12],
+          themes: ['Changed upstream'],
+          themeIds: [99],
+          keywords: [],
+          keywordIds: [],
+          screenshots: [],
+          videos: [],
+          websites: [],
+          steamAppId: 4242,
+        },
+      ],
+    ])
+  );
+  const service = new MetadataEnrichmentService(
+    repository as never,
+    igdbClient as never,
+    SERIES_TEST_OPTIONS
+  );
+
+  await service.runOnce();
+  const patch = repository.updates[0]?.payloadPatch;
+  assert.ok(patch);
+  assert.deepEqual(Object.keys(patch).sort(), [
+    'collectionIds',
+    'collections',
+    'metadataSyncEnqueuedAt',
+  ]);
+  assert.deepEqual(repository.rows[0]?.payload['themes'], ['Action']);
+  assert.equal(repository.rows[0]?.payload['steamAppId'], null);
+});
+
+void test('series-only backfill retries on the next run when the IGDB batch fails', async () => {
+  const repository = new RepositoryMock();
+  repository.rows = [
+    {
+      igdbGameId: '378',
+      platformIgdbId: 7,
+      payload: buildEnrichedPayloadWithoutSeriesIds('Flaky Fetch'),
+      isPeriodicRefresh: false,
+    },
+  ];
+  const igdbClient = new IgdbClientMock(new Map());
+  igdbClient.failuresForBatchContaining.add('378');
+  const service = new MetadataEnrichmentService(
+    repository as never,
+    igdbClient as never,
+    SERIES_TEST_OPTIONS
+  );
+
+  const first = await service.runOnce();
+  assert.ok(first);
+  assert.equal(first.failedBatches, 1);
+  assert.equal(repository.updates.length, 0);
+
+  igdbClient.failuresForBatchContaining.clear();
+  await service.runOnce();
+  assert.deepEqual(repository.rows[0]?.payload['collectionIds'], []);
 });
 
 void test('metadata enrichment patch updates preserve manual override lock fields', async () => {

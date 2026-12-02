@@ -1815,9 +1815,7 @@ export function normalizeIgdbSeriesGame(game) {
     return null;
   }
 
-  const releaseDate = Number.isFinite(game.first_release_date)
-    ? new Date(game.first_release_date * 1000).toISOString()
-    : null;
+  const releaseDate = normalizeSeriesReleaseDate(game.first_release_date);
 
   return {
     igdbGameId,
@@ -1829,6 +1827,17 @@ export function normalizeIgdbSeriesGame(game) {
     parentGameIgdbId: normalizeIgdbReferenceId(game.parent_game),
     versionParentIgdbId: normalizeIgdbReferenceId(game.version_parent),
   };
+}
+
+// A timestamp outside the Date range makes toISOString() throw: drop that one date instead of
+// failing the whole series.
+function normalizeSeriesReleaseDate(unixSeconds) {
+  if (!Number.isFinite(unixSeconds)) {
+    return null;
+  }
+
+  const date = new Date(unixSeconds * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 export function normalizeIgdbSeries(collection, games) {

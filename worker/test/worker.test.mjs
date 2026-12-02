@@ -962,6 +962,21 @@ test('series endpoint rejects ids that are not positive integers', async () => {
   }
 });
 
+test('normalizeIgdbSeries keeps a game whose IGDB release date is out of range, undated', () => {
+  const series = normalizeIgdbSeries({ id: 12, name: 'Metal Gear' }, [
+    { id: 375, name: 'Metal Gear Solid', first_release_date: 905990400 },
+    { id: 376, name: 'Broken Date', first_release_date: 1e16 },
+  ]);
+
+  assert.deepEqual(
+    series.games.map((game) => [game.igdbGameId, game.releaseDate, game.releaseYear]),
+    [
+      ['375', '1998-09-17T00:00:00.000Z', 1998],
+      ['376', null, null],
+    ]
+  );
+});
+
 test('normalizeIgdbSeries returns null without a usable id and name', () => {
   assert.equal(normalizeIgdbSeries({ id: 0, name: 'Zero' }, []), null);
   assert.equal(normalizeIgdbSeries({ id: 5, name: ' ' }, []), null);

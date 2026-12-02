@@ -18,6 +18,7 @@ type CacheStatsPayload = {
   counts: {
     imageAssets: number | null;
     igdbEntries: number | null;
+    igdbSeriesEntries: number | null;
     hltbEntries: number | null;
     metacriticEntries: number | null;
     mobygamesEntries: number | null;
@@ -43,6 +44,10 @@ class CacheStatsPoolMock {
 
     if (normalized.includes('from igdb_game_cache')) {
       return Promise.resolve({ rows: [{ count: '11' }] });
+    }
+
+    if (normalized.includes('from igdb_series_cache')) {
+      return Promise.resolve({ rows: [{ count: '5' }] });
     }
 
     if (normalized.includes('from hltb_search_cache')) {
@@ -109,6 +114,7 @@ void test('Cache stats endpoint returns counters and db counts', async () => {
   const payload = parseJson(response.body) as CacheStatsPayload;
   assert.equal(payload.counts.imageAssets, 7);
   assert.equal(payload.counts.igdbEntries, 11);
+  assert.equal(payload.counts.igdbSeriesEntries, 5);
   assert.equal(payload.counts.hltbEntries, 13);
   assert.equal(payload.counts.metacriticEntries, 17);
   assert.equal(payload.counts.mobygamesEntries, 19);
@@ -168,6 +174,7 @@ void test('Cache stats endpoint returns dbError when count queries fail', async 
   const payload = parseJson(response.body) as CacheStatsPayload;
   assert.equal(payload.counts.imageAssets, null);
   assert.equal(payload.counts.igdbEntries, null);
+  assert.equal(payload.counts.igdbSeriesEntries, null);
   assert.equal(payload.counts.hltbEntries, null);
   assert.equal(payload.counts.metacriticEntries, null);
   assert.equal(payload.counts.mobygamesEntries, null);
@@ -198,6 +205,7 @@ void test('Cache stats endpoint returns 0 count when db rows are empty', async (
   const payload = parseJson(response.body) as CacheStatsPayload;
   assert.equal(payload.counts.imageAssets, 0);
   assert.equal(payload.counts.igdbEntries, 0);
+  assert.equal(payload.counts.igdbSeriesEntries, 0);
   assert.equal(payload.counts.hltbEntries, 0);
   assert.equal(payload.counts.metacriticEntries, 0);
   assert.equal(payload.counts.mobygamesEntries, 0);

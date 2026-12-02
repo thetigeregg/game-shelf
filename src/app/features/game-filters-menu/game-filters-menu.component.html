@@ -138,23 +138,6 @@
       </ion-select>
     </ion-item>
 
-    <ion-item>
-      <ion-select
-        label="Genre"
-        labelPlacement="stacked"
-        placeholder="All genres"
-        [multiple]="true"
-        [ngModel]="draftFilters.genres"
-        (ngModelChange)="onGenreSelectionChange($event)"
-      >
-        @for (genre of genreOptions; track genre) {
-          <ion-select-option [value]="genre">
-            {{ genre }}
-          </ion-select-option>
-        }
-      </ion-select>
-    </ion-item>
-
     @if (showReleaseStatusFilter) {
       <ion-item>
         <ion-select
@@ -298,6 +281,23 @@
           <ion-label>Advanced filters</ion-label>
         </ion-item>
         <div slot="content">
+          <ion-item>
+            <ion-select
+              label="Genre"
+              labelPlacement="stacked"
+              placeholder="All genres"
+              [multiple]="true"
+              [ngModel]="draftFilters.genres"
+              (ngModelChange)="onGenreSelectionChange($event)"
+            >
+              @for (genre of genreOptions; track genre) {
+                <ion-select-option [value]="genre">
+                  {{ genre }}
+                </ion-select-option>
+              }
+            </ion-select>
+          </ion-item>
+
           <ion-item>
             <ion-select
               label="Game type"

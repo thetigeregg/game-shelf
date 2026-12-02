@@ -754,3 +754,111 @@ test('routes review refresh to MobyGames for unsupported platforms', async ({ pa
   await mobygamesRequestPromise;
   expect(metacriticRequestCount).toBe(0);
 });
+
+test.describe('touch input', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('switching More Like This segments does not click the row that moves under the finger', async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewportByMode.mobile);
+    await page.route('**/v1/recommendations/similar/**', async (route) => {
+      const isDiscovery = route.request().url().includes('DISCOVERY');
+      if (isDiscovery) {
+        // Hold the one-line loading row on screen: it is what shortens the page.
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+
+      const ids = isDiscovery ? [] : ['900022', '900023'];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          runtimeMode: 'NEUTRAL',
+          source: { igdbGameId: '900021', platformIgdbId: 130 },
+          items: ids.map((igdbGameId) => ({
+            igdbGameId,
+            platformIgdbId: 130,
+            similarity: 0.8,
+            reasons: {},
+          })),
+          page: { offset: 0, limit: 20, hasMore: false, nextOffset: null },
+        }),
+      });
+    });
+    await setE2eFixtureGames(page, [
+      { igdbGameId: '900021', platformIgdbId: 130, title: 'E2E Segment A', listType: 'collection' },
+      { igdbGameId: '900022', platformIgdbId: 130, title: 'E2E Segment B', listType: 'collection' },
+      { igdbGameId: '900023', platformIgdbId: 130, title: 'E2E Segment C', listType: 'collection' },
+    ]);
+    await openFirstGameDetail(page, 'collection');
+
+    const detail = page.locator('ion-modal.desktop-fullscreen-modal app-game-detail-content');
+    const discoverSegment = detail.locator('ion-segment-button', { hasText: 'Discover Related' });
+    await expect(detail.locator('app-similar-game-tile').first()).toBeVisible();
+
+    // At the end of the page, losing height pulls the rows above down under the finger. Content
+    // above is still laying out, so keep scrolling until the end stops moving.
+    const readScroll = () =>
+      detail.evaluate(async (element) => {
+        const content = element.closest('ion-content') as HTMLIonContentElement;
+        const scroller = await content.getScrollElement();
+        return { top: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight };
+      });
+    const scrollToEnd = () =>
+      detail.evaluate(async (element) => {
+        const content = element.closest('ion-content') as HTMLIonContentElement;
+        const scroller = await content.getScrollElement();
+        scroller.scrollTop = scroller.scrollHeight;
+        return scroller.scrollTop;
+      });
+    let previousEnd = -1;
+    await expect
+      .poll(
+        async () => {
+          const end = await scrollToEnd();
+          const settled = end > 0 && end === previousEnd;
+          previousEnd = end;
+          return settled;
+        },
+        { intervals: [500] }
+      )
+      .toBe(true);
+
+    await page.evaluate(() => {
+      window.addEventListener(
+        'click',
+        (event) => {
+          const row = (event.target as Element).closest('ion-item, ion-segment-button');
+          document.body.dataset['e2eClickedRow'] = row?.textContent.trim() ?? 'none';
+        },
+        { capture: true, once: true }
+      );
+    });
+
+    // A trial tap waits out the modal's slide-in, so the measured position is final.
+    await discoverSegment.tap({ trial: true });
+    await scrollToEnd();
+    const before = await readScroll();
+    expect(before.max - before.top).toBeLessThan(2);
+    const box = await discoverSegment.boundingBox();
+    if (!box) {
+      throw new Error('Discover Related segment is not laid out');
+    }
+    // Hold like a finger does. An instant tap() gets its click in before the page reflows, which
+    // hides the bug.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await page.waitForTimeout(80);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+
+    await expect(detail.getByText('Loading discovery suggestions...')).toBeVisible();
+    // Guards the setup: if the page did not snap up, this test could not catch the bug.
+    expect((await readScroll()).top).toBeLessThan(before.top - 50);
+    await expect(page.locator('body')).toHaveAttribute('data-e2e-clicked-row', 'Discover Related');
+  });
+});

@@ -130,6 +130,7 @@ test('normalizeIgdbGame maps IGDB payload to app shape', () => {
     gameType: null,
     similarGameIgdbIds: [],
     collections: [],
+    collectionIds: [],
     developers: [],
     publishers: [],
     franchises: [],
@@ -403,6 +404,22 @@ test('normalizeIgdbGame maps and deduplicates themes and keywords', () => {
   assert.deepEqual(normalized.themeIds, [5]);
   assert.deepEqual(normalized.keywords, ['Hero']);
   assert.deepEqual(normalized.keywordIds, [77]);
+});
+
+test('normalizeIgdbGame maps series names and ids in matching order', () => {
+  const normalized = normalizeIgdbGame({
+    id: 1000,
+    name: 'Metal Gear Solid',
+    collections: [
+      { id: 12, name: ' Metal Gear ' },
+      { id: 12, name: 'Metal Gear' },
+      { id: 340, name: 'Metal Gear Solid' },
+      { id: 0, name: '' },
+    ],
+  });
+
+  assert.deepEqual(normalized.collections, ['Metal Gear', 'Metal Gear Solid']);
+  assert.deepEqual(normalized.collectionIds, [12, 340]);
 });
 
 test('applies platform filter to IGDB game search when platformIgdbId is provided', async () => {

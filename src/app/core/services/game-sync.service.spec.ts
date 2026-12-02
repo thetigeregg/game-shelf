@@ -757,6 +757,7 @@ describe('GameSyncService', () => {
         metacriticScore: 777,
         metacriticUrl: 'https://www.metacritic.com/game/example/',
         collections: [' Series A ', 'Series A', '', 3],
+        collectionIds: [12, 12, '340', '7.5', 'x'],
         genres: [' Action ', 'Action', ''],
         themes: [' Fantasy ', 'Fantasy', ''],
         themeIds: [1, 1, '2', '2.5', '10x', 'x'],
@@ -781,6 +782,7 @@ describe('GameSyncService', () => {
     expect(stored?.metacriticScore).toBeNull();
     expect(stored?.metacriticUrl).toBe('https://www.metacritic.com/game/example/');
     expect(stored?.collections).toEqual(['Series A']);
+    expect(stored?.collectionIds).toEqual([12, 340]);
     expect(stored?.genres).toEqual(['Action']);
     expect(stored?.themes).toEqual(['Fantasy']);
     expect(stored?.themeIds).toEqual([1, 2]);
@@ -807,6 +809,7 @@ describe('GameSyncService', () => {
       releaseDate: null,
       releaseYear: null,
       listType: 'collection',
+      collectionIds: [12],
       themes: ['Action'],
       themeIds: [1],
       keywords: ['aliens'],
@@ -854,6 +857,7 @@ describe('GameSyncService', () => {
 
     const stored = await db.games.where('[igdbGameId+platformIgdbId]').equals(['123', 130]).first();
     expect(stored?.title).toBe('Updated Title');
+    expect(stored?.collectionIds).toEqual([12]);
     expect(stored?.themes).toEqual(['Action']);
     expect(stored?.themeIds).toEqual([1]);
     expect(stored?.keywords).toEqual(['aliens']);

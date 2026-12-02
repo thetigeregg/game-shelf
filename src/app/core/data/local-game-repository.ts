@@ -163,6 +163,10 @@ export class LocalGameRepository implements GameRepository {
           existing.similarGameIgdbIds
         ),
         collections: this.normalizeTextList(result.collections),
+        collectionIds:
+          result.collectionIds === undefined
+            ? this.normalizePositiveIntegerList(existing.collectionIds)
+            : this.normalizePositiveIntegerList(result.collectionIds),
         developers: this.normalizeTextList(result.developers),
         franchises: this.normalizeTextList(result.franchises),
         genres: this.normalizeTextList(result.genres),
@@ -301,6 +305,7 @@ export class LocalGameRepository implements GameRepository {
       metacriticUrl: this.normalizeMetacriticUrl(incomingMetacriticUrl),
       similarGameIgdbIds: this.normalizeGameIdList(result.similarGameIgdbIds),
       collections: this.normalizeTextList(result.collections),
+      collectionIds: this.normalizePositiveIntegerList(result.collectionIds),
       developers: this.normalizeTextList(result.developers),
       franchises: this.normalizeTextList(result.franchises),
       genres: this.normalizeTextList(result.genres),

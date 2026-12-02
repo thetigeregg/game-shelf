@@ -23,6 +23,8 @@ export interface IgdbGameVideo {
 }
 
 export interface IgdbMetadataRecord {
+  collections: string[];
+  collectionIds: number[];
   themes: string[];
   themeIds: number[];
   keywords: string[];

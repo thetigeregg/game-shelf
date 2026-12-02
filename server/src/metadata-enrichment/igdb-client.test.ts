@@ -558,6 +558,10 @@ void test('normalizes 720p screenshots and skips invalid metadata rows', async (
               },
               {
                 id: 24,
+                collections: [
+                  { id: '77', name: ' Ratchet & Clank ' },
+                  { id: 77, name: 'Ratchet & Clank' },
+                ],
                 themes: [
                   { id: '8', name: 'Adventure' },
                   { id: 8, name: 'Adventure' },
@@ -592,12 +596,15 @@ void test('normalizes 720p screenshots and skips invalid metadata rows', async (
     calls.some(
       (call) =>
         call.url.includes('/v4/games') &&
+        call.body.includes('collections.id,collections.name') &&
         call.body.includes('where id = (24);') &&
         call.body.includes('limit 1;')
     ),
     true
   );
   assert.deepEqual(map.get('24'), {
+    collections: ['Ratchet & Clank'],
+    collectionIds: [77],
     themes: ['Adventure'],
     themeIds: [8],
     keywords: ['Platformer'],

@@ -175,6 +175,7 @@ describe('LocalGameRepository', () => {
     const created = await repository.upsertFromCatalog(
       {
         ...mario,
+        collectionIds: [4, 4, 9],
         themes: ['Platformer', 'Platformer'],
         themeIds: [1, 1, 2],
         keywords: ['Nintendo', 'Nintendo'],
@@ -184,6 +185,7 @@ describe('LocalGameRepository', () => {
     );
 
     expect(created.themes).toEqual(['Platformer']);
+    expect(created.collectionIds).toEqual([4, 9]);
     expect(created.themeIds).toEqual([1, 2]);
     expect(created.keywords).toEqual(['Nintendo']);
     expect(created.keywordIds).toEqual([5, 6]);
@@ -193,6 +195,7 @@ describe('LocalGameRepository', () => {
     await repository.upsertFromCatalog(
       {
         ...mario,
+        collectionIds: [4],
         themes: ['Platformer'],
         themeIds: [1],
         keywords: ['Nintendo'],
@@ -229,6 +232,7 @@ describe('LocalGameRepository', () => {
     const stored = await repository.exists(mario.igdbGameId, mario.platformIgdbId);
     expect(stored?.title).toBe('Super Mario Bros. Updated');
     expect(stored?.themes).toEqual(['Platformer']);
+    expect(stored?.collectionIds).toEqual([4]);
     expect(stored?.themeIds).toEqual([1]);
     expect(stored?.keywords).toEqual(['Nintendo']);
     expect(stored?.keywordIds).toEqual([5]);

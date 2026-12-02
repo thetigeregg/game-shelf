@@ -2214,6 +2214,7 @@ export class ExplorePage implements OnInit {
       metacriticUrl: null,
       similarGameIgdbIds: [],
       collections: [],
+      collectionIds: [],
       developers: [],
       franchises: [],
       genres: [],

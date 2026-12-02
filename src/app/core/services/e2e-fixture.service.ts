@@ -109,6 +109,7 @@ export class E2eFixtureService {
       hltbCompletionistHours: null,
       similarGameIgdbIds: [],
       collections: [],
+      collectionIds: [],
       developers: [],
       franchises: [],
       genres: [],

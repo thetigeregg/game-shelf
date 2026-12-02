@@ -139,6 +139,8 @@ export interface GameCatalogResult {
   metacriticUrl?: string | null;
   similarGameIgdbIds?: string[];
   collections?: string[];
+  /** IGDB series ids, in the same order as `collections`. */
+  collectionIds?: number[];
   developers?: string[];
   franchises?: string[];
   genres?: string[];
@@ -363,6 +365,8 @@ export interface GameEntry {
   metacriticUrl?: string | null;
   similarGameIgdbIds?: string[];
   collections?: string[];
+  /** IGDB series ids, in the same order as `collections`. */
+  collectionIds?: number[];
   developers?: string[];
   franchises?: string[];
   genres?: string[];

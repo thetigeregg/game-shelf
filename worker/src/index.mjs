@@ -666,6 +666,7 @@ export function normalizeIgdbGame(game, options = {}) {
   const developers = normalizeIgdbCompanyNames(game, 'developer');
   const publishers = normalizeIgdbCompanyNames(game, 'publisher');
   const collections = normalizeIgdbNamedCollection(game?.collections);
+  const collectionIds = normalizeIgdbNestedIds(game?.collections);
   const similarGameIgdbIds = normalizeIgdbReferenceIds(game?.similar_games);
   const franchises = normalizeIgdbNamedCollection(game?.franchises);
   const genres = normalizeIgdbNamedCollection(game?.genres);
@@ -706,6 +707,7 @@ export function normalizeIgdbGame(game, options = {}) {
     gameType: normalizeGameTypeValue(game.game_type),
     similarGameIgdbIds,
     collections,
+    collectionIds,
     developers,
     publishers,
     franchises,
@@ -1521,17 +1523,17 @@ async function searchIgdb(query, platformIgdbId, env, token, fetchImpl, nowMs) {
   const queryVariants = [
     {
       fields:
-        'id,name,storyline,summary,first_release_date,release_dates.category,release_dates.date,release_dates.platform,release_dates.y,release_dates.m,release_dates.d,cover.image_id,platforms.id,platforms.name,total_rating_count,game_type.type,parent_game,similar_games,collections.name,franchises.name,genres.name,themes.id,themes.name,keywords.id,keywords.name,websites.type,websites.category,websites.url,websites.trusted,screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height,videos.id,videos.name,videos.video_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
+        'id,name,storyline,summary,first_release_date,release_dates.category,release_dates.date,release_dates.platform,release_dates.y,release_dates.m,release_dates.d,cover.image_id,platforms.id,platforms.name,total_rating_count,game_type.type,parent_game,similar_games,collections.id,collections.name,franchises.name,genres.name,themes.id,themes.name,keywords.id,keywords.name,websites.type,websites.category,websites.url,websites.trusted,screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height,videos.id,videos.name,videos.video_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
       sort: null,
     },
     {
       fields:
-        'id,name,storyline,summary,first_release_date,release_dates.category,release_dates.date,release_dates.platform,release_dates.y,release_dates.m,release_dates.d,cover.image_id,platforms.id,platforms.name,rating_count,game_type.type,parent_game,similar_games,collections.name,franchises.name,genres.name,themes.id,themes.name,keywords.id,keywords.name,websites.type,websites.category,websites.url,websites.trusted,screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height,videos.id,videos.name,videos.video_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
+        'id,name,storyline,summary,first_release_date,release_dates.category,release_dates.date,release_dates.platform,release_dates.y,release_dates.m,release_dates.d,cover.image_id,platforms.id,platforms.name,rating_count,game_type.type,parent_game,similar_games,collections.id,collections.name,franchises.name,genres.name,themes.id,themes.name,keywords.id,keywords.name,websites.type,websites.category,websites.url,websites.trusted,screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height,videos.id,videos.name,videos.video_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
       sort: null,
     },
     {
       fields:
-        'id,name,storyline,summary,first_release_date,release_dates.category,release_dates.date,release_dates.platform,release_dates.y,release_dates.m,release_dates.d,cover.image_id,platforms.id,platforms.name,game_type.type,parent_game,similar_games,collections.name,franchises.name,genres.name,themes.id,themes.name,keywords.id,keywords.name,websites.type,websites.category,websites.url,websites.trusted,screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height,videos.id,videos.name,videos.video_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
+        'id,name,storyline,summary,first_release_date,release_dates.category,release_dates.date,release_dates.platform,release_dates.y,release_dates.m,release_dates.d,cover.image_id,platforms.id,platforms.name,game_type.type,parent_game,similar_games,collections.id,collections.name,franchises.name,genres.name,themes.id,themes.name,keywords.id,keywords.name,websites.type,websites.category,websites.url,websites.trusted,screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height,videos.id,videos.name,videos.video_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
       sort: null,
     },
   ];
@@ -1710,7 +1712,7 @@ async function fetchIgdbById(gameId, env, token, fetchImpl, nowMs) {
   const websiteTypeNames = await listIgdbWebsiteTypes(env, token, fetchImpl, nowMs);
   const body = [
     `where id = ${gameId};`,
-    'fields id,name,storyline,summary,first_release_date,release_dates.category,release_dates.date,release_dates.platform,release_dates.y,release_dates.m,release_dates.d,cover.image_id,platforms.id,platforms.name,game_type.type,similar_games,collections.name,franchises.name,genres.name,themes.id,themes.name,keywords.id,keywords.name,websites.type,websites.category,websites.url,websites.trusted,screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height,videos.id,videos.name,videos.video_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name;',
+    'fields id,name,storyline,summary,first_release_date,release_dates.category,release_dates.date,release_dates.platform,release_dates.y,release_dates.m,release_dates.d,cover.image_id,platforms.id,platforms.name,game_type.type,similar_games,collections.id,collections.name,franchises.name,genres.name,themes.id,themes.name,keywords.id,keywords.name,websites.type,websites.category,websites.url,websites.trusted,screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height,videos.id,videos.name,videos.video_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name;',
     'limit 1;',
   ].join(' ');
 

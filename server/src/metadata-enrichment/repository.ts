@@ -110,6 +110,7 @@ export class MetadataEnrichmentRepository {
             OR COALESCE(NULLIF(payload ->> 'mediaEnrichedAt', ''), '') = ''
             OR COALESCE(NULLIF(payload ->> 'steamEnrichedAt', ''), '') = ''
             OR COALESCE(NULLIF(payload ->> 'websitesEnrichedAt', ''), '') = ''
+            OR jsonb_typeof(payload -> 'collectionIds') IS DISTINCT FROM 'array'
             OR (
               $3 > 0
               AND payload ->> 'taxonomyEnrichedAt' ~ '^\\d{4}-\\d{2}-\\d{2}T'
@@ -170,6 +171,8 @@ export class MetadataEnrichmentRepository {
             )
           )
           OR COALESCE(NULLIF(payload ->> 'metadataSyncEnqueuedAt', ''), '') = ''
+          -- Series ids backfill: rows saved before collectionIds was stored.
+          OR jsonb_typeof(payload -> 'collectionIds') IS DISTINCT FROM 'array'
         )
         -- Arm 2: periodic re-enrichment for recently released games
         OR is_periodic_refresh

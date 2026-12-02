@@ -165,6 +165,8 @@ function buildMetadataPatch(params: {
 
   const status: EnrichmentStatus = params.metadata ? 'success' : 'no_data';
   if (params.metadata) {
+    nextValues['collections'] = params.metadata.collections;
+    nextValues['collectionIds'] = params.metadata.collectionIds;
     nextValues['themes'] = params.metadata.themes;
     nextValues['themeIds'] = params.metadata.themeIds;
     nextValues['keywords'] = params.metadata.keywords;
@@ -190,6 +192,8 @@ function buildMetadataPatch(params: {
       });
     }
     const dataKeys = [
+      'collections',
+      'collectionIds',
       'themes',
       'themeIds',
       'keywords',
@@ -215,6 +219,12 @@ function buildMetadataPatch(params: {
         metadataSyncEnqueuedAt: params.completedAt,
       });
     }
+  }
+
+  if (!params.metadata && !hasCollectionIds(params.row.payload)) {
+    // IGDB has no record for this game: store an empty list so the series backfill doesn't
+    // fetch it again on every run.
+    nextValues['collectionIds'] = [];
   }
 
   nextValues['websitesEnrichedAt'] = params.completedAt;
@@ -246,8 +256,14 @@ function rowNeedsMetadataFetch(payload: Record<string, unknown>): boolean {
     isBlank(payloadValueAsString(payload['taxonomyEnrichedAt'])) ||
     isBlank(payloadValueAsString(payload['mediaEnrichedAt'])) ||
     isBlank(payloadValueAsString(payload['steamEnrichedAt'])) ||
-    needsWebsiteMetadataFetch(payload)
+    needsWebsiteMetadataFetch(payload) ||
+    !hasCollectionIds(payload)
   );
+}
+
+/** Rows saved before series ids were stored have no `collectionIds` array yet. */
+function hasCollectionIds(payload: Record<string, unknown>): boolean {
+  return Array.isArray(payload['collectionIds']);
 }
 
 function needsWebsiteMetadataFetch(payload: Record<string, unknown>): boolean {

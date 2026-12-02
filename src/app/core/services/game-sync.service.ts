@@ -1811,6 +1811,10 @@ export class GameSyncService implements SyncOutboxWriter {
             : null,
       similarGameIgdbIds: this.normalizeGameIdList(payload.similarGameIgdbIds),
       collections: this.normalizeStringList(payload.collections),
+      collectionIds:
+        payload.collectionIds === undefined
+          ? this.normalizePositiveIntegerList(existingByIdentity?.collectionIds)
+          : this.normalizePositiveIntegerList(payload.collectionIds),
       developers: this.normalizeStringList(payload.developers),
       franchises: this.normalizeStringList(payload.franchises),
       genres: this.normalizeStringList(payload.genres),

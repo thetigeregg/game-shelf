@@ -11,15 +11,21 @@ import {
   IonLabel,
   IonList,
   IonModal,
-  IonProgressBar,
   IonSpinner,
-  IonThumbnail,
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { add, albums, checkmarkDone, imageOutline } from 'ionicons/icons';
-import { SeriesDataService, type SeriesOverview } from './series-data.service';
+import { combineLatest } from 'rxjs';
+import { map } from 'rxjs/operators';
+import {
+  SeriesDataService,
+  resolveSeriesEntryCoverUrl,
+  type SeriesLibrarySnapshot,
+  type SeriesOverview,
+} from './series-data.service';
+import { SeriesProgressComponent } from './series-progress.component';
 import { SeriesTrackPickerComponent } from './series-track-picker.component';
 
 addIcons({ add, albums, checkmarkDone, imageOutline });
@@ -43,18 +49,20 @@ addIcons({ add, albums, checkmarkDone, imageOutline });
     IonList,
     IonItem,
     IonLabel,
-    IonThumbnail,
-    IonProgressBar,
     IonSpinner,
     IonModal,
     SeriesTrackPickerComponent,
+    SeriesProgressComponent,
   ],
 })
 export class SeriesPage {
   private readonly seriesDataService = inject(SeriesDataService);
   private readonly router = inject(Router);
 
-  readonly overviews$ = this.seriesDataService.watchOverviews();
+  readonly vm$ = combineLatest([
+    this.seriesDataService.watchOverviews(),
+    this.seriesDataService.library$,
+  ]).pipe(map(([overviews, library]) => ({ overviews, library })));
   isPickerOpen = false;
   /** Opened once the picker has finished dismissing; navigating first leaves it on screen. */
   private pendingListId: string | null = null;
@@ -82,26 +90,20 @@ export class SeriesPage {
     this.isPickerOpen = false;
   }
 
-  getCoverUrl(overview: SeriesOverview): string | null {
+  /** The next-up game's cover, else the first visible game's: the series has no image of its own. */
+  getCoverUrl(overview: SeriesOverview, library: SeriesLibrarySnapshot): string | null {
     const timeline = overview.timeline;
     if (!timeline) {
       return null;
     }
-    const firstVisible = timeline.entries.find((entry) => entry.visible && entry.coverUrl);
-    return timeline.nextUp?.coverUrl ?? firstVisible?.coverUrl ?? null;
-  }
-
-  getProgressLabel(overview: SeriesOverview): string {
-    const timeline = overview.timeline;
-    if (!timeline) {
-      return '';
+    const candidates = [timeline.nextUp, ...timeline.entries.filter((entry) => entry.visible)];
+    for (const entry of candidates) {
+      const coverUrl = entry ? resolveSeriesEntryCoverUrl(entry, library) : null;
+      if (coverUrl) {
+        return coverUrl;
+      }
     }
-    return `${String(timeline.finishedCount)} of ${String(timeline.totalCount)} finished`;
-  }
-
-  getProgressValue(overview: SeriesOverview): number {
-    const timeline = overview.timeline;
-    return timeline && timeline.totalCount > 0 ? timeline.finishedCount / timeline.totalCount : 0;
+    return null;
   }
 
   getNextUpLabel(overview: SeriesOverview): string {

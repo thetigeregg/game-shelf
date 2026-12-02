@@ -28,7 +28,12 @@ import {
   PopularityFeedType,
   PriceSource,
 } from '../models/game.models';
-import type { SeriesCatalog, SeriesCatalogGame, SeriesSummary } from '../models/series.models';
+import type {
+  SeriesCatalog,
+  SeriesCatalogGame,
+  SeriesPlatform,
+  SeriesSummary,
+} from '../models/series.models';
 import { GameSearchApi } from './game-search-api';
 import { PLATFORM_CATALOG } from '../data/platform-catalog';
 import {
@@ -1601,7 +1606,31 @@ export class IgdbProxyService implements GameSearchApi {
           : null,
       parentGameIgdbId: referenceId('parentGameIgdbId'),
       versionParentIgdbId: referenceId('versionParentIgdbId'),
+      platforms: this.normalizeSeriesPlatforms(game['platforms']),
     };
+  }
+
+  private normalizeSeriesPlatforms(value: unknown): SeriesPlatform[] {
+    if (!Array.isArray(value)) {
+      return [];
+    }
+
+    return value.flatMap((platform: unknown): SeriesPlatform[] => {
+      if (!platform || typeof platform !== 'object') {
+        return [];
+      }
+      const record = platform as Record<string, unknown>;
+      const name = typeof record['name'] === 'string' ? record['name'].trim() : '';
+      const id = record['id'];
+      return name.length > 0
+        ? [
+            {
+              igdbId: typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null,
+              name,
+            },
+          ]
+        : [];
+    });
   }
 
   private normalizeCoverUrl(coverUrl: string | null | undefined): string | null {

@@ -10,26 +10,27 @@
 </ion-header>
 
 <ion-content [fullscreen]="true">
-  @if (overviews$ | async; as overviews) {
-    @if (overviews.length > 0) {
+  @if (vm$ | async; as vm) {
+    @if (vm.overviews.length > 0) {
       <ion-list lines="full">
-        @for (overview of overviews; track overview.list.id) {
+        @for (overview of vm.overviews; track overview.list.id) {
           <ion-item button detail="true" [routerLink]="['/tabs/series', overview.list.id]">
-            <ion-thumbnail slot="start" class="series-cover">
-              @if (getCoverUrl(overview); as coverUrl) {
-                <img [src]="coverUrl" alt="" loading="lazy" />
+            <div slot="start" class="series-cover">
+              @if (getCoverUrl(overview, vm.library); as coverUrl) {
+                <img [src]="coverUrl" alt="" loading="lazy" decoding="async" />
               } @else {
                 <ion-icon name="albums" aria-hidden="true"></ion-icon>
               }
-            </ion-thumbnail>
-            <ion-label>
-              <h2>{{ overview.name }}</h2>
+            </div>
+            <ion-label class="series-label">
+              <h2 class="series-name">{{ overview.name }}</h2>
               <p class="series-next-up">{{ getNextUpLabel(overview) }}</p>
               @if (overview.timeline) {
-                <div class="series-progress">
-                  <ion-progress-bar [value]="getProgressValue(overview)"></ion-progress-bar>
-                  <span>{{ getProgressLabel(overview) }}</span>
-                </div>
+                <app-series-progress
+                  class="series-progress"
+                  [finished]="overview.timeline.finishedCount"
+                  [total]="overview.timeline.totalCount"
+                ></app-series-progress>
               } @else if (overview.loading) {
                 <ion-spinner name="dots" class="series-loading"></ion-spinner>
               }

@@ -1,14 +1,18 @@
 import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, combineLatest, firstValueFrom, of } from 'rxjs';
 import { catchError, map, shareReplay, startWith, switchMap } from 'rxjs/operators';
+import { environment } from '../../environments/environment';
 import { IgdbProxyService } from '../core/api/igdb-proxy.service';
 import type { GameEntry, ListType } from '../core/models/game.models';
 import type {
   SeriesCatalog,
   SeriesList,
+  SeriesPlatform,
   SeriesSummary,
   SeriesTimeline,
+  SeriesTimelineEntry,
 } from '../core/models/series.models';
+import { buildThumbImageUrl } from '../core/utils/image-url.utils';
 import { GameShelfService } from '../core/services/game-shelf.service';
 import { SeriesService, getSeriesListDisplayName } from '../core/services/series.service';
 import {
@@ -28,6 +32,10 @@ type CatalogState = SeriesCatalog | 'loading' | 'error';
 export interface SeriesLibraryTarget {
   listType: ListType;
   platformIgdbId: number;
+  /** The entry's own cover (custom first), so the timeline matches the list row. */
+  coverUrl: string | null;
+  /** Platforms the game is on in that list, in the order they were added. */
+  platforms: SeriesPlatform[];
 }
 
 export interface SeriesOverview {
@@ -164,17 +172,46 @@ export class SeriesDataService {
   }
 }
 
-function buildLibrarySnapshot(
-  games: ReadonlyArray<Pick<GameEntry, 'igdbGameId' | 'platformIgdbId' | 'status' | 'listType'>>
-): SeriesLibrarySnapshot {
+/**
+ * A row cover for a timeline game: the library entry's cover when it has one (custom, or the
+ * IGDB/TheGamesDB cover picked for its platform), else IGDB's; null when there is none.
+ */
+export function resolveSeriesEntryCoverUrl(
+  entry: Pick<SeriesTimelineEntry, 'igdbGameId' | 'coverUrl'>,
+  library: SeriesLibrarySnapshot
+): string | null {
+  const libraryCover = library.targets.get(entry.igdbGameId)?.coverUrl ?? null;
+  return buildThumbImageUrl(libraryCover ?? entry.coverUrl, environment.gameApiBaseUrl);
+}
+
+type LibraryGame = Pick<
+  GameEntry,
+  | 'igdbGameId'
+  | 'platformIgdbId'
+  | 'platform'
+  | 'status'
+  | 'listType'
+  | 'coverUrl'
+  | 'customCoverUrl'
+>;
+
+function buildLibrarySnapshot(games: readonly LibraryGame[]): SeriesLibrarySnapshot {
   const targets = new Map<string, SeriesLibraryTarget>();
   for (const game of games) {
     const existing = targets.get(game.igdbGameId);
+    const platform: SeriesPlatform = { igdbId: game.platformIgdbId, name: game.platform };
     if (!existing || (existing.listType === 'wishlist' && game.listType === 'collection')) {
       targets.set(game.igdbGameId, {
         listType: game.listType,
         platformIgdbId: game.platformIgdbId,
+        coverUrl: game.customCoverUrl ?? game.coverUrl,
+        platforms: [platform],
       });
+    } else if (
+      existing.listType === game.listType &&
+      !existing.platforms.some((known) => known.igdbId === platform.igdbId)
+    ) {
+      existing.platforms.push(platform);
     }
   }
   return { index: indexLibraryForSeries(games), targets };

@@ -4,6 +4,7 @@ import type {
   SeriesGameCategory,
   SeriesList,
   SeriesListGameOverride,
+  SeriesPlatform,
   SeriesTimeline,
   SeriesTimelineEntry,
   SeriesTimelineEntryState,
@@ -96,6 +97,9 @@ interface TimelineCandidate {
   coverUrl: string | null;
   releaseDate: string | null;
   category: SeriesGameCategory;
+  gameType: string | null;
+  edition: boolean;
+  platforms: SeriesPlatform[];
   added: boolean;
 }
 
@@ -120,6 +124,9 @@ export function buildSeriesTimeline(params: {
       coverUrl: game.coverUrl,
       releaseDate: game.releaseDate,
       category: categorizeSeriesGame(game.gameType, game.versionParentIgdbId),
+      gameType: game.gameType,
+      edition: game.versionParentIgdbId !== null,
+      platforms: game.platforms,
       added: Boolean(overrides.get(game.igdbGameId)?.added),
     });
   }
@@ -131,6 +138,9 @@ export function buildSeriesTimeline(params: {
         coverUrl: override.added.coverUrl,
         releaseDate: override.added.releaseDate,
         category: categorizeSeriesGame(override.added.gameType),
+        gameType: override.added.gameType,
+        edition: false,
+        platforms: [],
         added: true,
       });
     }
@@ -145,6 +155,7 @@ export function buildSeriesTimeline(params: {
     const libraryStatus = libraryInfo ? pickLibraryStatus(libraryInfo.statuses) : null;
     const timelineStatus = timelineStatuses.get(candidate.igdbGameId)?.status ?? null;
     const status = libraryStatus ?? timelineStatus;
+    const visible = resolveVisibility(list, candidate, override);
 
     return {
       igdbGameId: candidate.igdbGameId,
@@ -152,7 +163,11 @@ export function buildSeriesTimeline(params: {
       coverUrl: candidate.coverUrl,
       releaseDate: candidate.releaseDate,
       category: candidate.category,
-      visible: resolveVisibility(list, candidate, override),
+      gameType: candidate.gameType,
+      edition: candidate.edition,
+      platforms: candidate.platforms,
+      visible,
+      hiddenBy: visible ? null : override?.visibility === 'hide' ? 'user' : 'rules',
       added: candidate.added,
       status,
       statusSource:

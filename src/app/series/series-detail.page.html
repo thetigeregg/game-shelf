@@ -54,12 +54,10 @@
         </div>
       } @else {
         <div class="series-summary">
-          <div class="series-summary-progress">
-            <ion-progress-bar [value]="getProgressValue(overview)"></ion-progress-bar>
-            <span>
-              {{ overview.timeline.finishedCount }} of {{ overview.timeline.totalCount }} finished
-            </span>
-          </div>
+          <app-series-progress
+            [finished]="overview.timeline.finishedCount"
+            [total]="overview.timeline.totalCount"
+          ></app-series-progress>
           @if (overview.timeline.nextUp; as nextUp) {
             <p class="series-summary-next">
               Next up:
@@ -74,17 +72,22 @@
               button
               detail="false"
               [ngClass]="getEntryClasses(entry)"
+              [style.--background]="getRowBackground(entry)"
               (click)="onEntryClick(entry, vm.library)"
             >
-              <ion-thumbnail slot="start" class="entry-cover">
-                @if (entry.coverUrl) {
-                  <img [src]="entry.coverUrl" alt="" loading="lazy" />
-                } @else {
-                  <ion-icon name="image-outline" aria-hidden="true"></ion-icon>
-                }
-              </ion-thumbnail>
-              <ion-label>
+              <div slot="start" class="entry-art">
+                <img
+                  [src]="getCoverUrl(entry, vm.library)"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <ion-label class="entry-label">
                 <h2 class="entry-title">{{ entry.title }}</h2>
+                @if (getPlatformLabel(entry, vm.library); as platformLabel) {
+                  <p class="entry-platforms">{{ platformLabel }}</p>
+                }
                 <p>{{ getYearLabel(entry) }} · {{ getLibraryLabel(entry) }}</p>
                 @if (entry.state === 'nextUp' || !entry.visible || entry.state === 'upcoming') {
                   <div class="entry-badges">
@@ -94,10 +97,10 @@
                     @if (entry.state === 'upcoming') {
                       <ion-badge color="medium">Upcoming</ion-badge>
                     }
-                    @if (!entry.visible) {
+                    @if (getHiddenReason(entry); as hiddenReason) {
                       <ion-badge color="light">
                         <ion-icon name="eye-off-outline" aria-hidden="true"></ion-icon>
-                        Hidden
+                        Hidden · {{ hiddenReason }}
                       </ion-badge>
                     }
                   </div>

@@ -42,6 +42,7 @@ vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
 
 import { ActionSheetController, AlertController } from '@ionic/angular';
 import type { SeriesList, SeriesTimeline, SeriesTimelineEntry } from '../core/models/series.models';
+import { PlatformCustomizationService } from '../core/services/platform-customization.service';
 import { SeriesService } from '../core/services/series.service';
 import {
   SeriesDataService,
@@ -50,6 +51,7 @@ import {
 } from './series-data.service';
 import { SeriesDetailPage } from './series-detail.page';
 import { SeriesPage } from './series.page';
+import { SeriesProgressComponent } from './series-progress.component';
 import { SeriesTrackPickerComponent } from './series-track-picker.component';
 
 const LIST: SeriesList = {
@@ -72,6 +74,10 @@ function entry(overrides: Partial<SeriesTimelineEntry> = {}): SeriesTimelineEntr
     coverUrl: null,
     releaseDate: '1987-07-13T00:00:00.000Z',
     category: 'main',
+    gameType: 'main_game',
+    edition: false,
+    platforms: [],
+    hiddenBy: null,
     visible: true,
     added: false,
     status: null,
@@ -126,6 +132,13 @@ describe('Series pages', () => {
         { provide: SeriesService, useValue: seriesServiceMock },
         { provide: SeriesDataService, useValue: dataMock },
         {
+          provide: PlatformCustomizationService,
+          useValue: {
+            getDisplayNameWithAliasSource: (name: string) => `aliased:${name}`,
+            getDisplayNameWithoutAlias: (name: string) => (name.trim() ? `plain:${name}` : ''),
+          },
+        },
+        {
           provide: ActivatedRoute,
           useValue: { paramMap: of(convertToParamMap({ id: 'igdb:44' })) },
         },
@@ -168,20 +181,25 @@ describe('Series pages', () => {
       const next = entry({
         igdbGameId: '2',
         title: 'Metal Gear 2',
-        coverUrl: 'next.jpg',
+        coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/next.jpg',
         state: 'nextUp',
       });
       const ready = overview({
-        entries: [entry({ coverUrl: 'first.jpg' }), next],
+        entries: [
+          entry({ coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/first.jpg' }),
+          next,
+        ],
         totalCount: 4,
         finishedCount: 1,
         nextUp: next,
       });
 
       expect(page.getNextUpLabel(ready)).toBe('Next up: Metal Gear 2');
-      expect(page.getProgressLabel(ready)).toBe('1 of 4 finished');
-      expect(page.getProgressValue(ready)).toBe(0.25);
-      expect(page.getCoverUrl(ready)).toBe('next.jpg');
+      expect(page.getCoverUrl(ready, EMPTY_LIBRARY)).toContain('next.jpg');
+      // Without a next-up cover, the first visible game's cover stands in.
+      expect(
+        page.getCoverUrl(overview({ entries: ready.timeline?.entries ?? [] }), EMPTY_LIBRARY)
+      ).toContain('first.jpg');
     });
 
     it('covers loading, failed, playing, caught-up and unreleased series', () => {
@@ -197,11 +215,12 @@ describe('Series pages', () => {
         'All caught up'
       );
       expect(page.getNextUpLabel(overview({}))).toBe('No released games yet');
-      expect(page.getProgressLabel(overview(null))).toBe('');
-      expect(page.getProgressValue(overview({}))).toBe(0);
-      expect(page.getCoverUrl(overview(null))).toBeNull();
+      expect(page.getCoverUrl(overview(null), EMPTY_LIBRARY)).toBeNull();
       expect(
-        page.getCoverUrl(overview({ entries: [entry({ visible: false, coverUrl: 'x' })] }))
+        page.getCoverUrl(
+          overview({ entries: [entry({ visible: false, coverUrl: 'https://x.test/a.jpg' })] }),
+          EMPTY_LIBRARY
+        )
       ).toBeNull();
     });
 
@@ -254,7 +273,6 @@ describe('Series pages', () => {
       expect(page.getHiddenCount(ready)).toBe(1);
       page.onShowHiddenChange(true);
       expect(page.getVisibleEntries(ready)).toHaveLength(2);
-      expect(page.getProgressValue(ready)).toBe(0.5);
       expect(page.getEntryClasses(hidden)).toEqual({
         'entry-next-up': false,
         'entry-dropped': true,
@@ -263,7 +281,6 @@ describe('Series pages', () => {
       });
       expect(page.getVisibleEntries(overview(null))).toEqual([]);
       expect(page.getHiddenCount(overview(null))).toBe(0);
-      expect(page.getProgressValue(overview(null))).toBe(0);
     });
 
     it('labels years, library lists and statuses', () => {
@@ -272,20 +289,89 @@ describe('Series pages', () => {
       expect(page.getYearLabel(entry({ releaseDate: null }))).toBe('TBA');
       expect(page.getYearLabel(entry({ releaseDate: 'not a date' }))).toBe('TBA');
       expect(page.getLibraryLabel(entry({ inCollection: true, inWishlist: true }))).toBe(
-        'Collection'
+        'In collection'
       );
-      expect(page.getLibraryLabel(entry({ inWishlist: true }))).toBe('Wishlist');
+      expect(page.getLibraryLabel(entry({ inWishlist: true }))).toBe('In wishlist');
       expect(page.getLibraryLabel(entry())).toBe('Not in library');
       expect(page.getStatusIcon('paused')).toBe('pause');
       expect(page.getStatusColor('completed')).toBe('#d4af37');
       expect(page.getStatusLabel('wantToPlay')).toBe('Want to Play');
     });
 
+    it('shows library platforms for owned games and every IGDB platform otherwise', () => {
+      const page = create();
+      const library: SeriesLibrarySnapshot = {
+        index: new Map(),
+        targets: new Map([
+          [
+            '1',
+            {
+              listType: 'collection',
+              platformIgdbId: 7,
+              coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/mine.jpg',
+              platforms: [
+                { igdbId: 7, name: 'PlayStation' },
+                { igdbId: 8, name: 'PlayStation 2' },
+              ],
+            },
+          ],
+        ]),
+      };
+      const igdbPlatforms = [
+        { igdbId: 7, name: 'PlayStation' },
+        { igdbId: 6, name: 'PC' },
+        { igdbId: 6, name: 'PC' },
+        { igdbId: null, name: ' ' },
+      ];
+
+      expect(page.getPlatformLabel(entry({ platforms: igdbPlatforms }), library)).toBe(
+        'aliased:PlayStation / aliased:PlayStation 2'
+      );
+      expect(
+        page.getPlatformLabel(entry({ igdbGameId: '2', platforms: igdbPlatforms }), library)
+      ).toBe('plain:PlayStation / plain:PC');
+      expect(page.getPlatformLabel(entry({ igdbGameId: '2' }), library)).toBe('');
+      expect(page.getCoverUrl(entry(), library)).toContain('mine.jpg');
+      expect(page.getCoverUrl(entry({ igdbGameId: '2' }), library)).toBe(
+        'assets/icon/placeholder.png'
+      );
+    });
+
+    it('tints finished rows with their status color and names the hidden reason', () => {
+      const page = create();
+
+      expect(page.getRowBackground(entry({ state: 'completed', status: 'completed' }))).toBe(
+        'rgba(212, 175, 55, 0.14)'
+      );
+      expect(page.getRowBackground(entry({ state: 'completed', status: 'replay' }))).toBe(
+        'rgba(126, 87, 194, 0.14)'
+      );
+      expect(page.getRowBackground(entry({ state: 'dropped', status: 'dropped' }))).toBe(
+        'rgba(127, 140, 141, 0.14)'
+      );
+      expect(page.getRowBackground(entry({ state: 'playing', status: 'playing' }))).toBeNull();
+      expect(page.getHiddenReason(entry())).toBeNull();
+      expect(page.getHiddenReason(entry({ hiddenBy: 'user' }))).toBe('By you');
+      expect(page.getHiddenReason(entry({ hiddenBy: 'rules', edition: true }))).toBe('Edition');
+      expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'remaster' }))).toBe(
+        'Remaster'
+      );
+      expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'expanded_game' }))).toBe(
+        'Expanded'
+      );
+      expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'standalone_thing' }))).toBe(
+        'Standalone thing'
+      );
+      expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: null }))).toBe('Other');
+    });
+
     it('opens a library game in its list', async () => {
       const page = create();
       const library: SeriesLibrarySnapshot = {
         index: new Map(),
-        targets: new Map([['1', { listType: 'collection', platformIgdbId: 18 }]]),
+        targets: new Map([
+          ['1', { listType: 'collection', platformIgdbId: 18, coverUrl: null, platforms: [] }],
+        ]),
       };
 
       await page.onEntryClick(entry({ inCollection: true }), library);
@@ -420,6 +506,23 @@ describe('Series pages', () => {
       expect(seriesServiceMock.getList).toHaveBeenCalledWith('igdb:44');
       expect(picker.getGameCountLabel(1)).toBe('1 game');
       expect(picker.getGameCountLabel(3)).toBe('3 games');
+    });
+  });
+
+  describe('SeriesProgressComponent', () => {
+    it('rounds the percentage and guards empty or overfull series', () => {
+      const progress = new SeriesProgressComponent();
+      progress.finished = 1;
+      progress.total = 3;
+      expect(progress.percent).toBe(33);
+
+      progress.total = 0;
+      expect(progress.value).toBe(0);
+      expect(progress.percent).toBe(0);
+
+      progress.finished = 5;
+      progress.total = 4;
+      expect(progress.percent).toBe(100);
     });
   });
 });

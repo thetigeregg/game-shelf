@@ -1,5 +1,10 @@
 import type { GameStatus } from './game.models';
 
+export interface SeriesPlatform {
+  igdbId: number | null;
+  name: string;
+}
+
 /** One game of an IGDB series, as GET /v1/series/:id returns it. */
 export interface SeriesCatalogGame {
   igdbGameId: string;
@@ -13,6 +18,8 @@ export interface SeriesCatalogGame {
   parentGameIgdbId: string | null;
   /** Set on editions and versions of another game (GOTY, Deluxe, ...). */
   versionParentIgdbId: string | null;
+  /** Every platform IGDB lists for the game. */
+  platforms: SeriesPlatform[];
 }
 
 /** A series without its games, from a search or a lookup by ids. */
@@ -84,8 +91,16 @@ export interface SeriesTimelineEntry {
   coverUrl: string | null;
   releaseDate: string | null;
   category: SeriesGameCategory;
+  /** IGDB game type, normalized; null when unknown. */
+  gameType: string | null;
+  /** An edition or version of another game (GOTY, Deluxe, Ultimate, ...). */
+  edition: boolean;
+  /** IGDB's platforms for the game; empty for a game the user added by hand. */
+  platforms: SeriesPlatform[];
   /** False for games hidden by the list's rules or by the user; shown only with "Show hidden". */
   visible: boolean;
+  /** Why a game is hidden: the user hid it, or the list's rules (see category and gameType). */
+  hiddenBy: 'user' | 'rules' | null;
   /** True when the user added this game by hand. */
   added: boolean;
   status: GameStatus | null;

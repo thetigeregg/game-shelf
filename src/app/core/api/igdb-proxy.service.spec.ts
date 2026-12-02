@@ -461,6 +461,12 @@ describe('IgdbProxyService', () => {
             gameType: 'main_game',
             parentGameIgdbId: null,
             versionParentIgdbId: null,
+            platforms: [
+              { id: 7, name: ' PlayStation ' },
+              { id: 'x', name: 'Bad id' },
+              { id: 6, name: ' ' },
+              null,
+            ],
           },
           {
             igdbGameId: '9001',
@@ -495,7 +501,12 @@ describe('IgdbProxyService', () => {
       gameType: 'main_game',
       parentGameIgdbId: null,
       versionParentIgdbId: null,
+      platforms: [
+        { igdbId: 7, name: 'PlayStation' },
+        { igdbId: null, name: 'Bad id' },
+      ],
     });
+    expect(series.games[1]?.platforms).toEqual([]);
     expect(series.games[1]).toMatchObject({
       coverUrl: null,
       releaseDate: null,

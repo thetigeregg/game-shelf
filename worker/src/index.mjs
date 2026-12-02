@@ -1826,7 +1826,28 @@ export function normalizeIgdbSeriesGame(game) {
     gameType: normalizeGameTypeValue(game.game_type),
     parentGameIgdbId: normalizeIgdbReferenceId(game.parent_game),
     versionParentIgdbId: normalizeIgdbReferenceId(game.version_parent),
+    platforms: normalizeSeriesGamePlatforms(game.platforms),
   };
+}
+
+function normalizeSeriesGamePlatforms(platforms) {
+  if (!Array.isArray(platforms)) {
+    return [];
+  }
+
+  const seen = new Set();
+  const normalized = [];
+  for (const platform of platforms) {
+    const name = typeof platform?.name === 'string' ? platform.name.trim() : '';
+    const id = Number.isInteger(platform?.id) && platform.id > 0 ? platform.id : null;
+    const key = `${String(id)}:${name}`;
+    if (name.length === 0 || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    normalized.push({ id, name });
+  }
+  return normalized;
 }
 
 // A timestamp outside the Date range makes toISOString() throw: drop that one date instead of
@@ -1948,7 +1969,7 @@ async function fetchIgdbSeriesById(seriesId, env, token, fetchImpl, nowMs) {
   const games = await postIgdbQuery(
     'games',
     [
-      'fields id,name,first_release_date,cover.image_id,game_type.type,parent_game,version_parent;',
+      'fields id,name,first_release_date,cover.image_id,game_type.type,parent_game,version_parent,platforms.id,platforms.name;',
       `where collections = (${seriesId});`,
       'sort first_release_date asc;',
       `limit ${String(IGDB_SERIES_GAME_LIMIT)};`,

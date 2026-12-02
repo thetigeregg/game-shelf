@@ -29,6 +29,7 @@ function catalogGame(
     gameType: 'main_game',
     parentGameIgdbId: null,
     versionParentIgdbId: null,
+    platforms: [],
     ...overrides,
   };
 }
@@ -154,6 +155,32 @@ describe('buildSeriesTimeline', () => {
     });
 
     expect(visibleIds(timeline)).toEqual(['375', '9001', '385', '9999']);
+    const byId = new Map(timeline.entries.map((entry) => [entry.igdbGameId, entry]));
+    expect(byId.get('380')?.hiddenBy).toBe('user');
+    expect(byId.get('9001')?.hiddenBy).toBeNull();
+    expect(byId.get('9002')?.hiddenBy).toBe('rules');
+  });
+
+  it('passes game type, edition and platforms through for the row and hidden reason', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('1', '1998-01-01T00:00:00.000Z', {
+            platforms: [{ igdbId: 7, name: 'PlayStation' }],
+          }),
+          catalogGame('2', '2005-01-01T00:00:00.000Z', { versionParentIgdbId: '1' }),
+        ],
+      },
+    });
+
+    expect(timeline.entries[0]).toMatchObject({
+      gameType: 'main_game',
+      edition: false,
+      platforms: [{ igdbId: 7, name: 'PlayStation' }],
+      hiddenBy: null,
+    });
+    expect(timeline.entries[1]).toMatchObject({ edition: true, hiddenBy: 'rules' });
   });
 
   it('adds games the user added by hand, shown whatever their type', () => {

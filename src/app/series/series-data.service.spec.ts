@@ -11,7 +11,11 @@ import {
   SeriesService,
 } from '../core/services/series.service';
 import { SyncEventsService } from '../core/services/sync-events.service';
-import { SeriesDataService, type SeriesOverview } from './series-data.service';
+import {
+  SeriesDataService,
+  resolveSeriesEntryCoverUrl,
+  type SeriesOverview,
+} from './series-data.service';
 
 const CATALOG: SeriesCatalog = {
   igdbCollectionId: 44,
@@ -26,6 +30,7 @@ const CATALOG: SeriesCatalog = {
       gameType: 'main_game',
       parentGameIgdbId: null,
       versionParentIgdbId: null,
+      platforms: [],
     },
     {
       igdbGameId: '2',
@@ -36,6 +41,7 @@ const CATALOG: SeriesCatalog = {
       gameType: 'main_game',
       parentGameIgdbId: null,
       versionParentIgdbId: null,
+      platforms: [],
     },
   ],
 };
@@ -50,6 +56,8 @@ function libraryGame(
     igdbGameId,
     listType,
     platformIgdbId,
+    platform: `Platform ${String(platformIgdbId)}`,
+    coverUrl: null,
     status: null,
     title: `Game ${igdbGameId}`,
     ...extra,
@@ -169,16 +177,31 @@ describe('SeriesDataService', () => {
   it('opens a library game from Collection before Wishlist', async () => {
     const { data } = configure();
     wishlist$.next([libraryGame('1', 'wishlist', 6), libraryGame('2', 'wishlist', 7)]);
-    collection$.next([libraryGame('1', 'collection', 18)]);
+    collection$.next([
+      libraryGame('1', 'collection', 18, {
+        platform: 'NES',
+        coverUrl: 'https://cdn.example/igdb-1.jpg',
+        customCoverUrl: 'https://cdn.example/custom-1.jpg',
+      }),
+      libraryGame('1', 'collection', 19, { platform: 'SNES' }),
+      libraryGame('1', 'collection', 18, { platform: 'NES' }),
+    ]);
 
     const library = await firstValueFrom(data.library$);
     expect(data.getLibraryTarget(library, '1')).toEqual({
       listType: 'collection',
       platformIgdbId: 18,
+      coverUrl: 'https://cdn.example/custom-1.jpg',
+      platforms: [
+        { igdbId: 18, name: 'NES' },
+        { igdbId: 19, name: 'SNES' },
+      ],
     });
     expect(data.getLibraryTarget(library, '2')).toEqual({
       listType: 'wishlist',
       platformIgdbId: 7,
+      coverUrl: null,
+      platforms: [{ igdbId: 7, name: 'Platform 7' }],
     });
     expect(data.getLibraryTarget(library, '3')).toBeNull();
   });
@@ -200,6 +223,32 @@ describe('SeriesDataService', () => {
       { igdbCollectionId: 8, name: 'Eight', gameCount: 3, libraryGameCount: 1 },
     ]);
     expect(igdbProxyMock.lookupSeries).toHaveBeenCalledWith([7, 8]);
+  });
+
+  it('picks the library cover over IGDB as a row thumbnail', () => {
+    const library = {
+      index: new Map(),
+      targets: new Map([
+        [
+          '1',
+          {
+            listType: 'collection' as const,
+            platformIgdbId: 18,
+            coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/lib.jpg',
+            platforms: [],
+          },
+        ],
+      ]),
+    };
+    const igdbCover = 'https://images.igdb.com/igdb/image/upload/t_cover_big/igdb.jpg';
+
+    expect(resolveSeriesEntryCoverUrl({ igdbGameId: '1', coverUrl: igdbCover }, library)).toContain(
+      'lib.jpg'
+    );
+    expect(resolveSeriesEntryCoverUrl({ igdbGameId: '2', coverUrl: igdbCover }, library)).toContain(
+      'igdb.jpg'
+    );
+    expect(resolveSeriesEntryCoverUrl({ igdbGameId: '2', coverUrl: null }, library)).toBeNull();
   });
 
   it('passes searches through to the API', () => {

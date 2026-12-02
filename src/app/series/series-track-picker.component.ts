@@ -46,6 +46,8 @@ type SearchState =
   styleUrls: ['./series-track-picker.component.scss'],
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // Modal content needs ion-page so the header and a full-height ion-content lay out.
+  host: { class: 'ion-page' },
   imports: [
     NgTemplateOutlet,
     IonHeader,

@@ -870,6 +870,13 @@ test('returns every game of a series in release order for the series endpoint', 
         first_release_date: 905990400,
         cover: { image_id: 'mgs1' },
         game_type: { type: 'Main Game' },
+        platforms: [
+          { id: 7, name: ' PlayStation ' },
+          { id: 7, name: 'PlayStation' },
+          { id: 6, name: 'PC (Microsoft Windows)' },
+          { name: 'Unknown id' },
+          { id: 9, name: ' ' },
+        ],
       },
       {
         id: 9001,
@@ -912,7 +919,14 @@ test('returns every game of a series in release order for the series endpoint', 
     gameType: 'main_game',
     parentGameIgdbId: null,
     versionParentIgdbId: null,
+    platforms: [
+      { id: 7, name: 'PlayStation' },
+      { id: 6, name: 'PC (Microsoft Windows)' },
+      { id: null, name: 'Unknown id' },
+    ],
   });
+  assert.equal(calls.gameBodies[0].includes('platforms.id,platforms.name'), true);
+  assert.deepEqual(payload.item.games[2].platforms, []);
   assert.equal(payload.item.games[2].gameType, 'remake');
   assert.equal(payload.item.games[2].parentGameIgdbId, '375');
   assert.equal(payload.item.games[3].releaseDate, null);

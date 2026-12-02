@@ -4464,3 +4464,7 @@
 ## v1.100.10 - 2026-12-02
 
 - 3db008a6 fix(recommendations): fill the Discovery pool and fix its type filter (#718)
+
+## v1.101.0 - 2026-12-02
+
+- 3373925d feat(series): store IGDB series ids and add series endpoint (#719)

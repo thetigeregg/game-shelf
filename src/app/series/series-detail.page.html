@@ -120,7 +120,7 @@
             <ion-reorder-group [disabled]="false" (ionItemReorder)="onReorder(overview, $event)">
               @for (entry of overview.timeline.entries; track entry.igdbGameId) {
                 <ion-item [ngClass]="{ 'edit-hidden': !entry.visible }">
-                  <div slot="start" class="entry-art entry-art-small">
+                  <div slot="start" class="entry-art">
                     <img
                       [src]="getCoverUrl(entry, vm.library)"
                       alt=""

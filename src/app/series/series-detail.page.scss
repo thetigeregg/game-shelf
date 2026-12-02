@@ -109,11 +109,9 @@
   opacity: 0.5;
 }
 
-// Edit mode rows are compact so more of the timeline fits while reordering.
-.entry-art-small {
-  width: 44px;
-  min-width: 44px;
-  height: 62px;
+// Edit mode starts right under the summary's border, with the Add Games row.
+.series-edit {
+  padding-top: 0;
 }
 
 .series-edit ion-reorder {

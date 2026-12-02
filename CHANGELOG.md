@@ -4460,3 +4460,7 @@
 ## v1.100.9 - 2026-12-02
 
 - 0e115d0a fix(recommendations): measure repeat penalty in rebuild intervals (#717)
+
+## v1.100.10 - 2026-12-02
+
+- 3db008a6 fix(recommendations): fill the Discovery pool and fix its type filter (#718)

@@ -4468,3 +4468,7 @@
 ## v1.101.0 - 2026-12-02
 
 - 3373925d feat(series): store IGDB series ids and add series endpoint (#719)
+
+## v1.102.0 - 2026-12-02
+
+- a96402a3 feat(series): add synced series lists and timeline builder (#720)

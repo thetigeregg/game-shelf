@@ -4472,3 +4472,7 @@
 ## v1.102.0 - 2026-12-02
 
 - a96402a3 feat(series): add synced series lists and timeline builder (#720)
+
+## v1.103.0 - 2026-12-02
+
+- ad70bbcb feat(series): add Series tab with timelines and series picker (#721)

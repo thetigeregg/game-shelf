@@ -96,7 +96,8 @@ export class SeriesAddGameComponent implements OnInit {
       .pipe(
         map((query) => query.trim()),
         debounceTime(300),
-        distinctUntilChanged(),
+        // A repeat of the last query is dropped, except after an error, so it can be retried.
+        distinctUntilChanged((previous, next) => previous === next && this.search.kind !== 'error'),
         switchMap((query) => {
           if (query.length < 2) {
             return of<SearchState>({ kind: 'idle' });

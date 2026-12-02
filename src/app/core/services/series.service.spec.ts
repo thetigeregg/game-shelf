@@ -163,6 +163,33 @@ describe('SeriesService', () => {
     expect(service.getList('igdb:12')?.games).toEqual([]);
   });
 
+  it('removes an added game with its visibility and place in the manual order', () => {
+    const service = configure();
+    service.createCustomList('Mine');
+    const id = service.listLists()[0]?.id ?? '';
+    const snapshot = {
+      title: 'X',
+      coverUrl: null,
+      releaseDate: null,
+      gameType: null,
+      platforms: [],
+    };
+    service.addGame(id, '1', snapshot);
+    service.addGame(id, '2', snapshot);
+    service.setGameVisibility(id, '2', 'hide');
+    service.setManualOrder(id, ['2', '1']);
+
+    service.removeAddedGame(id, '2');
+    expect(service.getList(id)?.games.map((override) => override.igdbGameId)).toEqual(['1']);
+    expect(service.getList(id)?.manualOrder).toEqual(['1']);
+
+    // Nothing to remove: no write.
+    vi.clearAllMocks();
+    service.removeAddedGame(id, '2');
+    service.removeAddedGame(id, 'abc');
+    expect(outboxWriterMock.enqueueOperation).not.toHaveBeenCalled();
+  });
+
   it('normalizes added game platforms and reads snapshots saved without them', () => {
     const service = configure();
     service.createCustomList('Mine');

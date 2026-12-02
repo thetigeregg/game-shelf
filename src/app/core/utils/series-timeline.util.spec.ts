@@ -207,10 +207,12 @@ describe('buildSeriesTimeline', () => {
     expect(added).toMatchObject({
       title: 'Metal Gear Acid',
       added: true,
+      inCatalog: false,
       visible: true,
       platforms: [{ igdbId: 38, name: 'PSP' }],
     });
     expect(visibleIds(timeline)).toEqual(['375', '380', '385', '7777', '9999']);
+    expect(timeline.entries.find((entry) => entry.igdbGameId === '375')?.inCatalog).toBe(true);
   });
 
   it('builds a custom list from added games alone', () => {

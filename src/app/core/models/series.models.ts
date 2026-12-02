@@ -105,6 +105,8 @@ export interface SeriesTimelineEntry {
   hiddenBy: 'user' | 'rules' | null;
   /** True when the user added this game by hand. */
   added: boolean;
+  /** True when IGDB lists the game in the series (false for custom lists and games only added). */
+  inCatalog: boolean;
   status: GameStatus | null;
   /** Where `status` came from: the library entry, or the timeline's own status. */
   statusSource: 'library' | 'timeline' | null;

@@ -85,6 +85,7 @@ function entry(overrides: Partial<SeriesTimelineEntry> = {}): SeriesTimelineEntr
     hiddenBy: null,
     visible: true,
     added: false,
+    inCatalog: true,
     status: null,
     statusSource: null,
     inCollection: false,
@@ -491,6 +492,18 @@ describe('Series pages', () => {
       page.setEditing(false);
       expect(page.editing).toBe(false);
       expect(page.isActionsPopoverOpen).toBe(false);
+      // Done drops ?edit=1 so a reload shows the timeline.
+      expect(routerMock.navigate.mock.calls[0]?.[0]).toEqual([]);
+      expect(routerMock.navigate.mock.calls[0]?.[1]).toMatchObject({
+        queryParams: { edit: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+
+      queryParams = {};
+      page.setEditing(true);
+      page.setEditing(false);
+      expect(routerMock.navigate).toHaveBeenCalledTimes(1);
 
       page.openAddGame();
       expect(page.isAddGameOpen).toBe(true);
@@ -526,9 +539,10 @@ describe('Series pages', () => {
       expect(seriesServiceMock.updateListSettings).toHaveBeenCalledWith('igdb:44', {
         showRemasters: false,
       });
-      expect(page.getEntryIds(overview({ entries: [entry(), remake] }))).toEqual(
-        new Set(['1', '2'])
-      );
+      const withRemake = overview({ entries: [entry(), remake] });
+      expect(page.getEntryIds(withRemake)).toEqual(new Set(['1', '2']));
+      // The same timeline gives the same set, so the modal's input is stable.
+      expect(page.getEntryIds(withRemake)).toBe(page.getEntryIds(withRemake));
       expect(page.getEntryIds(overview(null))).toEqual(new Set());
     });
 
@@ -732,6 +746,13 @@ describe('Series pages', () => {
       picker.onQueryChange('zelda');
       vi.advanceTimersByTime(300);
       expect(picker.search).toEqual({ kind: 'error' });
+
+      // The same query can be retried after an error.
+      dataMock.searchSeries.mockReturnValue(of([]));
+      picker.onQueryChange('zelda ');
+      vi.advanceTimersByTime(300);
+      expect(dataMock.searchSeries).toHaveBeenCalledTimes(2);
+      expect(picker.search).toEqual({ kind: 'results', items: [] });
     });
 
     it('tracks a series and reports its list id', () => {
@@ -796,10 +817,16 @@ describe('Series pages', () => {
       vi.advanceTimersByTime(300);
       expect(component.search).toEqual({ kind: 'error' });
 
+      // Retrying the same query after an error searches again.
+      dataMock.searchGames.mockReturnValueOnce(of([]));
+      component.onQueryChange('mgs4 ');
+      vi.advanceTimersByTime(300);
+      expect(component.search).toEqual({ kind: 'results', items: [] });
+
       component.onQueryChange(null);
       vi.advanceTimersByTime(300);
       expect(component.search).toEqual({ kind: 'idle' });
-      expect(dataMock.searchGames).toHaveBeenCalledTimes(2);
+      expect(dataMock.searchGames).toHaveBeenCalledTimes(3);
     });
 
     it('adds games not already in the list, with their platforms', () => {

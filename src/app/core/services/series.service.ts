@@ -198,9 +198,23 @@ export class SeriesService {
     }));
   }
 
-  /** Removes a game the user added; to drop a game IGDB lists, hide it instead. */
+  /**
+   * Removes a game the user added, with their other changes to it (shown or hidden, its place in
+   * their order), so adding it again starts fresh. For a game IGDB lists, hide it instead.
+   */
   removeAddedGame(id: string, igdbGameId: string): void {
-    this.updateGameOverride(id, igdbGameId, (override) => ({ ...override, added: null }));
+    const normalizedId = normalizeGameId(igdbGameId);
+    if (normalizedId === null) {
+      return;
+    }
+    this.updateList(id, (list) => {
+      const games = list.games.filter((override) => override.igdbGameId !== normalizedId);
+      const manualOrder = list.manualOrder?.filter((gameId) => gameId !== normalizedId) ?? null;
+      if (games.length === list.games.length && manualOrder?.length === list.manualOrder?.length) {
+        return list;
+      }
+      return { ...list, games, manualOrder };
+    });
   }
 
   /** Null clears the timeline's own status for the game. */

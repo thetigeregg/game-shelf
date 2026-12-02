@@ -139,7 +139,7 @@
                       }
                     </p>
                   </ion-label>
-                  @if (entry.added) {
+                  @if (entry.added && !entry.inCatalog) {
                     <ion-button
                       slot="end"
                       fill="clear"

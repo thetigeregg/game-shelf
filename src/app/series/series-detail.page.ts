@@ -42,7 +42,11 @@ import {
 import { combineLatest } from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
 import type { GameStatus } from '../core/models/game.models';
-import type { SeriesGameVisibility, SeriesTimelineEntry } from '../core/models/series.models';
+import type {
+  SeriesGameVisibility,
+  SeriesTimeline,
+  SeriesTimelineEntry,
+} from '../core/models/series.models';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
 import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
@@ -136,6 +140,8 @@ export class SeriesDetailPage {
   /** Edit mode: every game shown, with hide/show, remove and reorder; changes save as made. */
   editing = this.route.snapshot.queryParamMap.get(SERIES_EDIT_QUERY_PARAM) === '1';
   isAddGameOpen = false;
+  private entryIdsCache: { timeline: SeriesTimeline | null; ids: ReadonlySet<string> } | null =
+    null;
 
   readonly vm$ = this.route.paramMap.pipe(
     map((params) => params.get('id') ?? ''),
@@ -154,8 +160,16 @@ export class SeriesDetailPage {
     return overview.list.igdbCollectionId === null;
   }
 
+  /** One set per timeline, so the OnPush Add Games modal's input only changes with the list. */
   getEntryIds(overview: SeriesOverview): ReadonlySet<string> {
-    return new Set(overview.timeline?.entries.map((entry) => entry.igdbGameId) ?? []);
+    const timeline = overview.timeline;
+    if (this.entryIdsCache?.timeline !== timeline) {
+      this.entryIdsCache = {
+        timeline,
+        ids: new Set(timeline?.entries.map((entry) => entry.igdbGameId) ?? []),
+      };
+    }
+    return this.entryIdsCache.ids;
   }
 
   getHiddenCount(overview: SeriesOverview): number {
@@ -249,6 +263,15 @@ export class SeriesDetailPage {
   setEditing(editing: boolean): void {
     this.editing = editing;
     this.isActionsPopoverOpen = false;
+    // A list opened with ?edit=1 would reopen in edit mode on reload or history navigation.
+    if (!editing && this.route.snapshot.queryParamMap.has(SERIES_EDIT_QUERY_PARAM)) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { [SERIES_EDIT_QUERY_PARAM]: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
   }
 
   openAddGame(): void {

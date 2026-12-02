@@ -74,7 +74,10 @@ export class MetadataEnrichmentService {
       }
 
       const rowsNeedingMetadata = rows.filter(
-        (row) => rowNeedsMetadataFetch(row.payload) || row.isPeriodicRefresh
+        (row) =>
+          rowNeedsMetadataFetch(row.payload) ||
+          !hasCollectionIds(row.payload) ||
+          row.isPeriodicRefresh
       );
       const uniqueGameIds = [...new Set(rowsNeedingMetadata.map((row) => row.igdbGameId))];
       summary.uniqueGamesRequested = uniqueGameIds.length;
@@ -102,14 +105,17 @@ export class MetadataEnrichmentService {
 
       for (const row of rows) {
         const needsMetadata = rowNeedsMetadataFetch(row.payload);
+        const needsSeriesIds = !hasCollectionIds(row.payload);
         const payloadPatch = buildMetadataPatch({
           row,
           metadata: metadataByGameId.get(row.igdbGameId),
           metadataFetched:
-            (needsMetadata || row.isPeriodicRefresh) &&
+            (needsMetadata || needsSeriesIds || row.isPeriodicRefresh) &&
             successfullyFetchedGameIds.has(row.igdbGameId),
+          seriesIdsOnly: needsSeriesIds && !needsMetadata && !row.isPeriodicRefresh,
           needsSyncBackfill:
             !needsMetadata &&
+            !needsSeriesIds &&
             !row.isPeriodicRefresh &&
             isBlank(payloadValueAsString(row.payload['metadataSyncEnqueuedAt'])),
           completedAt,
@@ -150,6 +156,8 @@ function buildMetadataPatch(params: {
   row: MetadataEnrichmentGameRow;
   metadata: IgdbMetadataRecord | undefined;
   metadataFetched: boolean;
+  /** Fully enriched row that only lacks series ids (saved before they were stored). */
+  seriesIdsOnly: boolean;
   needsSyncBackfill: boolean;
   completedAt: string;
 }): Record<string, unknown> {
@@ -163,8 +171,23 @@ function buildMetadataPatch(params: {
     return pickChangedTopLevelFields(params.row.payload, nextValues);
   }
 
+  if (params.seriesIdsOnly) {
+    // Write only the series fields: the rest of the row is already enriched, and rewriting it
+    // would reset its refresh timestamps.
+    const seriesValues: Record<string, unknown> = params.metadata
+      ? { collections: params.metadata.collections, collectionIds: params.metadata.collectionIds }
+      : // IGDB has no record: an empty list stops the backfill from fetching it again.
+        { collectionIds: [] };
+    if (isBlank(payloadValueAsString(params.row.payload['metadataSyncEnqueuedAt']))) {
+      seriesValues['metadataSyncEnqueuedAt'] = params.completedAt;
+    }
+    return pickChangedTopLevelFields(params.row.payload, seriesValues);
+  }
+
   const status: EnrichmentStatus = params.metadata ? 'success' : 'no_data';
   if (params.metadata) {
+    nextValues['collections'] = params.metadata.collections;
+    nextValues['collectionIds'] = params.metadata.collectionIds;
     nextValues['themes'] = params.metadata.themes;
     nextValues['themeIds'] = params.metadata.themeIds;
     nextValues['keywords'] = params.metadata.keywords;
@@ -179,6 +202,7 @@ function buildMetadataPatch(params: {
     if (!params.metadata) {
       // No IGDB data: bump enrichment timestamps and record no_data status so stored state is consistent.
       return pickChangedTopLevelFields(params.row.payload, {
+        ...(hasCollectionIds(params.row.payload) ? {} : { collectionIds: [] }),
         taxonomyEnrichmentStatus: 'no_data',
         taxonomyEnrichedAt: params.completedAt,
         mediaEnrichmentStatus: 'no_data',
@@ -190,6 +214,8 @@ function buildMetadataPatch(params: {
       });
     }
     const dataKeys = [
+      'collections',
+      'collectionIds',
       'themes',
       'themeIds',
       'keywords',
@@ -215,6 +241,12 @@ function buildMetadataPatch(params: {
         metadataSyncEnqueuedAt: params.completedAt,
       });
     }
+  }
+
+  if (!params.metadata && !hasCollectionIds(params.row.payload)) {
+    // IGDB has no record for this game: store an empty list so the series backfill doesn't
+    // fetch it again on every run.
+    nextValues['collectionIds'] = [];
   }
 
   nextValues['websitesEnrichedAt'] = params.completedAt;
@@ -248,6 +280,11 @@ function rowNeedsMetadataFetch(payload: Record<string, unknown>): boolean {
     isBlank(payloadValueAsString(payload['steamEnrichedAt'])) ||
     needsWebsiteMetadataFetch(payload)
   );
+}
+
+/** Rows saved before series ids were stored have no `collectionIds` array yet. */
+function hasCollectionIds(payload: Record<string, unknown>): boolean {
+  return Array.isArray(payload['collectionIds']);
 }
 
 function needsWebsiteMetadataFetch(payload: Record<string, unknown>): boolean {

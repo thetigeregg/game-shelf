@@ -13,6 +13,7 @@ import { config } from './config.js';
 import { registerCacheObservabilityRoutes } from './cache-observability.js';
 import { createPool } from './db.js';
 import { registerIgdbCachedByIdRoute } from './igdb-cache.js';
+import { registerIgdbSeriesCacheRoute } from './igdb-series-cache.js';
 import { registerImageProxyRoute } from './image-cache.js';
 import { registerHltbCachedRoute } from './hltb-cache.js';
 import { registerMetacriticCachedRoute } from './metacritic-cache.js';
@@ -248,6 +249,7 @@ async function main(): Promise<void> {
         });
       },
     });
+    await registerIgdbSeriesCacheRoute(app, pool);
     await registerCacheObservabilityRoutes(app, pool);
     registerBackgroundJobRoutes(app, pool);
     registerAdminDiscoveryMatchRoutes(app, pool);

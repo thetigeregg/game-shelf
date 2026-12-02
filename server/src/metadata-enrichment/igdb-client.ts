@@ -68,6 +68,7 @@ export class MetadataEnrichmentIgdbClient {
       `where id = (${normalizedIds.join(',')});`,
       [
         'fields id',
+        'collections.id,collections.name',
         'themes.id,themes.name',
         'keywords.id,keywords.name',
         'screenshots.id,screenshots.image_id,screenshots.url,screenshots.width,screenshots.height',
@@ -113,6 +114,8 @@ export class MetadataEnrichmentIgdbClient {
       }
 
       map.set(String(id), {
+        collections: normalizeNameList((row as { collections?: unknown }).collections),
+        collectionIds: normalizeIdList((row as { collections?: unknown }).collections),
         themes: normalizeNameList((row as { themes?: unknown }).themes),
         themeIds: normalizeIdList((row as { themes?: unknown }).themes),
         keywords: normalizeNameList((row as { keywords?: unknown }).keywords),

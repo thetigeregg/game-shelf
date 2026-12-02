@@ -10,6 +10,7 @@ interface CacheCountRow {
 interface CacheCountSnapshot {
   imageAssetCount: number | null;
   igdbEntryCount: number | null;
+  igdbSeriesEntryCount: number | null;
   hltbEntryCount: number | null;
   metacriticEntryCount: number | null;
   mobygamesEntryCount: number | null;
@@ -43,6 +44,7 @@ export async function registerCacheObservabilityRoutes(
   let snapshot: CacheCountSnapshot = {
     imageAssetCount: null,
     igdbEntryCount: null,
+    igdbSeriesEntryCount: null,
     hltbEntryCount: null,
     metacriticEntryCount: null,
     mobygamesEntryCount: null,
@@ -59,6 +61,9 @@ export async function registerCacheObservabilityRoutes(
       );
       const igdbCountResult = await pool.query<CacheCountRow>(
         'SELECT COUNT(*)::text AS count FROM igdb_game_cache'
+      );
+      const igdbSeriesCountResult = await pool.query<CacheCountRow>(
+        'SELECT COUNT(*)::text AS count FROM igdb_series_cache'
       );
       const hltbCountResult = await pool.query<CacheCountRow>(
         'SELECT COUNT(*)::text AS count FROM hltb_search_cache'
@@ -82,6 +87,7 @@ export async function registerCacheObservabilityRoutes(
       snapshot = {
         imageAssetCount: Number.parseInt(imageCountResult.rows[0]?.count ?? '0', 10),
         igdbEntryCount: Number.parseInt(igdbCountResult.rows[0]?.count ?? '0', 10),
+        igdbSeriesEntryCount: Number.parseInt(igdbSeriesCountResult.rows[0]?.count ?? '0', 10),
         hltbEntryCount: Number.parseInt(hltbCountResult.rows[0]?.count ?? '0', 10),
         metacriticEntryCount: Number.parseInt(metacriticCountResult.rows[0]?.count ?? '0', 10),
         mobygamesEntryCount: Number.parseInt(mobygamesCountResult.rows[0]?.count ?? '0', 10),
@@ -100,6 +106,7 @@ export async function registerCacheObservabilityRoutes(
       snapshot = {
         imageAssetCount: null,
         igdbEntryCount: null,
+        igdbSeriesEntryCount: null,
         hltbEntryCount: null,
         metacriticEntryCount: null,
         mobygamesEntryCount: null,
@@ -135,6 +142,7 @@ export async function registerCacheObservabilityRoutes(
         counts: {
           imageAssets: snapshot.imageAssetCount,
           igdbEntries: snapshot.igdbEntryCount,
+          igdbSeriesEntries: snapshot.igdbSeriesEntryCount,
           hltbEntries: snapshot.hltbEntryCount,
           metacriticEntries: snapshot.metacriticEntryCount,
           mobygamesEntries: snapshot.mobygamesEntryCount,

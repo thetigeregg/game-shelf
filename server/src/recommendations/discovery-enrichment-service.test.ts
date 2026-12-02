@@ -362,6 +362,8 @@ void test('discovery enrichment adds steam app id for Windows discovery rows', a
           [
             '730',
             {
+              collections: [],
+              collectionIds: [],
               themes: [],
               themeIds: [],
               keywords: [],
@@ -434,6 +436,8 @@ void test('discovery enrichment marks steam no_data when metadata has no steam a
           [
             '1234',
             {
+              collections: [],
+              collectionIds: [],
               themes: [],
               themeIds: [],
               keywords: [],

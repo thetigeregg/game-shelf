@@ -70,6 +70,10 @@ void test('repository selects rows missing enrichment markers', async () => {
     true
   );
   assert.equal(/metadataSyncEnqueuedAt/.test(sql), true);
+  assert.equal(
+    sql.includes("jsonb_typeof(payload -> 'collectionIds') IS DISTINCT FROM 'array'"),
+    true
+  );
 });
 
 void test('repository passes refresh params as $2 and $3 with default 0 when omitted', async () => {

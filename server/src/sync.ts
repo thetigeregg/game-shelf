@@ -254,6 +254,7 @@ async function applyGameOperation(
         'themeIds', COALESCE(EXCLUDED.payload -> 'themeIds', games.payload -> 'themeIds'),
         'keywords', COALESCE(EXCLUDED.payload -> 'keywords', games.payload -> 'keywords'),
         'keywordIds', COALESCE(EXCLUDED.payload -> 'keywordIds', games.payload -> 'keywordIds'),
+        'collectionIds', COALESCE(NULLIF(EXCLUDED.payload -> 'collectionIds', 'null'::jsonb), games.payload -> 'collectionIds'),
         'psPricesMatchLocked', COALESCE(EXCLUDED.payload -> 'psPricesMatchLocked', games.payload -> 'psPricesMatchLocked'),
         'hltbMatchLocked', COALESCE(EXCLUDED.payload -> 'hltbMatchLocked', games.payload -> 'hltbMatchLocked'),
         'hltbMatchGameId', COALESCE(EXCLUDED.payload -> 'hltbMatchGameId', games.payload -> 'hltbMatchGameId'),

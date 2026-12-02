@@ -175,6 +175,7 @@ describe('LocalGameRepository', () => {
     const created = await repository.upsertFromCatalog(
       {
         ...mario,
+        collectionIds: [4, 4, 9],
         themes: ['Platformer', 'Platformer'],
         themeIds: [1, 1, 2],
         keywords: ['Nintendo', 'Nintendo'],
@@ -184,15 +185,37 @@ describe('LocalGameRepository', () => {
     );
 
     expect(created.themes).toEqual(['Platformer']);
+    expect(created.collectionIds).toEqual([4, 9]);
     expect(created.themeIds).toEqual([1, 2]);
     expect(created.keywords).toEqual(['Nintendo']);
     expect(created.keywordIds).toEqual([5, 6]);
+  });
+
+  it('leaves series ids unset until they are known, so the server backfill still runs', async () => {
+    const created = await repository.upsertFromCatalog({ ...mario }, 'collection');
+    expect(created.collectionIds).toBeUndefined();
+
+    await repository.upsertFromCatalog(
+      { ...mario, title: 'Refreshed', collectionIds: null as unknown as number[] },
+      'collection'
+    );
+    const refreshed = await repository.exists(mario.igdbGameId, mario.platformIgdbId);
+    expect(refreshed?.collectionIds).toBeUndefined();
+
+    await repository.upsertFromCatalog({ ...mario, collectionIds: [12] }, 'collection');
+    await repository.upsertFromCatalog(
+      { ...mario, collectionIds: null as unknown as number[] },
+      'collection'
+    );
+    const stored = await repository.exists(mario.igdbGameId, mario.platformIgdbId);
+    expect(stored?.collectionIds).toEqual([12]);
   });
 
   it('preserves existing taxonomy and media arrays when catalog update omits those fields', async () => {
     await repository.upsertFromCatalog(
       {
         ...mario,
+        collectionIds: [4],
         themes: ['Platformer'],
         themeIds: [1],
         keywords: ['Nintendo'],
@@ -229,6 +252,7 @@ describe('LocalGameRepository', () => {
     const stored = await repository.exists(mario.igdbGameId, mario.platformIgdbId);
     expect(stored?.title).toBe('Super Mario Bros. Updated');
     expect(stored?.themes).toEqual(['Platformer']);
+    expect(stored?.collectionIds).toEqual([4]);
     expect(stored?.themeIds).toEqual([1]);
     expect(stored?.keywords).toEqual(['Nintendo']);
     expect(stored?.keywordIds).toEqual([5]);

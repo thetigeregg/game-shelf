@@ -5,6 +5,7 @@ import {
   handleRequest,
   normalizeIgdbGame,
   normalizeIgdbReleaseDates,
+  normalizeIgdbSeries,
   resetCaches,
 } from '../src/index.mjs';
 
@@ -130,6 +131,7 @@ test('normalizeIgdbGame maps IGDB payload to app shape', () => {
     gameType: null,
     similarGameIgdbIds: [],
     collections: [],
+    collectionIds: [],
     developers: [],
     publishers: [],
     franchises: [],
@@ -403,6 +405,22 @@ test('normalizeIgdbGame maps and deduplicates themes and keywords', () => {
   assert.deepEqual(normalized.themeIds, [5]);
   assert.deepEqual(normalized.keywords, ['Hero']);
   assert.deepEqual(normalized.keywordIds, [77]);
+});
+
+test('normalizeIgdbGame maps series names and ids in matching order', () => {
+  const normalized = normalizeIgdbGame({
+    id: 1000,
+    name: 'Metal Gear Solid',
+    collections: [
+      { id: 12, name: ' Metal Gear ' },
+      { id: 12, name: 'Metal Gear' },
+      { id: 340, name: 'Metal Gear Solid' },
+      { id: 0, name: '' },
+    ],
+  });
+
+  assert.deepEqual(normalized.collections, ['Metal Gear', 'Metal Gear Solid']);
+  assert.deepEqual(normalized.collectionIds, [12, 340]);
 });
 
 test('applies platform filter to IGDB game search when platformIgdbId is provided', async () => {
@@ -803,6 +821,170 @@ test('returns 404 when IGDB id endpoint has no matching game', async () => {
   assert.equal(response.status, 404);
   const payload = await response.json();
   assert.equal(payload.error, 'Game not found.');
+});
+
+function createSeriesFetchStub({ collectionsBody = [], gamesBody = [], gamesStatus = 200 }) {
+  const calls = { collectionBodies: [], gameBodies: [] };
+  const stub = async (url, options = {}) => {
+    const normalizedUrl = String(url);
+    const body = typeof options.body === 'string' ? options.body : '';
+
+    if (normalizedUrl.startsWith('https://id.twitch.tv/oauth2/token')) {
+      return new Response(JSON.stringify({ access_token: 'abc123', expires_in: 3600 }), {
+        status: 200,
+      });
+    }
+
+    if (normalizedUrl === 'https://api.igdb.com/v4/collections') {
+      calls.collectionBodies.push(body);
+      return new Response(JSON.stringify(collectionsBody), { status: 200 });
+    }
+
+    if (normalizedUrl === 'https://api.igdb.com/v4/games') {
+      calls.gameBodies.push(body);
+      return new Response(JSON.stringify(gamesBody), { status: gamesStatus });
+    }
+
+    throw new Error(`Unexpected URL: ${normalizedUrl}`);
+  };
+
+  return { stub, calls };
+}
+
+test('returns every game of a series in release order for the series endpoint', async () => {
+  resetCaches();
+
+  const { stub, calls } = createSeriesFetchStub({
+    collectionsBody: [{ id: 12, name: ' Metal Gear ' }],
+    gamesBody: [
+      {
+        id: 380,
+        name: 'Metal Gear Solid 2: Sons of Liberty',
+        first_release_date: 1005609600,
+        cover: { image_id: 'mgs2' },
+        game_type: { type: 'Main Game' },
+      },
+      {
+        id: 375,
+        name: 'Metal Gear Solid',
+        first_release_date: 905990400,
+        cover: { image_id: 'mgs1' },
+        game_type: { type: 'Main Game' },
+      },
+      {
+        id: 9001,
+        name: 'Metal Gear Solid: The Twin Snakes',
+        first_release_date: 1078185600,
+        game_type: { type: 'Remake' },
+        parent_game: 375,
+      },
+      { id: 9999, name: 'Unannounced Metal Gear' },
+      { id: 375, name: 'Metal Gear Solid' },
+      { id: 1, name: '  ' },
+    ],
+  });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/series/12'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(calls.collectionBodies[0], 'fields id,name; where id = 12; limit 1;');
+  assert.equal(calls.gameBodies[0].includes('where collections = (12);'), true);
+  assert.equal(calls.gameBodies[0].includes('version_parent'), true);
+  assert.equal(calls.gameBodies[0].includes('limit 500;'), true);
+
+  const payload = await response.json();
+  assert.equal(payload.item.igdbCollectionId, 12);
+  assert.equal(payload.item.name, 'Metal Gear');
+  assert.deepEqual(
+    payload.item.games.map((game) => game.igdbGameId),
+    ['375', '380', '9001', '9999']
+  );
+  assert.deepEqual(payload.item.games[0], {
+    igdbGameId: '375',
+    title: 'Metal Gear Solid',
+    coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/mgs1.jpg',
+    releaseDate: '1998-09-17T00:00:00.000Z',
+    releaseYear: 1998,
+    gameType: 'main_game',
+    parentGameIgdbId: null,
+    versionParentIgdbId: null,
+  });
+  assert.equal(payload.item.games[2].gameType, 'remake');
+  assert.equal(payload.item.games[2].parentGameIgdbId, '375');
+  assert.equal(payload.item.games[3].releaseDate, null);
+});
+
+test('returns 404 when the series endpoint has no matching IGDB series', async () => {
+  resetCaches();
+
+  const { stub, calls } = createSeriesFetchStub({ collectionsBody: [] });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/series/424242'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, 'Series not found.');
+  assert.equal(calls.gameBodies.length, 0);
+});
+
+test('returns 502 when the series games request fails', async () => {
+  resetCaches();
+
+  const { stub } = createSeriesFetchStub({
+    collectionsBody: [{ id: 12, name: 'Metal Gear' }],
+    gamesStatus: 500,
+  });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/series/12'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 502);
+});
+
+test('series endpoint rejects ids that are not positive integers', async () => {
+  resetCaches();
+
+  const { stub } = createSeriesFetchStub({});
+
+  for (const path of ['/v1/series/0', '/v1/series/abc', '/v1/series/12/games']) {
+    const response = await handleRequest(new Request(`https://worker.example${path}`), env, stub);
+    assert.equal(response.status, 404, path);
+  }
+});
+
+test('normalizeIgdbSeries keeps a game whose IGDB release date is out of range, undated', () => {
+  const series = normalizeIgdbSeries({ id: 12, name: 'Metal Gear' }, [
+    { id: 375, name: 'Metal Gear Solid', first_release_date: 905990400 },
+    { id: 376, name: 'Broken Date', first_release_date: 1e16 },
+  ]);
+
+  assert.deepEqual(
+    series.games.map((game) => [game.igdbGameId, game.releaseDate, game.releaseYear]),
+    [
+      ['375', '1998-09-17T00:00:00.000Z', 1998],
+      ['376', null, null],
+    ]
+  );
+});
+
+test('normalizeIgdbSeries returns null without a usable id and name', () => {
+  assert.equal(normalizeIgdbSeries({ id: 0, name: 'Zero' }, []), null);
+  assert.equal(normalizeIgdbSeries({ id: 5, name: ' ' }, []), null);
+  assert.deepEqual(normalizeIgdbSeries({ id: 5, name: 'Empty' }, null), {
+    igdbCollectionId: 5,
+    name: 'Empty',
+    games: [],
+  });
 });
 
 test('returns 2D box art candidates for box art search endpoint', async () => {

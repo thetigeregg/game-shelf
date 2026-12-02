@@ -147,6 +147,43 @@ describe('IgdbProxyService', () => {
     ]);
   });
 
+  it('normalizes series ids when present and omits them when absent', async () => {
+    const promise = firstValueFrom(service.searchGames('metal gear'));
+    const req = httpMock.expectOne(`${environment.gameApiBaseUrl}/v1/games/search?q=metal%20gear`);
+
+    req.flush({
+      items: [
+        {
+          igdbGameId: '375',
+          title: 'Metal Gear Solid',
+          coverUrl: '',
+          coverSource: 'none',
+          collections: ['Metal Gear'],
+          collectionIds: [12, 12, '340', 0, 'x'],
+          platforms: ['PlayStation'],
+          platform: 'PlayStation',
+          releaseDate: '1998-09-03T00:00:00.000Z',
+          releaseYear: 1998,
+        },
+        {
+          igdbGameId: '376',
+          title: 'Metal Gear Solid 2',
+          coverUrl: '',
+          coverSource: 'none',
+          collections: ['Metal Gear'],
+          platforms: ['PlayStation 2'],
+          platform: 'PlayStation 2',
+          releaseDate: '2001-11-13T00:00:00.000Z',
+          releaseYear: 2001,
+        },
+      ],
+    });
+
+    const results = await promise;
+    expect(results[0]?.collectionIds).toEqual([12, 340]);
+    expect(results[1]).not.toHaveProperty('collectionIds');
+  });
+
   it('normalizes websites metadata when present', async () => {
     const promise = firstValueFrom(service.searchGames('halo'));
     const req = httpMock.expectOne(`${environment.gameApiBaseUrl}/v1/games/search?q=halo`);

@@ -1642,7 +1642,7 @@ describe('ExplorePage explore modes UX', () => {
 
     page.selectedTarget = 'DISCOVERY';
     page.selectedLaneKey = 'popular';
-    expect(page.getLaneDescription()).toContain('Popular');
+    expect(page.getLaneDescription()).toContain('All-time favorites');
     expect(page.getEmptyStateLaneIcon()).toBe('library');
 
     page.selectedLaneKey = 'recent';

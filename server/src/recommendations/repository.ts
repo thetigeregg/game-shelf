@@ -132,6 +132,22 @@ function buildHistoryUpsertSql(
   return `INSERT INTO recommendation_history (target, runtime_mode, igdb_game_id, platform_igdb_id, recommendation_count, last_recommended_at) VALUES ${sqlValues} ON CONFLICT (target, runtime_mode, igdb_game_id, platform_igdb_id) DO UPDATE SET recommendation_count = CASE WHEN ${recent} THEN recommendation_history.recommendation_count ELSE ${decayedCount} + 1 END, last_recommended_at = CASE WHEN ${recent} THEN recommendation_history.last_recommended_at ELSE NOW() END`;
 }
 
+/** A row's discovery sources as a JSON array, including rows from before discoverySources. */
+const CURRENT_DISCOVERY_SOURCES_SQL = `(CASE
+  WHEN jsonb_typeof(games.payload->'discoverySources') = 'array' THEN games.payload->'discoverySources'
+  WHEN COALESCE(games.payload->>'listType', '') = 'discovery' AND games.payload ? 'discoverySource'
+    THEN jsonb_build_array(games.payload->'discoverySource')
+  ELSE '[]'::jsonb
+END)`;
+
+/** The row's sources merged with the ones being written, sorted. */
+const MERGED_DISCOVERY_SOURCES_SQL = `(
+  SELECT COALESCE(jsonb_agg(DISTINCT source ORDER BY source), '[]'::jsonb)
+  FROM jsonb_array_elements_text(
+    ${CURRENT_DISCOVERY_SOURCES_SQL} || COALESCE(EXCLUDED.payload->'discoverySources', '[]'::jsonb)
+  ) AS source
+)`;
+
 const RECOMMENDATION_LOCK_NAMESPACE = 77191;
 const MAX_RECOMMENDATION_PAGE_OFFSET = 1000;
 
@@ -192,7 +208,9 @@ export class RecommendationRepository {
   ): Promise<string | null> {
     const queryable = params.queryable ?? this.pool;
     const whereSource =
-      params.source !== undefined ? ` AND COALESCE(payload->>'discoverySource', '') = $1` : '';
+      params.source !== undefined
+        ? ` AND ${CURRENT_DISCOVERY_SOURCES_SQL.replaceAll('games.', '')} ? $1`
+        : '';
     const values: unknown[] = [];
     if (params.source !== undefined) {
       values.push(params.source);
@@ -236,7 +254,42 @@ export class RecommendationRepository {
         VALUES ($1, $2, $3::jsonb, NOW())
         ON CONFLICT (igdb_game_id, platform_igdb_id)
         DO UPDATE
+          -- Fields the popularity ingest owns stay, so a claimed popularity row
+          -- keeps feeding the Trending/Upcoming/Recent lists. The sources merge,
+          -- so a game in two feeds counts for both.
           SET payload = EXCLUDED.payload || jsonb_strip_nulls(
+                jsonb_build_object(
+                  'coverUrl', games.payload->'coverUrl',
+                  'releaseDate', games.payload->'releaseDate',
+                  'first_release_date', games.payload->'first_release_date',
+                  'igdbRating', games.payload->'igdbRating',
+                  'total_rating_count', games.payload->'total_rating_count',
+                  'totalRatingCount', games.payload->'totalRatingCount',
+                  'hypes', games.payload->'hypes',
+                  'follows', games.payload->'follows',
+                  'parent_game', games.payload->'parent_game',
+                  'parentGame', games.payload->'parentGame',
+                  'version_parent', games.payload->'version_parent',
+                  'versionParent', games.payload->'versionParent',
+                  'gameType', games.payload->'gameType'
+                )
+              ) || jsonb_strip_nulls(
+                jsonb_build_object(
+                  -- Remembers that this row was a popularity row first, so a prune
+                  -- hands it back instead of deleting it. Discovery's own rows have
+                  -- no marker and are deleted as before.
+                  'claimedFromPopularity',
+                  CASE
+                    WHEN COALESCE(games.payload->>'listType', '') = '' THEN to_jsonb(true)
+                    ELSE games.payload->'claimedFromPopularity'
+                  END
+                )
+              ) || jsonb_build_object(
+                'discoverySources',
+                ${MERGED_DISCOVERY_SOURCES_SQL},
+                'discoverySource',
+                ${MERGED_DISCOVERY_SOURCES_SQL}->0
+              ) || jsonb_strip_nulls(
                 jsonb_build_object(
                   'hltbMainHours', games.payload->'hltbMainHours',
                   'hltbMainExtraHours', games.payload->'hltbMainExtraHours',
@@ -331,7 +384,7 @@ export class RecommendationRepository {
                 )
               ),
               updated_at = NOW()
-        WHERE COALESCE(games.payload->>'listType', '') = 'discovery'
+        WHERE COALESCE(games.payload->>'listType', '') IN ('discovery', '')
           AND games.payload IS DISTINCT FROM EXCLUDED.payload
         `,
         [row.igdbGameId, row.platformIgdbId, JSON.stringify(row.payload)]
@@ -355,12 +408,44 @@ export class RecommendationRepository {
     source: DiscoverySource;
     keepKeys: string[];
   }): Promise<void> {
+    // Rows this source no longer wants lose only this source. A row left with
+    // no source is deleted, unless it was a popularity row before Discovery
+    // claimed it: then it goes back to being one, so those lists don't lose it.
     await params.client.query(
       `
-      DELETE FROM games
-      WHERE COALESCE(payload->>'listType', '') = 'discovery'
-        AND COALESCE(payload->>'discoverySource', '') = $1
-        AND NOT (igdb_game_id || '::' || platform_igdb_id::text = ANY($2::text[]))
+      WITH dropped AS (
+        SELECT igdb_game_id, platform_igdb_id,
+               ${CURRENT_DISCOVERY_SOURCES_SQL.replaceAll('games.', '')} - $1::text AS remaining
+        FROM games
+        WHERE COALESCE(payload->>'listType', '') = 'discovery'
+          AND ${CURRENT_DISCOVERY_SOURCES_SQL.replaceAll('games.', '')} ? $1
+          AND NOT (igdb_game_id || '::' || platform_igdb_id::text = ANY($2::text[]))
+      ),
+      relabelled AS (
+        UPDATE games AS g
+        SET payload = g.payload || jsonb_build_object(
+              'discoverySources', d.remaining,
+              'discoverySource', d.remaining->>0
+            ),
+            updated_at = NOW()
+        FROM dropped AS d
+        WHERE g.igdb_game_id = d.igdb_game_id AND g.platform_igdb_id = d.platform_igdb_id
+          AND jsonb_array_length(d.remaining) > 0
+      ),
+      released AS (
+        UPDATE games AS g
+        SET payload = g.payload - '{listType,discoverySource,discoverySources,discoverySourceScore,claimedFromPopularity}'::text[],
+            updated_at = NOW()
+        FROM dropped AS d
+        WHERE g.igdb_game_id = d.igdb_game_id AND g.platform_igdb_id = d.platform_igdb_id
+          AND jsonb_array_length(d.remaining) = 0
+          AND g.payload->>'claimedFromPopularity' = 'true'
+      )
+      DELETE FROM games AS g
+      USING dropped AS d
+      WHERE g.igdb_game_id = d.igdb_game_id AND g.platform_igdb_id = d.platform_igdb_id
+        AND jsonb_array_length(d.remaining) = 0
+        AND COALESCE(g.payload->>'claimedFromPopularity', '') <> 'true'
       `,
       [params.source, params.keepKeys]
     );

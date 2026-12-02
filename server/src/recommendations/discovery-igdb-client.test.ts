@@ -19,7 +19,17 @@ void test('discovery popular query uses game_type and excludes deprecated catego
 
     if (url.includes('/v4/game_types')) {
       return Promise.resolve(
-        new Response(JSON.stringify([{ id: 1, type: 'Main Game' }]), { status: 200 })
+        new Response(
+          JSON.stringify([
+            { id: 0, type: 'Main Game' },
+            { id: 1, type: 'DLC' },
+            { id: 3, type: 'Bundle' },
+            { id: 8, type: 'Remake' },
+            { id: 9, type: 'Remaster' },
+            { id: 11, type: 'Port' },
+          ]),
+          { status: 200 }
+        )
       );
     }
 
@@ -48,10 +58,11 @@ void test('discovery popular query uses game_type and excludes deprecated catego
 
   assert.equal(gameRequests.length, 1);
   const query = gameRequests[0] ?? '';
-  assert.match(query, /\bgame_type = \(1\)/);
+  // IGDB's "Main Game" is id 0; remakes and remasters may have a parent.
+  assert.match(query, /\bgame_type = \(0,8,9\)/);
+  assert.match(query, /\(parent_game = null \| game_type = \(8,9\)\)/);
   assert.doesNotMatch(query, /where[^;]*\bcategory\b/);
   assert.match(query, /sort total_rating_count desc;/);
-  assert.match(query, /parent_game = null/);
   assert.match(query, /version_parent = null/);
 });
 
@@ -566,4 +577,69 @@ void test('discovery similar fetch queries ids, keeps one preferred-platform row
     []
   );
   assert.equal(gameRequests.length, 1);
+});
+
+void test('discovery queries fall back to no type filter when IGDB types are unreadable or partial', async () => {
+  const gameRequests: string[] = [];
+  const gameTypeBodies: string[] = [];
+  const fetchMock: typeof fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('id.twitch.tv/oauth2/token')) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }), { status: 200 })
+      );
+    }
+    if (url.includes('/v4/game_types')) {
+      gameTypeBodies.push(typeof init?.body === 'string' ? init.body : '');
+      // First a malformed reply, then a partial list without Main Game.
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            gameTypeBodies.length === 1 ? { unexpected: true } : [{ id: 8, type: 'Remake' }]
+          ),
+          { status: 200 }
+        )
+      );
+    }
+    if (url.includes('/v4/games')) {
+      gameRequests.push(typeof init?.body === 'string' ? init.body : '');
+      return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    }
+    return Promise.resolve(new Response(null, { status: 404 }));
+  };
+  const client = new DiscoveryIgdbClient({
+    twitchClientId: 'client',
+    twitchClientSecret: 'secret',
+    requestTimeoutMs: 5_000,
+    maxRequestsPerSecond: 20,
+    fetchImpl: fetchMock,
+  });
+
+  await client.fetchDiscoveryCandidatesBySource({
+    source: 'recent',
+    poolSize: 1,
+    preferredPlatformIds: [],
+  });
+
+  const query = gameRequests[0] ?? '';
+  assert.doesNotMatch(query, /game_type/);
+  assert.match(query, /& parent_game = null &/);
+  assert.match(gameTypeBodies[0] ?? '', /limit 500;/);
+
+  // A list without Main Game must not turn into "remakes only".
+  const partial = new DiscoveryIgdbClient({
+    twitchClientId: 'client',
+    twitchClientSecret: 'secret',
+    requestTimeoutMs: 5_000,
+    maxRequestsPerSecond: 20,
+    fetchImpl: fetchMock,
+  });
+  await partial.fetchDiscoveryCandidatesBySource({
+    source: 'popular',
+    poolSize: 1,
+    preferredPlatformIds: [],
+  });
+  assert.equal(gameTypeBodies.length, 2);
+  assert.doesNotMatch(gameRequests[1] ?? '', /game_type/);
 });

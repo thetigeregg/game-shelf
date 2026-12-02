@@ -785,12 +785,11 @@ void test('service constructor can build default dependencies', () => {
   assert.ok(service);
 });
 
-void test('service discovery rebuild refreshes per-source pool, prunes, and enriches', async () => {
+void test('service discovery rebuild refreshes per-source pool and prunes', async () => {
   const upsertDiscoveryCalls: Array<{ source: string; rows: number }> = [];
   const pruneCalls: Array<{ source: string; keepKeys: string[] }> = [];
   const settingsWrites: Array<{ key: string; value: string }> = [];
   const fetchedSources: string[] = [];
-  let enrichCalls = 0;
 
   const catalogGame = sampleGame();
   const ratedLibraryGame: NormalizedGameRecord = {
@@ -900,13 +899,6 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
     },
   };
 
-  const discoveryEnrichmentService = {
-    enrichNow: (_params: { limit: number }) => {
-      enrichCalls += 1;
-      return Promise.resolve({ scanned: 0, updated: 0, skipped: 0 });
-    },
-  };
-
   const embeddingRepository = {
     listGameEmbeddings: () => Promise.resolve([]),
     upsertGameEmbeddings: () => Promise.resolve(undefined),
@@ -925,7 +917,6 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
       embeddingRepository: embeddingRepository as never,
       embeddingClient,
       discoveryClient: discoveryClient as never,
-      discoveryEnrichmentService: discoveryEnrichmentService as never,
       nowProvider: () => NOW,
     }
   );
@@ -970,7 +961,6 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
       (entry) => entry.key === 'recommendations.discovery.source_last_refreshed.recent'
     )
   );
-  assert.equal(enrichCalls, 1);
 });
 
 void test('service discovery rebuild skips source refresh when markers are fresh', async () => {

@@ -15,8 +15,19 @@ interface TokenCache {
   expiresAtMs: number;
 }
 
+/**
+ * IGDB game types Discovery accepts, the same rule as the popularity lists:
+ * main games, plus remakes and remasters (games of their own even though IGDB
+ * gives them the original as a parent). Ports, DLC, bundles and editions stay out.
+ */
+interface GameTypeFilter {
+  allowedIds: number[];
+  /** Allowed types that may have a parent game. */
+  parentAllowedIds: number[];
+}
+
 interface GameTypeCache {
-  mainGameTypeIds: number[];
+  filter: GameTypeFilter;
   expiresAtMs: number;
 }
 
@@ -74,7 +85,7 @@ interface GamesChunkParams {
   source: DiscoverySource;
   offset: number;
   limit: number;
-  mainGameTypeIds: number[];
+  gameTypes: GameTypeFilter;
   /** Only for the "similar" source: the IGDB ids to fetch and their seed weights. */
   ids?: number[];
   scoreById?: Map<string, number>;
@@ -112,10 +123,10 @@ export class DiscoveryIgdbClient {
     preferredPlatformIds: number[];
   }): Promise<DiscoveryCandidateRecord[]> {
     const targetSize = Math.max(1, params.poolSize);
-    const mainGameTypeIds = await this.getMainGameTypeIds();
+    const gameTypes = await this.getGameTypeFilter();
     const [popularGames, recentGames] = await Promise.all([
-      this.fetchBySource('popular', targetSize, mainGameTypeIds),
-      this.fetchBySource('recent', targetSize, mainGameTypeIds),
+      this.fetchBySource('popular', targetSize, gameTypes),
+      this.fetchBySource('recent', targetSize, gameTypes),
     ]);
 
     const merged = [...popularGames, ...recentGames];
@@ -147,8 +158,8 @@ export class DiscoveryIgdbClient {
     preferredPlatformIds: number[];
   }): Promise<DiscoveryCandidateRecord[]> {
     const targetSize = Math.max(1, params.poolSize);
-    const mainGameTypeIds = await this.getMainGameTypeIds();
-    const rows = await this.fetchBySource(params.source, targetSize, mainGameTypeIds);
+    const gameTypes = await this.getGameTypeFilter();
+    const rows = await this.fetchBySource(params.source, targetSize, gameTypes);
     const preferredSet = new Set(params.preferredPlatformIds);
 
     if (preferredSet.size === 0) {
@@ -179,7 +190,7 @@ export class DiscoveryIgdbClient {
       return [];
     }
 
-    const mainGameTypeIds = await this.getMainGameTypeIds();
+    const gameTypes = await this.getGameTypeFilter();
     const ids = [...scoreById.keys()].map(Number);
     const rows: DiscoveryCandidateRecord[] = [];
     for (let offset = 0; offset < ids.length; offset += IGDB_PAGE_SIZE) {
@@ -189,7 +200,7 @@ export class DiscoveryIgdbClient {
           source: 'similar',
           offset: 0,
           limit: chunk.length,
-          mainGameTypeIds,
+          gameTypes,
           ids: chunk,
           scoreById,
         }))
@@ -214,7 +225,7 @@ export class DiscoveryIgdbClient {
   private async fetchBySource(
     source: 'popular' | 'recent',
     desired: number,
-    mainGameTypeIds: number[]
+    gameTypes: GameTypeFilter
   ): Promise<DiscoveryCandidateRecord[]> {
     const candidates: DiscoveryCandidateRecord[] = [];
     let offset = 0;
@@ -224,7 +235,7 @@ export class DiscoveryIgdbClient {
         source,
         offset,
         limit: Math.min(IGDB_PAGE_SIZE, desired),
-        mainGameTypeIds,
+        gameTypes,
       });
       if (chunk.length === 0) {
         break;
@@ -249,7 +260,7 @@ export class DiscoveryIgdbClient {
       source: params.source,
       offset: params.offset,
       limit: params.limit,
-      mainGameTypeIds: params.mainGameTypeIds,
+      gameTypes: params.gameTypes,
       ids: params.ids,
     });
     let response: Response;
@@ -370,11 +381,11 @@ export class DiscoveryIgdbClient {
     return rows;
   }
 
-  private async getMainGameTypeIds(): Promise<number[]> {
+  private async getGameTypeFilter(): Promise<GameTypeFilter> {
     const now = Date.now();
 
     if (this.gameTypeCache && this.gameTypeCache.expiresAtMs > now) {
-      return this.gameTypeCache.mainGameTypeIds;
+      return this.gameTypeCache.filter;
     }
 
     const token = await this.getAccessToken();
@@ -389,7 +400,8 @@ export class DiscoveryIgdbClient {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'text/plain',
         },
-        body: 'fields id,type;',
+        // IGDB returns 10 rows unless told otherwise; there are about 15 types.
+        body: 'fields id,type; limit 500;',
       });
     } finally {
       lease.release();
@@ -412,29 +424,41 @@ export class DiscoveryIgdbClient {
     }
 
     const payload: unknown = await response.json();
-    const mainGameTypeIds = Array.isArray(payload)
-      ? payload
-          .map((entry) => {
-            if (!entry || typeof entry !== 'object') {
-              return null;
-            }
-
-            const type = (entry as RawGameType).type;
-            if (normalizeGameTypeLabel(type) !== 'main game') {
-              return null;
-            }
-
-            return parsePositiveInteger((entry as RawGameType).id);
-          })
-          .filter((id): id is number => id !== null)
-      : [];
+    const filter: GameTypeFilter = { allowedIds: [], parentAllowedIds: [] };
+    let sawMainGame = false;
+    for (const entry of Array.isArray(payload) ? payload : []) {
+      if (!entry || typeof entry !== 'object') {
+        continue;
+      }
+      // "Main Game" is id 0, so ids are checked as non-negative, not positive.
+      const id = (entry as RawGameType).id;
+      if (typeof id !== 'number' || !Number.isInteger(id) || id < 0) {
+        continue;
+      }
+      const label = normalizeGameTypeLabel((entry as RawGameType).type);
+      if (label === 'main game') {
+        sawMainGame = true;
+        filter.allowedIds.push(id);
+      } else if (label === 'remake' || label === 'remaster') {
+        filter.allowedIds.push(id);
+        filter.parentAllowedIds.push(id);
+      }
+    }
+    filter.allowedIds.sort((left, right) => left - right);
+    filter.parentAllowedIds.sort((left, right) => left - right);
+    // Never filter by a partial list: without "Main Game" in it, every
+    // ordinary game would be excluded. No filter is the safer failure.
+    if (!sawMainGame) {
+      filter.allowedIds = [];
+      filter.parentAllowedIds = [];
+    }
 
     this.gameTypeCache = {
-      mainGameTypeIds,
+      filter,
       expiresAtMs: now + GAME_TYPES_CACHE_TTL_MS,
     };
 
-    return mainGameTypeIds;
+    return filter;
   }
 
   private async getWebsiteTypeNames(token: string): Promise<ReadonlyMap<number, string>> {
@@ -569,21 +593,26 @@ function buildGamesQuery(params: {
   source: DiscoverySource;
   offset: number;
   limit: number;
-  mainGameTypeIds: number[];
+  gameTypes: GameTypeFilter;
   ids?: number[];
 }): string {
   const sortClause =
     params.source === 'popular' ? 'sort total_rating_count desc;' : 'sort first_release_date desc;';
   const recentMaxReleaseUnix =
     Math.floor(Date.now() / 1000) + RECENT_MAX_FUTURE_DAYS * 24 * 60 * 60;
-  const gameTypeClause =
-    params.mainGameTypeIds.length > 0 ? ` & game_type = (${params.mainGameTypeIds.join(',')})` : '';
+  const { allowedIds, parentAllowedIds } = params.gameTypes;
+  // If IGDB's type list could not be read, fall back to no type filter.
+  const gameTypeClause = allowedIds.length > 0 ? ` & game_type = (${allowedIds.join(',')})` : '';
+  const parentClause =
+    parentAllowedIds.length > 0
+      ? `(parent_game = null | game_type = (${parentAllowedIds.join(',')}))`
+      : 'parent_game = null';
   const sourceWhereClause =
     params.source === 'similar'
-      ? `where id = (${(params.ids ?? []).join(',')}) & platforms != null & parent_game = null & version_parent = null${gameTypeClause};`
+      ? `where id = (${(params.ids ?? []).join(',')}) & platforms != null & ${parentClause} & version_parent = null${gameTypeClause};`
       : params.source === 'popular'
-        ? `where total_rating_count != null & platforms != null & parent_game = null & version_parent = null${gameTypeClause};`
-        : `where first_release_date != null & first_release_date <= ${String(recentMaxReleaseUnix)} & platforms != null & parent_game = null & version_parent = null${gameTypeClause} & (total_rating_count >= ${String(RECENT_MIN_RATING_COUNT)} | aggregated_rating_count >= ${String(RECENT_MIN_RATING_COUNT)});`;
+        ? `where total_rating_count != null & platforms != null & ${parentClause} & version_parent = null${gameTypeClause};`
+        : `where first_release_date != null & first_release_date <= ${String(recentMaxReleaseUnix)} & platforms != null & ${parentClause} & version_parent = null${gameTypeClause} & (total_rating_count >= ${String(RECENT_MIN_RATING_COUNT)} | aggregated_rating_count >= ${String(RECENT_MIN_RATING_COUNT)});`;
 
   return [
     'fields id,name,summary,storyline,first_release_date,platforms.id,platforms.name,',

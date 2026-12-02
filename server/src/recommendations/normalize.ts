@@ -43,7 +43,7 @@ export function normalizeDbGameRow(row: DbGameRow): NormalizedGameRecord | null 
     platformIgdbId,
     title: normalizeNonEmptyString(payload['title']) ?? igdbGameId,
     listType,
-    discoverySource: normalizeDiscoverySource(payload['discoverySource']),
+    ...normalizeDiscoverySources(payload['discoverySources'], payload['discoverySource']),
     status: normalizeStatus(payload['status']),
     rating: normalizeRating(payload['rating']),
     createdAt: normalizeIsoDate(payload['createdAt']),
@@ -158,6 +158,20 @@ function normalizeStatus(value: unknown): NormalizedGameRecord['status'] {
   }
 
   return null;
+}
+
+function normalizeDiscoverySources(
+  list: unknown,
+  single: unknown
+): Pick<NormalizedGameRecord, 'discoverySource' | 'discoverySources'> {
+  const sources = [
+    ...new Set(
+      (Array.isArray(list) ? list : [single])
+        .map(normalizeDiscoverySource)
+        .filter((source): source is DiscoverySource => source !== null)
+    ),
+  ];
+  return { discoverySource: sources.at(0) ?? null, discoverySources: sources };
 }
 
 function normalizeDiscoverySource(value: unknown): DiscoverySource | null {

@@ -203,7 +203,7 @@ export class ExplorePage implements OnInit {
   ];
   readonly laneOptionsDiscovery: Array<{ value: RecommendationLaneKey; label: string }> = [
     { value: 'blended', label: 'Blended' },
-    { value: 'popular', label: 'Popular' },
+    { value: 'popular', label: 'All-time favorites' },
     { value: 'recent', label: 'Recent' },
   ];
   readonly exploreModeOptions: Array<{
@@ -651,7 +651,7 @@ export class ExplorePage implements OnInit {
 
   getLaneDescription(): string {
     if (this.selectedTarget === 'DISCOVERY' && this.selectedLaneKey === 'popular') {
-      return 'Popular prioritizes proven, high-signal games from your discovery feed.';
+      return 'All-time favorites are the most-rated games on IGDB, picked for your taste.';
     }
 
     if (this.selectedTarget === 'DISCOVERY' && this.selectedLaneKey === 'recent') {
@@ -659,7 +659,7 @@ export class ExplorePage implements OnInit {
     }
 
     if (this.selectedTarget === 'DISCOVERY' && this.selectedLaneKey === 'blended') {
-      return 'Blended combines popular and recent games with a few similar to your favorites.';
+      return 'Blended mixes all-time favorites and recent games with a few similar to games you rated highly.';
     }
 
     if (this.selectedLaneKey === 'hiddenGems') {

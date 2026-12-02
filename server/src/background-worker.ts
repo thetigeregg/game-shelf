@@ -313,7 +313,6 @@ async function main(): Promise<void> {
     {
       embeddingClient,
       discoveryClient: discoveryIgdbClient,
-      discoveryEnrichmentService,
     }
   );
   const metadataEnrichmentRepository = new MetadataEnrichmentRepository(pool);

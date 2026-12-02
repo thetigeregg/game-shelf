@@ -855,10 +855,10 @@ void test('runOnce refreshes existing game payloads before recomputing scores', 
       );
       assert.ok(sql.includes("IN ('collection', 'wishlist')"));
       // Rows the user doesn't own drop the legacy IGDB `rating`.
-      assert.ok(sql.includes("THEN (g.payload - 'rating') || typed.payload"));
+      assert.ok(sql.includes("THEN (g.payload - 'rating' - typed.cleared) || typed.payload"));
       assert.ok(
         sql.includes(
-          "ELSE (g.payload - 'rating') || (typed.payload - '{coverUrl,coverSource,customCoverUrl}'::text[])"
+          "ELSE (g.payload - 'rating' - typed.cleared)\n                || (typed.payload - '{coverUrl,coverSource,customCoverUrl}'::text[])"
         )
       );
       assert.ok(payload.includes('"total_rating_count":115'));
@@ -869,6 +869,10 @@ void test('runOnce refreshes existing game payloads before recomputing scores', 
       assert.ok(payload.includes('"parentGame":null'));
       assert.ok(payload.includes('"version_parent":null'));
       assert.ok(payload.includes('"versionParent":null'));
+      assert.equal(
+        params?.[3],
+        JSON.stringify(['parent_game', 'parentGame', 'version_parent', 'versionParent'])
+      );
       assert.ok(payload.includes('"gameType":"main_game"'));
       assert.ok(!payload.includes('"platform":"PC"'));
       assert.ok(!payload.includes('"platformIgdbId":6'));

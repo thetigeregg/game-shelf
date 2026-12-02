@@ -626,8 +626,13 @@ export class PopularityIngestService {
     gameMap: Map<string, WorkerGameItem>,
     queryable: Queryable
   ): Promise<void> {
-    const pendingRows: Array<{ igdbGameId: string; platformId: number; payload: string }> = [];
-    const serializedPayloads = new Map<string, string>();
+    const pendingRows: Array<{
+      igdbGameId: string;
+      platformId: number;
+      payload: string;
+      cleared: string;
+    }> = [];
+    const serializedPayloads = new Map<string, { payload: string; cleared: string }>();
 
     for (const pair of existingGamePlatforms) {
       const item = gameMap.get(pair.gameId);
@@ -635,16 +640,20 @@ export class PopularityIngestService {
         continue;
       }
 
-      let payload = serializedPayloads.get(pair.gameId);
-      if (!payload) {
-        payload = JSON.stringify(buildGameRefreshPayload(item));
-        serializedPayloads.set(pair.gameId, payload);
+      let serialized = serializedPayloads.get(pair.gameId);
+      if (!serialized) {
+        const payload = buildGameRefreshPayload(item);
+        serialized = {
+          payload: JSON.stringify(payload),
+          cleared: JSON.stringify(clearedIgdbFields(payload)),
+        };
+        serializedPayloads.set(pair.gameId, serialized);
       }
 
       pendingRows.push({
         igdbGameId: item.igdbGameId,
         platformId: pair.platformId,
-        payload,
+        ...serialized,
       });
     }
 
@@ -659,14 +668,15 @@ export class PopularityIngestService {
 
       for (let index = 0; index < batch.length; index += 1) {
         const row = batch[index];
-        const base = index * 3;
+        const base = index * 4;
         const gameIdPlaceholder = String(base + 1);
         const platformIdPlaceholder = String(base + 2);
         const payloadPlaceholder = String(base + 3);
+        const clearedPlaceholder = String(base + 4);
         valueClauses.push(
-          `($${gameIdPlaceholder}, $${platformIdPlaceholder}, $${payloadPlaceholder}::jsonb)`
+          `($${gameIdPlaceholder}, $${platformIdPlaceholder}, $${payloadPlaceholder}::jsonb, $${clearedPlaceholder}::jsonb)`
         );
-        values.push(row.igdbGameId, row.platformId, row.payload);
+        values.push(row.igdbGameId, row.platformId, row.payload, row.cleared);
       }
 
       await queryable.query(
@@ -675,17 +685,20 @@ export class PopularityIngestService {
           SELECT
             v.igdb_game_id::text AS igdb_game_id,
             v.platform_igdb_id::integer AS platform_igdb_id,
-            jsonb_strip_nulls(v.payload::jsonb) AS payload
+            jsonb_strip_nulls(v.payload::jsonb) AS payload,
+            ARRAY(SELECT jsonb_array_elements_text(v.cleared::jsonb)) AS cleared
           FROM (
             VALUES ${valueClauses.join(', ')}
-          ) AS v(igdb_game_id, platform_igdb_id, payload)
+          ) AS v(igdb_game_id, platform_igdb_id, payload, cleared)
         ),
         -- Games the user has added to their collection/wishlist own their cover
         -- choice (coverUrl/coverSource/customCoverUrl), which may deliberately
         -- point at TheGamesDB, and their own star rating (rating). Only
         -- discovery-pool rows (never user-curated) get their cover from this
         -- feed. On rows the user doesn't own, rating can only be IGDB's score
-        -- from before it moved to igdbRating, so it is dropped.
+        -- from before it moved to igdbRating, so it is dropped, and so are the
+        -- IGDB fields it no longer has a value for. Library and wishlist rows
+        -- keep theirs.
         merged AS (
           SELECT
             g.igdb_game_id,
@@ -693,10 +706,11 @@ export class PopularityIngestService {
             g.payload AS current_payload,
             CASE
               WHEN COALESCE(g.payload ->> 'listType', '') = 'discovery'
-                THEN (g.payload - 'rating') || typed.payload
+                THEN (g.payload - 'rating' - typed.cleared) || typed.payload
               WHEN COALESCE(g.payload ->> 'listType', '') IN ('collection', 'wishlist')
                 THEN g.payload || (typed.payload - '{coverUrl,coverSource,customCoverUrl,rating}'::text[])
-              ELSE (g.payload - 'rating') || (typed.payload - '{coverUrl,coverSource,customCoverUrl}'::text[])
+              ELSE (g.payload - 'rating' - typed.cleared)
+                || (typed.payload - '{coverUrl,coverSource,customCoverUrl}'::text[])
             END AS next_payload
           FROM games AS g
           INNER JOIN typed
@@ -1087,6 +1101,31 @@ function buildGamePayload(
  * wishlist rows `rating` is the user's own 1-5 star rating, and this payload is
  * merged over the stored one.
  */
+/**
+ * Fields only IGDB sets. When IGDB no longer has a value (a game delayed to TBA
+ * loses its date, a wrong parent link is removed), a refresh clears the stored
+ * one instead of keeping it forever.
+ */
+const IGDB_CLEARABLE_FIELDS = [
+  'releaseDate',
+  'releaseYear',
+  'first_release_date',
+  'hypes',
+  'parent_game',
+  'parentGame',
+  'version_parent',
+  'versionParent',
+] as const;
+
+function clearedIgdbFields(payload: Record<string, unknown>): string[] {
+  const cleared: string[] = IGDB_CLEARABLE_FIELDS.filter((field) => payload[field] === null);
+  // The feeds also read a date stored as firstReleaseDate.
+  if (payload['first_release_date'] === null) {
+    cleared.push('firstReleaseDate');
+  }
+  return cleared;
+}
+
 function buildGameRefreshPayload(item: WorkerGameItem): Record<string, unknown> {
   return {
     title: item.title,

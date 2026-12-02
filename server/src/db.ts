@@ -13,33 +13,17 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (igdb_game_id, platform_igdb_id)
   );
   `,
+  // Feeds are scored in game_popularity_feed_scores; this column and its
+  // indexes were the old per-game score.
+  `
+  DROP INDEX IF EXISTS games_first_release_date_popularity_idx;
+  `,
+  `
+  DROP INDEX IF EXISTS games_popularity_score_idx;
+  `,
   `
   ALTER TABLE games
-  ADD COLUMN IF NOT EXISTS popularity_score NUMERIC;
-  `,
-  `
-  CREATE INDEX IF NOT EXISTS games_popularity_score_idx
-  ON games (popularity_score DESC NULLS LAST);
-  `,
-  `
-  CREATE INDEX IF NOT EXISTS games_first_release_date_popularity_idx
-  ON games (
-    (
-      COALESCE(
-        CASE
-          WHEN BTRIM(COALESCE(payload->>'first_release_date', '')) ~ '^[0-9]+$'
-          THEN (BTRIM(payload->>'first_release_date'))::bigint
-          ELSE NULL
-        END,
-        CASE
-          WHEN BTRIM(COALESCE(payload->>'firstReleaseDate', '')) ~ '^[0-9]+$'
-          THEN (BTRIM(payload->>'firstReleaseDate'))::bigint
-          ELSE NULL
-        END
-      )
-    )
-  )
-  WHERE popularity_score IS NOT NULL;
+  DROP COLUMN IF EXISTS popularity_score;
   `,
   `
   CREATE TABLE IF NOT EXISTS tags (

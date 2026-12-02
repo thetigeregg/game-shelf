@@ -16,7 +16,6 @@ import { EmbeddingRepository } from './embedding-repository.js';
 import { DiscoveryCandidateRecord, DiscoveryIgdbClient } from './discovery-igdb-client.js';
 import { buildDiscoveryRecommendationLanes } from './discovery-lanes.js';
 import { buildSimilarDiscoverySeeds } from './discovery-similar.js';
-import { DiscoveryEnrichmentService } from './discovery-enrichment-service.js';
 import { RecommendationRepository } from './repository.js';
 import { parseRecommendationRuntimeMode, RECOMMENDATION_RUNTIME_MODES } from './runtime.js';
 import {
@@ -97,7 +96,6 @@ export interface RecommendationServiceDependencies {
   embeddingClient?: EmbeddingClient;
   nowProvider?: () => number;
   discoveryClient?: DiscoveryIgdbClient;
-  discoveryEnrichmentService?: DiscoveryEnrichmentService;
 }
 
 export type RebuildAttemptResult =
@@ -185,7 +183,6 @@ export class RecommendationService implements RecommendationServiceApi {
   private readonly embeddingRepository: EmbeddingRepository;
   private readonly embeddingClient: EmbeddingClient;
   private readonly discoveryClient: DiscoveryIgdbClient;
-  private readonly discoveryEnrichmentService: DiscoveryEnrichmentService | null;
   private readonly nowProvider: () => number;
 
   constructor(
@@ -211,7 +208,6 @@ export class RecommendationService implements RecommendationServiceApi {
         requestTimeoutMs: this.options.discoveryIgdbRequestTimeoutMs,
         maxRequestsPerSecond: this.options.discoveryIgdbMaxRequestsPerSecond,
       });
-    this.discoveryEnrichmentService = dependencies.discoveryEnrichmentService ?? null;
   }
 
   async rebuild(params: {
@@ -1049,7 +1045,7 @@ export class RecommendationService implements RecommendationServiceApi {
       });
     }
 
-    await this.refreshSimilarDiscoverySource({
+    const similarRewritten = await this.refreshSimilarDiscoverySource({
       client,
       force: force || feedsRewritten,
       games,
@@ -1057,11 +1053,11 @@ export class RecommendationService implements RecommendationServiceApi {
       excludedGameIds: strictExcludedGameIds,
     });
 
-    if (this.discoveryEnrichmentService) {
-      await this.discoveryEnrichmentService.enrichNow({
-        limit: this.options.discoveryPoolSize,
-        queryable: client,
-      });
+    // HLTB and Metacritic lookups take long enough (45 s timeout each) to hold
+    // up every rebuild behind this one, so they run as a background job. That
+    // job rebuilds Discovery once it has added data.
+    if (feedsRewritten || similarRewritten) {
+      await this.repository.enqueueDiscoveryEnrichmentAfterPoolChange();
     }
   }
 
@@ -1078,7 +1074,7 @@ export class RecommendationService implements RecommendationServiceApi {
     games: NormalizedGameRecord[];
     preferredPlatformIds: number[];
     excludedGameIds: Set<string>;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const { client, force, games, preferredPlatformIds, excludedGameIds } = params;
     const refreshMarkerKey = 'recommendations.discovery.source_last_refreshed.similar';
     const seedHashKey = 'recommendations.discovery.similar_seed_hash';
@@ -1099,7 +1095,7 @@ export class RecommendationService implements RecommendationServiceApi {
     const seedsChanged = (await this.repository.getSetting(seedHashKey, client)) !== seedHash;
 
     if (!force && !stale && !seedsChanged) {
-      return;
+      return false;
     }
 
     let fetched: DiscoveryCandidateRecord[];
@@ -1118,7 +1114,7 @@ export class RecommendationService implements RecommendationServiceApi {
         settingKey: seedHashKey,
         settingValue: '',
       });
-      return;
+      return false;
     }
 
     // By game, not platform: ranking dedupes by game, so a second platform row
@@ -1152,6 +1148,7 @@ export class RecommendationService implements RecommendationServiceApi {
     ]) {
       await this.repository.upsertSetting({ queryable: client, settingKey, settingValue });
     }
+    return true;
   }
 
   private isStale(run: RecommendationRunSummary): boolean {

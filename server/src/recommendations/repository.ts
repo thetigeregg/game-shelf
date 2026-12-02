@@ -657,6 +657,25 @@ export class RecommendationRepository {
     );
   }
 
+  /**
+   * Queues the background enrichment job (HLTB, Metacritic) for the Discovery
+   * pool instead of running it inside a rebuild. Its own queue key keeps a
+   * waiting scheduled run from swallowing the rebuild-afterwards flag.
+   */
+  async enqueueDiscoveryEnrichmentAfterPoolChange(): Promise<{ jobId: number; deduped: boolean }> {
+    return this.backgroundJobs.enqueue({
+      jobType: 'discovery_enrichment_run',
+      payload: {
+        requestedAt: new Date().toISOString(),
+        requestedBy: 'discovery-pool-refresh',
+        rebuildDiscoveryAfter: true,
+      },
+      dedupeKey: 'discovery-enrichment:after-pool-change',
+      priority: 95,
+      maxAttempts: 3,
+    });
+  }
+
   async enqueueRecommendationRebuildJob(params: {
     target: RecommendationTarget;
     force: boolean;

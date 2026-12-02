@@ -230,3 +230,34 @@ void test(
     });
   }
 );
+
+void test(
+  'real postgres: a pool change queues one enrichment job that asks for a rebuild',
+  realPostgres,
+  async () => {
+    await withSchema(async (client) => {
+      // The job queue queries its pool directly; route that through this test's
+      // connection, which holds the test schema (the pool has one connection).
+      const repository = new RecommendationRepository({
+        query: (text: string, values?: unknown[]) => client.query(text, values),
+      } as never);
+      const first = await repository.enqueueDiscoveryEnrichmentAfterPoolChange();
+      const second = await repository.enqueueDiscoveryEnrichmentAfterPoolChange();
+      // A scheduled run waiting in the queue must not absorb it.
+      await client.query(
+        `INSERT INTO background_jobs (job_type, dedupe_key, payload, status, priority, attempts, max_attempts, available_at, created_at, updated_at)
+       VALUES ('discovery_enrichment_run', 'discovery-enrichment:run', '{}'::jsonb, 'pending', 95, 0, 3, NOW(), NOW(), NOW())`
+      );
+
+      assert.equal(first.deduped, false);
+      assert.equal(second.deduped, true);
+      assert.equal(second.jobId, first.jobId);
+      const jobs = await client.query<{ dedupe_key: string; payload: Record<string, unknown> }>(
+        "SELECT dedupe_key, payload FROM background_jobs WHERE job_type = 'discovery_enrichment_run' ORDER BY id"
+      );
+      assert.equal(jobs.rows.length, 2);
+      assert.equal(jobs.rows[0]?.dedupe_key, 'discovery-enrichment:after-pool-change');
+      assert.equal(jobs.rows[0]?.payload['rebuildDiscoveryAfter'], true);
+    });
+  }
+);

@@ -785,12 +785,12 @@ void test('service constructor can build default dependencies', () => {
   assert.ok(service);
 });
 
-void test('service discovery rebuild refreshes per-source pool, prunes, and enriches', async () => {
+void test('service discovery rebuild refreshes per-source pool, prunes, and queues enrichment', async () => {
   const upsertDiscoveryCalls: Array<{ source: string; rows: number }> = [];
   const pruneCalls: Array<{ source: string; keepKeys: string[] }> = [];
   const settingsWrites: Array<{ key: string; value: string }> = [];
   const fetchedSources: string[] = [];
-  let enrichCalls = 0;
+  let enrichmentJobs = 0;
 
   const catalogGame = sampleGame();
   const ratedLibraryGame: NormalizedGameRecord = {
@@ -836,6 +836,10 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
     finalizeRunSuccess: () => Promise.resolve(undefined),
     markRunFailed: () => Promise.resolve(),
     getDiscoveryPoolLatestUpdatedAt: () => Promise.resolve(null),
+    enqueueDiscoveryEnrichmentAfterPoolChange: () => {
+      enrichmentJobs += 1;
+      return Promise.resolve({ jobId: 1, deduped: false });
+    },
     getSetting: (key: string) => {
       if (key.startsWith('recommendations.discovery.source_last_refreshed.')) {
         return Promise.resolve('1970-01-01T00:00:00.000Z');
@@ -900,13 +904,6 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
     },
   };
 
-  const discoveryEnrichmentService = {
-    enrichNow: (_params: { limit: number }) => {
-      enrichCalls += 1;
-      return Promise.resolve({ scanned: 0, updated: 0, skipped: 0 });
-    },
-  };
-
   const embeddingRepository = {
     listGameEmbeddings: () => Promise.resolve([]),
     upsertGameEmbeddings: () => Promise.resolve(undefined),
@@ -925,7 +922,6 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
       embeddingRepository: embeddingRepository as never,
       embeddingClient,
       discoveryClient: discoveryClient as never,
-      discoveryEnrichmentService: discoveryEnrichmentService as never,
       nowProvider: () => NOW,
     }
   );
@@ -970,12 +966,14 @@ void test('service discovery rebuild refreshes per-source pool, prunes, and enri
       (entry) => entry.key === 'recommendations.discovery.source_last_refreshed.recent'
     )
   );
-  assert.equal(enrichCalls, 1);
+  // Lookups run as a background job, not inside the rebuild.
+  assert.equal(enrichmentJobs, 1);
 });
 
 void test('service discovery rebuild skips source refresh when markers are fresh', async () => {
   let discoveryFetchCalls = 0;
   let similarFetchCalls = 0;
+  let enrichmentJobs = 0;
   const similarKeepKeys: string[][] = [];
   const settings = new Map<string, string>();
   const games: NormalizedGameRecord[] = [
@@ -1012,6 +1010,10 @@ void test('service discovery rebuild skips source refresh when markers are fresh
     finalizeRunSuccess: () => Promise.resolve(undefined),
     markRunFailed: () => Promise.resolve(),
     getDiscoveryPoolLatestUpdatedAt: () => Promise.resolve(null),
+    enqueueDiscoveryEnrichmentAfterPoolChange: () => {
+      enrichmentJobs += 1;
+      return Promise.resolve({ jobId: 1, deduped: false });
+    },
     getSetting: (key: string) => {
       if (key.startsWith('recommendations.discovery.source_last_refreshed.')) {
         return Promise.resolve(new Date(NOW).toISOString());
@@ -1078,6 +1080,8 @@ void test('service discovery rebuild skips source refresh when markers are fresh
   await service.rebuild({ target: 'DISCOVERY', force: false });
   assert.equal(similarFetchCalls, 2);
   assert.equal(discoveryFetchCalls, 0);
+  // One job per similar refresh, none for the run where nothing changed.
+  assert.equal(enrichmentJobs, 2);
   // Written on both refreshes, even though the second fetch is unchanged.
   assert.deepEqual(similarKeepKeys, [['50::6'], ['50::6']]);
 });

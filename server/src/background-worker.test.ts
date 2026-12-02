@@ -6,6 +6,7 @@ import {
   readBackgroundWorkerMode,
   readDiscoveryEnrichmentApiBaseUrl,
   readDiscoveryEnrichmentGameKeys,
+  shouldRebuildDiscoveryAfterEnrichment,
   readPositiveIntegerEnv,
   shouldRunPricingRefreshPhase,
   stringOrEmpty,
@@ -314,5 +315,19 @@ void test('resolvePriceFetchedAtMs prefers a newer PlayStation Store attempt ove
       'playstation_store'
     ),
     Date.parse(attemptedAt)
+  );
+});
+
+void test('only enrichment queued by a pool change, and that added data, rebuilds Discovery', () => {
+  const flagged = { rebuildDiscoveryAfter: true };
+  assert.equal(shouldRebuildDiscoveryAfterEnrichment(flagged, { updated: 3 }), true);
+  assert.equal(shouldRebuildDiscoveryAfterEnrichment(flagged, { updated: 0 }), false);
+  // Another run held the enrichment lock.
+  assert.equal(shouldRebuildDiscoveryAfterEnrichment(flagged, null), false);
+  // Scheduled and admin runs never rebuild.
+  assert.equal(shouldRebuildDiscoveryAfterEnrichment({}, { updated: 3 }), false);
+  assert.equal(
+    shouldRebuildDiscoveryAfterEnrichment({ rebuildDiscoveryAfter: 'yes' }, { updated: 3 }),
+    false
   );
 });

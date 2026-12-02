@@ -21,12 +21,10 @@ import { registerSteamPricesRoute } from './steam-prices.js';
 import { registerPlayStationStorePricesRoute } from './playstation-store-prices.js';
 import { registerNintendoEshopPricesRoute } from './nintendo-eshop-prices.js';
 import { OpenAiEmbeddingClient } from './recommendations/embedding-client.js';
-import { DiscoveryEnrichmentService } from './recommendations/discovery-enrichment-service.js';
 import { DiscoveryIgdbClient } from './recommendations/discovery-igdb-client.js';
 import { RecommendationRepository } from './recommendations/repository.js';
 import { registerRecommendationRoutes } from './recommendations/routes.js';
 import { RecommendationService } from './recommendations/service.js';
-import { MetadataEnrichmentIgdbClient } from './metadata-enrichment/igdb-client.js';
 import { ensureMiddieRegistered } from './middleware.js';
 import { proxyMetadataToWorker } from './metadata.js';
 import { registerManualRoutes } from './manuals.js';
@@ -88,30 +86,6 @@ async function main(): Promise<void> {
     requestTimeoutMs: config.recommendationsDiscoveryIgdbRequestTimeoutMs,
     maxRequestsPerSecond: config.recommendationsDiscoveryIgdbMaxRequestsPerSecond,
   });
-  const metadataEnrichmentClient = new MetadataEnrichmentIgdbClient({
-    twitchClientId: config.twitchClientId,
-    twitchClientSecret: config.twitchClientSecret,
-    requestTimeoutMs: config.igdbMetadataEnrichRequestTimeoutMs,
-  });
-  const discoveryEnrichmentServiceOptions = {
-    enabled: config.recommendationsDiscoveryEnrichEnabled,
-    startupDelayMs: config.recommendationsDiscoveryEnrichStartupDelayMs,
-    intervalMinutes: config.recommendationsDiscoveryEnrichIntervalMinutes,
-    maxGamesPerRun: config.recommendationsDiscoveryEnrichMaxGamesPerRun,
-    requestTimeoutMs: config.recommendationsDiscoveryEnrichRequestTimeoutMs,
-    apiBaseUrl: `http://127.0.0.1:${String(config.port)}`,
-    maxAttempts: config.recommendationsDiscoveryEnrichMaxAttempts,
-    backoffBaseMinutes: config.recommendationsDiscoveryEnrichBackoffBaseMinutes,
-    backoffMaxHours: config.recommendationsDiscoveryEnrichBackoffMaxHours,
-    rearmAfterDays: config.recommendationsDiscoveryEnrichRearmAfterDays,
-    rearmRecentReleaseYears: config.recommendationsDiscoveryEnrichRearmRecentReleaseYears,
-  };
-  const discoveryEnrichmentService = new DiscoveryEnrichmentService(
-    recommendationRepository,
-    discoveryEnrichmentServiceOptions,
-    () => Date.now(),
-    metadataEnrichmentClient
-  );
   const recommendationService = new RecommendationService(
     recommendationRepository,
     {
@@ -158,7 +132,6 @@ async function main(): Promise<void> {
     {
       embeddingClient,
       discoveryClient: discoveryIgdbClient,
-      discoveryEnrichmentService,
     }
   );
 

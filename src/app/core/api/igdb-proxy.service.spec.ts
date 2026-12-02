@@ -542,6 +542,59 @@ describe('IgdbProxyService', () => {
     await expect(duringCooldown).rejects.toThrow(/Rate limit exceeded/);
   });
 
+  it('searches series by name and normalizes the results', async () => {
+    const promise = firstValueFrom(service.searchSeries(' metal gear '));
+    httpMock.expectOne(`${environment.gameApiBaseUrl}/v1/series?q=metal%20gear`).flush({
+      items: [
+        { igdbCollectionId: 44, name: ' Metal Gear ', gameCount: 16 },
+        { igdbCollectionId: 45, name: 'No count' },
+        { igdbCollectionId: 0, name: 'Bad id' },
+        { igdbCollectionId: 46, name: ' ' },
+        null,
+      ],
+    });
+
+    await expect(promise).resolves.toEqual([
+      { igdbCollectionId: 44, name: 'Metal Gear', gameCount: 16 },
+      { igdbCollectionId: 45, name: 'No count', gameCount: 0 },
+    ]);
+  });
+
+  it('skips HTTP for short searches and empty lookups', async () => {
+    await expect(firstValueFrom(service.searchSeries(' m '))).resolves.toEqual([]);
+    await expect(firstValueFrom(service.lookupSeries([0, -1, 1.5]))).resolves.toEqual([]);
+    httpMock.expectNone((request) => request.url.endsWith('/v1/series'));
+  });
+
+  it('looks up series names by deduped ids and maps failures', async () => {
+    const promise = firstValueFrom(service.lookupSeries([12, 44, 12]));
+    httpMock
+      .expectOne(`${environment.gameApiBaseUrl}/v1/series?ids=12,44`)
+      .flush({ items: 'not a list' });
+    await expect(promise).resolves.toEqual([]);
+
+    const failed = firstValueFrom(service.lookupSeries([12]));
+    httpMock
+      .expectOne(`${environment.gameApiBaseUrl}/v1/series?ids=12`)
+      .flush({}, { status: 500, statusText: 'Server Error' });
+    await expect(failed).rejects.toThrow('Unable to load series.');
+
+    const limited = firstValueFrom(service.searchSeries('zelda'));
+    httpMock.expectOne(`${environment.gameApiBaseUrl}/v1/series?q=zelda`).flush(
+      {},
+      {
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: new HttpHeaders({ 'Retry-After': '5' }),
+      }
+    );
+    await expect(limited).rejects.toThrow('Rate limit exceeded. Retry after 5s.');
+
+    const duringCooldown = firstValueFrom(service.lookupSeries([12]));
+    httpMock.expectNone(`${environment.gameApiBaseUrl}/v1/series?ids=12`);
+    await expect(duringCooldown).rejects.toThrow(/Rate limit exceeded/);
+  });
+
   it('rejects invalid IGDB game ids before HTTP call', async () => {
     await expect(firstValueFrom(service.getGameById('abc'))).rejects.toThrow(
       'Unable to refresh game metadata.'

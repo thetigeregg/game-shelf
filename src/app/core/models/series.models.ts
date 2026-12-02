@@ -15,6 +15,13 @@ export interface SeriesCatalogGame {
   versionParentIgdbId: string | null;
 }
 
+/** A series without its games, from a search or a lookup by ids. */
+export interface SeriesSummary {
+  igdbCollectionId: number;
+  name: string;
+  gameCount: number;
+}
+
 export interface SeriesCatalog {
   igdbCollectionId: number;
   name: string;

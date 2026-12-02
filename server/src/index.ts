@@ -220,6 +220,15 @@ async function main(): Promise<void> {
       handler: proxyMetadataToWorker,
     });
 
+    // Series search (?q=) and name lookup (?ids=) for the Series picker. Uncached: one call
+    // per picker open or search, and series names rarely matter beyond the moment.
+    app.route({
+      method: 'GET',
+      url: '/v1/series',
+      config: applyRouteRateLimit('search_read'),
+      handler: proxyMetadataToWorker,
+    });
+
     app.route({
       method: 'GET',
       url: '/v1/platforms',

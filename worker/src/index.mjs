@@ -1875,6 +1875,61 @@ export function normalizeIgdbSeries(collection, games) {
   return { igdbCollectionId, name, games: normalizedGames };
 }
 
+const IGDB_SERIES_SEARCH_LIMIT = 20;
+// One lookup covers the series of a whole library; IGDB caps a query at 500 rows.
+const IGDB_SERIES_LOOKUP_LIMIT = 500;
+
+function normalizeSeriesLookupIds(url) {
+  const raw = url.searchParams.get('ids');
+  if (raw === null) {
+    return null;
+  }
+
+  const ids = raw
+    .split(',')
+    .map((value) => value.trim())
+    .filter((value) => /^\d+$/.test(value))
+    .map((value) => Number.parseInt(value, 10))
+    .filter((value) => Number.isSafeInteger(value) && value > 0);
+  return [...new Set(ids)].slice(0, IGDB_SERIES_LOOKUP_LIMIT);
+}
+
+/** A series without its games, for search results and name lookups. */
+export function normalizeIgdbSeriesSummary(collection) {
+  const igdbCollectionId = Number(collection?.id);
+  const name = typeof collection?.name === 'string' ? collection.name.trim() : '';
+
+  if (!Number.isInteger(igdbCollectionId) || igdbCollectionId <= 0 || name.length === 0) {
+    return null;
+  }
+
+  return {
+    igdbCollectionId,
+    name,
+    gameCount: Array.isArray(collection.games) ? collection.games.length : 0,
+  };
+}
+
+async function listIgdbSeries({ query, ids }, env, token, fetchImpl, nowMs) {
+  const where =
+    ids !== null
+      ? `where id = (${ids.join(',')}); limit ${String(ids.length)};`
+      : `where name ~ *"${escapeQuery(query)}"*; sort name asc; limit ${String(IGDB_SERIES_SEARCH_LIMIT)};`;
+  const collections = await postIgdbQuery(
+    'collections',
+    `fields id,name,games; ${where}`,
+    'series_list',
+    env,
+    token,
+    fetchImpl,
+    nowMs
+  );
+
+  return collections
+    .map((collection) => normalizeIgdbSeriesSummary(collection))
+    .filter((summary) => summary !== null);
+}
+
 async function fetchIgdbSeriesById(seriesId, env, token, fetchImpl, nowMs) {
   const collections = await postIgdbQuery(
     'collections',
@@ -1927,6 +1982,7 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
   const isGameByIdPath = gameId !== null;
   const seriesId = normalizeSeriesIdFromPath(url.pathname);
   const isSeriesByIdPath = seriesId !== null;
+  const isSeriesListPath = url.pathname === '/v1/series';
   const isBoxArtSearchRoute = isBoxArtSearchPath(url.pathname);
   const debugHttp = shouldLogHttp(env, url);
   const loggedFetch = createLoggedFetch(fetchImpl, debugHttp);
@@ -1936,6 +1992,7 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
     !isPlatformListPath &&
     !isGameByIdPath &&
     !isSeriesByIdPath &&
+    !isSeriesListPath &&
     !isBoxArtSearchRoute
   ) {
     return jsonResponse({ error: 'Not found' }, 404);
@@ -1949,10 +2006,26 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
     }
   }
 
+  const seriesLookupIds = isSeriesListPath ? normalizeSeriesLookupIds(url) : null;
+  if (isSeriesListPath) {
+    if (seriesLookupIds !== null) {
+      if (seriesLookupIds.length === 0) {
+        return jsonResponse({ items: [] }, 200);
+      }
+    } else if (normalizeSearchQuery(url).length < 2) {
+      return jsonResponse({ error: 'Query must be at least 2 characters.' }, 400);
+    }
+  }
+
   const nowMs = now();
   const ipAddress =
     request.headers.get('CF-Connecting-IP') ?? request.headers.get('x-forwarded-for') ?? 'unknown';
-  const isIgdbRoute = isGameSearchPath || isPlatformListPath || isGameByIdPath || isSeriesByIdPath;
+  const isIgdbRoute =
+    isGameSearchPath ||
+    isPlatformListPath ||
+    isGameByIdPath ||
+    isSeriesByIdPath ||
+    isSeriesListPath;
   try {
     await getLocalRequestLimiter(env, { now }).acquire({ scopeKey: ipAddress });
   } catch (error) {
@@ -2006,6 +2079,17 @@ export async function handleRequest(request, env, fetchImpl = fetch, options = {
       const platformIgdbId = normalizePlatformIgdbIdQuery(url);
 
       const items = await searchIgdb(query, platformIgdbId, env, token, loggedFetch, nowMs);
+      return jsonResponse({ items }, 200);
+    }
+
+    if (isSeriesListPath) {
+      const items = await listIgdbSeries(
+        { query: normalizeSearchQuery(url), ids: seriesLookupIds },
+        env,
+        token,
+        loggedFetch,
+        nowMs
+      );
       return jsonResponse({ items }, 200);
     }
 

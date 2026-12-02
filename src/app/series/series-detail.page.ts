@@ -1,0 +1,250 @@
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject } from '@angular/core';
+import { AsyncPipe, NgClass } from '@angular/common';
+import { ActivatedRoute, Router } from '@angular/router';
+import {
+  ActionSheetController,
+  AlertController,
+  IonBackButton,
+  IonBadge,
+  IonButton,
+  IonButtons,
+  IonContent,
+  IonHeader,
+  IonIcon,
+  IonItem,
+  IonLabel,
+  IonList,
+  IonPopover,
+  IonProgressBar,
+  IonSpinner,
+  IonThumbnail,
+  IonTitle,
+  IonToggle,
+  IonToolbar,
+} from '@ionic/angular';
+import { addIcons } from 'ionicons';
+import {
+  bookmark,
+  calendarOutline,
+  ellipsisHorizontal,
+  eyeOffOutline,
+  imageOutline,
+  pause,
+  play,
+  refresh,
+  trashBin,
+  trophy,
+} from 'ionicons/icons';
+import { combineLatest } from 'rxjs';
+import { map, switchMap } from 'rxjs/operators';
+import type { GameStatus } from '../core/models/game.models';
+import type { SeriesTimelineEntry } from '../core/models/series.models';
+import { SeriesService } from '../core/services/series.service';
+import {
+  OPEN_GAME_PLATFORM_QUERY_PARAM,
+  OPEN_GAME_QUERY_PARAM,
+} from '../core/utils/open-game-query-params';
+import {
+  SeriesDataService,
+  type SeriesLibrarySnapshot,
+  type SeriesOverview,
+} from './series-data.service';
+import {
+  SERIES_STATUS_OPTIONS,
+  getSeriesEntryLibraryLabel,
+  getSeriesEntryYearLabel,
+  getSeriesStatusColor,
+  getSeriesStatusIcon,
+  getSeriesStatusLabel,
+} from './series-status-display';
+
+addIcons({
+  bookmark,
+  calendarOutline,
+  ellipsisHorizontal,
+  eyeOffOutline,
+  imageOutline,
+  pause,
+  play,
+  refresh,
+  trashBin,
+  trophy,
+});
+
+@Component({
+  selector: 'app-series-detail-page',
+  templateUrl: './series-detail.page.html',
+  styleUrls: ['./series-detail.page.scss'],
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    AsyncPipe,
+    NgClass,
+    IonHeader,
+    IonToolbar,
+    IonButtons,
+    IonBackButton,
+    IonTitle,
+    IonButton,
+    IonIcon,
+    IonContent,
+    IonList,
+    IonItem,
+    IonLabel,
+    IonThumbnail,
+    IonBadge,
+    IonProgressBar,
+    IonSpinner,
+    IonPopover,
+    IonToggle,
+  ],
+})
+export class SeriesDetailPage {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly seriesDataService = inject(SeriesDataService);
+  private readonly seriesService = inject(SeriesService);
+  private readonly actionSheetController = inject(ActionSheetController);
+  private readonly alertController = inject(AlertController);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
+  /** Session-only: hidden games are a peek, not a setting. */
+  showHidden = false;
+  isActionsPopoverOpen = false;
+  actionsPopoverEvent: Event | undefined;
+
+  readonly vm$ = this.route.paramMap.pipe(
+    map((params) => params.get('id') ?? ''),
+    switchMap((id) =>
+      combineLatest([this.seriesDataService.watchList(id), this.seriesDataService.library$])
+    ),
+    map(([overview, library]) => ({ overview, library }))
+  );
+
+  getVisibleEntries(overview: SeriesOverview): SeriesTimelineEntry[] {
+    const entries = overview.timeline?.entries ?? [];
+    return this.showHidden ? entries : entries.filter((entry) => entry.visible);
+  }
+
+  getHiddenCount(overview: SeriesOverview): number {
+    return overview.timeline?.entries.filter((entry) => !entry.visible).length ?? 0;
+  }
+
+  getProgressValue(overview: SeriesOverview): number {
+    const timeline = overview.timeline;
+    return timeline && timeline.totalCount > 0 ? timeline.finishedCount / timeline.totalCount : 0;
+  }
+
+  getEntryClasses(entry: SeriesTimelineEntry): Record<string, boolean> {
+    return {
+      'entry-next-up': entry.state === 'nextUp',
+      'entry-dropped': entry.state === 'dropped',
+      'entry-upcoming': entry.state === 'upcoming',
+      'entry-hidden': !entry.visible,
+    };
+  }
+
+  getYearLabel(entry: SeriesTimelineEntry): string {
+    return getSeriesEntryYearLabel(entry);
+  }
+
+  getLibraryLabel(entry: SeriesTimelineEntry): string {
+    return getSeriesEntryLibraryLabel(entry);
+  }
+
+  getStatusIcon(status: GameStatus): string {
+    return getSeriesStatusIcon(status);
+  }
+
+  getStatusColor(status: GameStatus): string {
+    return getSeriesStatusColor(status);
+  }
+
+  getStatusLabel(status: GameStatus): string {
+    return getSeriesStatusLabel(status);
+  }
+
+  openActions(event: Event): void {
+    this.actionsPopoverEvent = event;
+    this.isActionsPopoverOpen = true;
+  }
+
+  closeActions(): void {
+    this.isActionsPopoverOpen = false;
+  }
+
+  onShowHiddenChange(checked: boolean): void {
+    this.showHidden = checked;
+  }
+
+  retry(overview: SeriesOverview): void {
+    if (overview.list.igdbCollectionId !== null) {
+      this.seriesDataService.reloadCatalog(overview.list.igdbCollectionId);
+    }
+  }
+
+  /** Library games open their detail; other games get the timeline's own status picker. */
+  async onEntryClick(entry: SeriesTimelineEntry, library: SeriesLibrarySnapshot): Promise<void> {
+    const target = this.seriesDataService.getLibraryTarget(library, entry.igdbGameId);
+    if (target) {
+      await this.router.navigate(['/tabs', target.listType], {
+        queryParams: {
+          [OPEN_GAME_QUERY_PARAM]: entry.igdbGameId,
+          [OPEN_GAME_PLATFORM_QUERY_PARAM]: target.platformIgdbId,
+        },
+      });
+      return;
+    }
+    await this.openStatusPicker(entry);
+  }
+
+  async openStatusPicker(entry: SeriesTimelineEntry): Promise<void> {
+    const current = entry.statusSource === 'timeline' ? entry.status : null;
+    const sheet = await this.actionSheetController.create({
+      header: entry.title,
+      subHeader: 'Not in your library. Status is kept in this timeline.',
+      buttons: [
+        ...SERIES_STATUS_OPTIONS.map((option) => ({
+          text: option.value === current ? `${option.label} ✓` : option.label,
+          handler: () => {
+            this.seriesService.setTimelineStatus(entry.igdbGameId, option.value);
+          },
+        })),
+        ...(current
+          ? [
+              {
+                text: 'Clear Status',
+                role: 'destructive',
+                handler: () => {
+                  this.seriesService.setTimelineStatus(entry.igdbGameId, null);
+                },
+              },
+            ]
+          : []),
+        { text: 'Cancel', role: 'cancel' },
+      ],
+    });
+    await sheet.present();
+  }
+
+  async confirmStopTracking(overview: SeriesOverview): Promise<void> {
+    this.isActionsPopoverOpen = false;
+    this.changeDetector.markForCheck();
+    const alert = await this.alertController.create({
+      header: 'Stop tracking?',
+      message: `${overview.name} and your changes to it will be removed. Game statuses stay.`,
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        {
+          text: 'Stop Tracking',
+          role: 'destructive',
+          handler: () => {
+            this.seriesService.deleteList(overview.list.id);
+            void this.router.navigate(['/tabs/series'], { replaceUrl: true });
+          },
+        },
+      ],
+    });
+    await alert.present();
+  }
+}

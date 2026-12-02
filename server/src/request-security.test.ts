@@ -171,6 +171,7 @@ void test('server route inventory remains audited and mutating routes require au
     { method: 'GET', path: '/v1/playstation-store/prices' },
     { method: 'GET', path: '/v1/roms/resolve' },
     { method: 'GET', path: '/v1/roms/search' },
+    { method: 'GET', path: '/v1/series' },
     { method: 'GET', path: '/v1/series/:id' },
     { method: 'GET', path: '/v1/steam/prices' },
     { method: 'POST', path: '/v1/background-jobs/replay' },

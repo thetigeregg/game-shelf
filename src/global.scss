@@ -156,3 +156,8 @@ ion-fab.detail-shortcuts-fab.detail-shortcuts-fab-entering {
     --border-radius: 0;
   }
 }
+
+// Series detail actions: wide enough for "Show hidden games (n)".
+ion-popover.series-actions-popover {
+  --width: 280px;
+}

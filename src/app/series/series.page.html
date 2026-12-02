@@ -1,0 +1,61 @@
+<ion-header [translucent]="true">
+  <ion-toolbar>
+    <ion-title>Series</ion-title>
+    <ion-buttons slot="end">
+      <ion-button aria-label="Track a series" (click)="openPicker()">
+        <ion-icon slot="icon-only" name="add"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content [fullscreen]="true">
+  @if (overviews$ | async; as overviews) {
+    @if (overviews.length > 0) {
+      <ion-list lines="full">
+        @for (overview of overviews; track overview.list.id) {
+          <ion-item button detail="true" [routerLink]="['/tabs/series', overview.list.id]">
+            <ion-thumbnail slot="start" class="series-cover">
+              @if (getCoverUrl(overview); as coverUrl) {
+                <img [src]="coverUrl" alt="" loading="lazy" />
+              } @else {
+                <ion-icon name="albums" aria-hidden="true"></ion-icon>
+              }
+            </ion-thumbnail>
+            <ion-label>
+              <h2>{{ overview.name }}</h2>
+              <p class="series-next-up">{{ getNextUpLabel(overview) }}</p>
+              @if (overview.timeline) {
+                <div class="series-progress">
+                  <ion-progress-bar [value]="getProgressValue(overview)"></ion-progress-bar>
+                  <span>{{ getProgressLabel(overview) }}</span>
+                </div>
+              } @else if (overview.loading) {
+                <ion-spinner name="dots" class="series-loading"></ion-spinner>
+              }
+            </ion-label>
+          </ion-item>
+        }
+      </ion-list>
+    } @else {
+      <div class="series-empty">
+        <ion-icon name="albums" aria-hidden="true"></ion-icon>
+        <h2>Play through a series in order</h2>
+        <p>Track a series to see its games by release date and what to play next.</p>
+        <ion-button (click)="openPicker()">
+          <ion-icon slot="start" name="add"></ion-icon>
+          Track a Series
+        </ion-button>
+      </div>
+    }
+  }
+
+  <ion-modal [isOpen]="isPickerOpen" (didDismiss)="onPickerDidDismiss()">
+    <ng-template>
+      <app-series-track-picker
+        (tracked)="onTracked($event)"
+        (dismissed)="closePicker()"
+      ></app-series-track-picker>
+    </ng-template>
+  </ion-modal>
+</ion-content>

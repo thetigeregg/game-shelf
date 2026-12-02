@@ -977,6 +977,75 @@ test('normalizeIgdbSeries keeps a game whose IGDB release date is out of range, 
   );
 });
 
+test('series search returns matching series with game counts', async () => {
+  resetCaches();
+
+  const { stub, calls } = createSeriesFetchStub({
+    collectionsBody: [
+      { id: 12, name: ' Metal Gear ', games: [375, 380, 385] },
+      { id: 340, name: 'Metal Gear Solid' },
+      { id: 0, name: 'Bad' },
+    ],
+  });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/series?q=metal%20%22gear'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(
+    calls.collectionBodies[0],
+    'fields id,name,games; where name ~ *"metal \\"gear"*; sort name asc; limit 20;'
+  );
+  assert.deepEqual((await response.json()).items, [
+    { igdbCollectionId: 12, name: 'Metal Gear', gameCount: 3 },
+    { igdbCollectionId: 340, name: 'Metal Gear Solid', gameCount: 0 },
+  ]);
+});
+
+test('series lookup by ids dedupes and validates ids', async () => {
+  resetCaches();
+
+  const { stub, calls } = createSeriesFetchStub({
+    collectionsBody: [{ id: 12, name: 'Metal Gear', games: [1] }],
+  });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/series?ids=12,abc,12,%20340%20,0'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(calls.collectionBodies[0], 'fields id,name,games; where id = (12,340); limit 2;');
+  assert.deepEqual((await response.json()).items, [
+    { igdbCollectionId: 12, name: 'Metal Gear', gameCount: 1 },
+  ]);
+});
+
+test('series list endpoint skips IGDB for empty lookups and rejects short searches', async () => {
+  resetCaches();
+
+  const { stub, calls } = createSeriesFetchStub({});
+
+  const empty = await handleRequest(
+    new Request('https://worker.example/v1/series?ids=x'),
+    env,
+    stub
+  );
+  assert.equal(empty.status, 200);
+  assert.deepEqual((await empty.json()).items, []);
+
+  const short = await handleRequest(new Request('https://worker.example/v1/series?q=m'), env, stub);
+  assert.equal(short.status, 400);
+
+  const missing = await handleRequest(new Request('https://worker.example/v1/series'), env, stub);
+  assert.equal(missing.status, 400);
+  assert.equal(calls.collectionBodies.length, 0);
+});
+
 test('normalizeIgdbSeries returns null without a usable id and name', () => {
   assert.equal(normalizeIgdbSeries({ id: 0, name: 'Zero' }, []), null);
   assert.equal(normalizeIgdbSeries({ id: 5, name: ' ' }, []), null);

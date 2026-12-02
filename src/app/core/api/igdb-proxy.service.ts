@@ -28,7 +28,7 @@ import {
   PopularityFeedType,
   PriceSource,
 } from '../models/game.models';
-import type { SeriesCatalog, SeriesCatalogGame } from '../models/series.models';
+import type { SeriesCatalog, SeriesCatalogGame, SeriesSummary } from '../models/series.models';
 import { GameSearchApi } from './game-search-api';
 import { PLATFORM_CATALOG } from '../data/platform-catalog';
 import {
@@ -54,6 +54,10 @@ interface GameByIdResponse {
 
 interface SeriesByIdResponse {
   item?: unknown;
+}
+
+interface SeriesListResponse {
+  items?: unknown;
 }
 
 interface BoxArtSearchResponse {
@@ -271,6 +275,49 @@ export class IgdbProxyService implements GameSearchApi {
         }
 
         return throwError(() => new Error('Unable to refresh game metadata.'));
+      })
+    );
+  }
+
+  /** IGDB series whose name contains the query. */
+  searchSeries(query: string): Observable<SeriesSummary[]> {
+    const normalized = query.trim();
+    if (normalized.length < 2) {
+      return of([]);
+    }
+    return this.listSeries(
+      new HttpParams({ encoder: IgdbProxyService.STRICT_HTTP_PARAM_ENCODER }).set('q', normalized)
+    );
+  }
+
+  /** Names and game counts for series ids, e.g. every series in the library. */
+  lookupSeries(igdbCollectionIds: readonly number[]): Observable<SeriesSummary[]> {
+    const ids = [...new Set(igdbCollectionIds.filter((id) => Number.isSafeInteger(id) && id > 0))];
+    if (ids.length === 0) {
+      return of([]);
+    }
+    return this.listSeries(new HttpParams().set('ids', ids.join(',')));
+  }
+
+  private listSeries(params: HttpParams): Observable<SeriesSummary[]> {
+    const cooldownError = this.createCooldownErrorIfActive();
+    if (cooldownError) {
+      return throwError(() => cooldownError);
+    }
+
+    return this.httpClient.get<SeriesListResponse>(this.seriesByIdBaseUrl, { params }).pipe(
+      map((response) =>
+        (Array.isArray(response.items) ? response.items : [])
+          .map((item) => this.normalizeSeriesSummary(item))
+          .filter((item): item is SeriesSummary => item !== null)
+      ),
+      catchError((error: unknown) => {
+        const rateLimitError = this.toRateLimitError(error);
+        if (rateLimitError) {
+          return throwError(() => rateLimitError);
+        }
+
+        return throwError(() => new Error('Unable to load series.'));
       })
     );
   }
@@ -1470,6 +1517,34 @@ export class IgdbProxyService implements GameSearchApi {
     }
 
     return null;
+  }
+
+  private normalizeSeriesSummary(value: unknown): SeriesSummary | null {
+    if (!value || typeof value !== 'object') {
+      return null;
+    }
+
+    const item = value as Record<string, unknown>;
+    const igdbCollectionId = item['igdbCollectionId'];
+    const name = typeof item['name'] === 'string' ? item['name'].trim() : '';
+    if (
+      typeof igdbCollectionId !== 'number' ||
+      !Number.isSafeInteger(igdbCollectionId) ||
+      igdbCollectionId <= 0 ||
+      name.length === 0
+    ) {
+      return null;
+    }
+
+    const gameCount = item['gameCount'];
+    return {
+      igdbCollectionId,
+      name,
+      gameCount:
+        typeof gameCount === 'number' && Number.isInteger(gameCount) && gameCount > 0
+          ? gameCount
+          : 0,
+    };
   }
 
   private normalizeSeriesCatalog(value: unknown, igdbCollectionId: number): SeriesCatalog | null {

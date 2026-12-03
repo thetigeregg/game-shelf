@@ -162,6 +162,9 @@
                   </div>
                   <ion-label class="entry-label">
                     <h2 class="entry-title">{{ entry.title }}</h2>
+                    @if (getPlatformLabel(entry, vm.library); as platformLabel) {
+                      <p class="entry-platforms">{{ platformLabel }}</p>
+                    }
                     <p>
                       {{ getYearLabel(entry) }}
                       @if (getHiddenReason(entry); as hiddenReason) {

@@ -237,6 +237,7 @@ describe('Series pages', () => {
   });
 
   afterEach(() => {
+    changeDetectorMock.detectChanges.mockReset();
     queryParams = {};
     TestBed.resetTestingModule();
     vi.clearAllMocks();
@@ -562,9 +563,38 @@ describe('Series pages', () => {
 
         page.openFilteredList('wishlist', { kind: 'genre', value: 'Tactical' });
 
+        expect(changeDetectorMock.detectChanges).toHaveBeenCalled();
         expect(routerMock.navigate).toHaveBeenCalledWith(['/tabs', 'wishlist'], {
           queryParams: { filterKind: 'genre', filterValue: 'Tactical' },
         });
+      });
+
+      it('makes a quick second tap wait for a new list too', async () => {
+        const page = createWithLists();
+        const library = libraryWith('collection');
+
+        const first = page.onEntryClick(entry({ inCollection: true }), library);
+        const second = page.onEntryClick(entry({ inCollection: true }), library);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(lists.collection.openGameDetail).not.toHaveBeenCalled();
+
+        await Promise.all([first, second]);
+        expect(changeDetectorMock.detectChanges).toHaveBeenCalledTimes(1);
+        expect(lists.collection.openGameDetail).toHaveBeenCalledTimes(2);
+      });
+
+      it('logs a library that fails to load and opens nothing', async () => {
+        gameShelfMock.watchList.mockReturnValue(throwError(() => new Error('db')));
+        const page = createWithLists();
+
+        await page.onEntryClick(entry({ inCollection: true }), libraryWith('collection'));
+
+        expect(lists.collection.openGameDetail).not.toHaveBeenCalled();
+        expect(debugLogMock.error).toHaveBeenCalledWith(
+          'series.library_detail.load_failed',
+          expect.objectContaining({ listType: 'collection', igdbGameId: '1' })
+        );
       });
 
       it('opens nothing for a library entry that is gone', async () => {

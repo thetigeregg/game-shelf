@@ -1777,6 +1777,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   private closeGameDetailModalInternal(): void {
+    if (this.detailOnly) {
+      // No list prunes the cache here: it would keep every game opened for the page's life.
+      this.clearDetailGamePayloadCache();
+    }
     this.cancelGameDetailFabEntrance();
     this.isGameDetailModalOpen = false;
     this.isGameDetailFabVisible = false;

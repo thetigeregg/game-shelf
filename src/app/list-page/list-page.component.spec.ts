@@ -515,36 +515,54 @@ describe('ListPageComponent', () => {
     });
   });
 
-  it('filters by a metadata link tapped on another tab, then clears the query state', () => {
+  it('filters by a metadata link tapped on another tab, then clears the query state', async () => {
     const component = createComponent();
     const navigateSpy = vi.spyOn(routerMock, 'navigate');
-    const apply = (kind: string | null, value: string | null): void => {
+    const snapshot = routeMock.snapshot as { queryParamMap?: ReturnType<typeof convertToParamMap> };
+    const apply = (kind: string | null, value: string | null): Promise<void> =>
       (
         component as unknown as {
-          applyMetadataFilterFromQueryParams(kind: string | null, value: string | null): void;
+          applyMetadataFilterFromQueryParams(
+            kind: string | null,
+            value: string | null
+          ): Promise<void>;
         }
       ).applyMetadataFilterFromQueryParams(kind, value);
-    };
     component.listSearchQuery = 'active';
     component.listSearchQueryInput = 'active';
+    snapshot.queryParamMap = convertToParamMap({ filterKind: 'developer', filterValue: 'Konami' });
 
-    apply(null, null);
-    expect(navigateSpy).not.toHaveBeenCalled();
+    try {
+      await apply(null, null);
+      expect(navigateSpy).not.toHaveBeenCalled();
 
-    apply('developer', ' Konami ');
-    expect(component.filters.developers).toEqual(['Konami']);
-    expect(component.listSearchQuery).toBe('');
-    expect(navigateSpy).toHaveBeenCalledWith([], {
-      relativeTo: routeMock,
-      queryParams: { filterKind: null, filterValue: null },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+      // The filter applies at once; the params are cleared once the page has entered.
+      const pending = apply('developer', ' Konami ');
+      expect(component.filters.developers).toEqual(['Konami']);
+      expect(component.listSearchQuery).toBe('');
+      await Promise.resolve();
+      expect(navigateSpy).not.toHaveBeenCalled();
+      component.ionViewDidEnter();
+      await pending;
+      expect(navigateSpy).toHaveBeenCalledWith([], {
+        relativeTo: routeMock,
+        queryParams: { filterKind: null, filterValue: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
 
-    // A bad link still cleans up, without touching the filters.
-    apply('platform', 'Switch');
-    expect(component.filters.developers).toEqual(['Konami']);
-    expect(navigateSpy).toHaveBeenCalledTimes(2);
+      // A bad link still cleans up, without touching the filters.
+      await apply('platform', 'Switch');
+      expect(component.filters.developers).toEqual(['Konami']);
+      expect(navigateSpy).toHaveBeenCalledTimes(2);
+
+      // Params another navigation already replaced are left alone.
+      snapshot.queryParamMap = convertToParamMap({});
+      await apply('genre', 'RPG');
+      expect(navigateSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      delete snapshot.queryParamMap;
+    }
   });
 
   it('ignores invalid or incompatible stored views', async () => {

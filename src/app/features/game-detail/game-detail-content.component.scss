@@ -168,15 +168,24 @@
 
 // Tinted with the status's own color, like the priority chip.
 .detail-status-chip-set {
-  border-color: color-mix(in srgb, var(--detail-status-color) 50%, transparent);
-  background: color-mix(in srgb, var(--detail-status-color) 14%, transparent);
+  border-color: color-mix(
+    in srgb,
+    var(--detail-status-color, var(--ion-color-primary)) 50%,
+    transparent
+  );
+  background: color-mix(
+    in srgb,
+    var(--detail-status-color, var(--ion-color-primary)) 14%,
+    transparent
+  );
 }
 
 .detail-status-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--detail-status-color);
+  // An unknown status from storage has no color of its own.
+  background: var(--detail-status-color, var(--ion-color-primary));
 }
 
 .detail-priority-chip-set {

@@ -50,7 +50,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { asapScheduler, combineLatest, firstValueFrom } from 'rxjs';
 import { filter, map, observeOn, switchMap, take } from 'rxjs/operators';
-import type { GameStatus, ListType } from '../core/models/game.models';
+import type { GameEntry, GameStatus, ListType } from '../core/models/game.models';
 import type {
   SeriesGameVisibility,
   SeriesTimeline,
@@ -167,6 +167,8 @@ export class SeriesDetailPage {
    * its editors, through a detail-only list, so the user stays on the Series tab.
    */
   libraryDetailListTypes: ReadonlySet<ListType> = new Set();
+  /** Resolves once a list's detail can open; every tap waits on it, a second quick one too. */
+  private readonly libraryDetailReady = new Map<ListType, Promise<void>>();
   @ViewChild('collectionDetail') private collectionDetail?: GameListComponent;
   @ViewChild('wishlistDetail') private wishlistDetail?: GameListComponent;
   /** Games new when the list was opened: they keep their badge until it is opened again. */
@@ -434,11 +436,21 @@ export class SeriesDetailPage {
     igdbGameId: string,
     platformIgdbId: number
   ): Promise<void> {
-    const games = await firstValueFrom(this.gameShelfService.watchList(listType));
-    const game = games.find(
-      (candidate) =>
-        candidate.igdbGameId === igdbGameId && candidate.platformIgdbId === platformIgdbId
-    );
+    let game: GameEntry | undefined;
+    try {
+      const games = await firstValueFrom(this.gameShelfService.watchList(listType));
+      game = games.find(
+        (candidate) =>
+          candidate.igdbGameId === igdbGameId && candidate.platformIgdbId === platformIgdbId
+      );
+    } catch (error: unknown) {
+      this.debugLogService.error('series.library_detail.load_failed', {
+        listType,
+        igdbGameId,
+        error,
+      });
+      return;
+    }
     if (!game) {
       this.debugLogService.trace('series.library_detail.not_found', {
         listType,
@@ -447,23 +459,34 @@ export class SeriesDetailPage {
       });
       return;
     }
-    if (!this.libraryDetailListTypes.has(listType)) {
-      this.libraryDetailListTypes = new Set([...this.libraryDetailListTypes, listType]);
-      this.changeDetector.detectChanges();
-      // Ionic ignores a modal opened in the frame it was created in, and it would then stay
-      // closed for good: the list's open flag is already set, so later taps change nothing.
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => {
-          resolve();
-        })
-      );
-    }
+    await this.ensureLibraryDetailList(listType);
     const list = listType === 'collection' ? this.collectionDetail : this.wishlistDetail;
     list?.openGameDetail(game);
   }
 
+  /** Renders a list's detail the first time it is needed. */
+  private ensureLibraryDetailList(listType: ListType): Promise<void> {
+    let ready = this.libraryDetailReady.get(listType);
+    if (!ready) {
+      this.libraryDetailListTypes = new Set([...this.libraryDetailListTypes, listType]);
+      this.changeDetector.detectChanges();
+      // Ionic ignores a modal opened in the frame it was created in, and it would then stay
+      // closed for good: the list's open flag is already set, so later taps change nothing.
+      ready = new Promise<void>((resolve) =>
+        requestAnimationFrame(() => {
+          resolve();
+        })
+      );
+      this.libraryDetailReady.set(listType, ready);
+    }
+    return ready;
+  }
+
   /** A developer, series, genre... link in a library game's detail: its list, filtered by it. */
   openFilteredList(listType: ListType, selection: MetadataFilterSelection): void {
+    // The list has just closed its detail. Ionic stops checking this page once it navigates
+    // away, so the close has to reach the modal first or the detail stays over the next tab.
+    this.changeDetector.detectChanges();
     void this.router.navigate(['/tabs', listType], {
       queryParams: {
         [METADATA_FILTER_KIND_QUERY_PARAM]: selection.kind,

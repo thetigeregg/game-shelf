@@ -166,16 +166,17 @@
   font-size: 1rem;
 }
 
+// Tinted with the status's own color, like the priority chip.
 .detail-status-chip-set {
-  border-color: rgba(var(--ion-color-primary-rgb), 0.5);
-  background: rgba(var(--ion-color-primary-rgb), 0.14);
+  border-color: color-mix(in srgb, var(--detail-status-color) 50%, transparent);
+  background: color-mix(in srgb, var(--detail-status-color) 14%, transparent);
 }
 
 .detail-status-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--ion-color-primary);
+  background: var(--detail-status-color);
 }
 
 .detail-priority-chip-set {

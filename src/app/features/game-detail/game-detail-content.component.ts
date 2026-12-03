@@ -63,6 +63,7 @@ import {
   normalizeGamePriority,
   resolveEffectiveGamePriority,
 } from '../../core/utils/game-priority.util';
+import { findGameStatusDisplay } from '../../core/utils/game-status-display.util';
 import { canOpenMetadataFilter } from './game-detail-metadata.utils';
 import { DetailMediaSlideComponent } from './detail-media-slide.component';
 import { toDetailMediaRenderUrl } from './detail-media-url.utils';
@@ -562,6 +563,11 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
     }
 
     return this.statusOptions.find((option) => option.value === status)?.label ?? status;
+  }
+
+  /** The status's own color, as on list rows; null without a status. */
+  get statusColor(): string | null {
+    return findGameStatusDisplay(this.statusValue)?.color ?? null;
   }
 
   get statusSelectValue(): GameStatus | typeof NO_STATUS_VALUE {

@@ -200,6 +200,7 @@ import {
   normalizeGamePriority,
   resolveEffectiveGamePriority,
 } from '../../core/utils/game-priority.util';
+import { getGameStatusColor, getGameStatusIcon } from '../../core/utils/game-status-display.util';
 import { isNativePlatform } from '../../core/utils/native-platform.util';
 import { addIcons } from 'ionicons';
 import {
@@ -404,8 +405,6 @@ export class GameListComponent implements OnChanges, OnDestroy {
   @Input() groupBy: GameGroupByField = 'none';
   /** Only the game detail and its editors: another tab opens library games through it. */
   @Input() detailOnly = false;
-  /** Detail's developer, series, genre and other links filter this list; off without one. */
-  @Input() allowMetadataFilterLinks = true;
   @Output() platformOptionsChange = new EventEmitter<string[]>();
   @Output() collectionOptionsChange = new EventEmitter<string[]>();
   @Output() gameTypeOptionsChange = new EventEmitter<GameType[]>();
@@ -3899,62 +3898,12 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   getStatusIconName(game: GameEntry): string | null {
     const status = normalizeGameStatus(game.status);
-
-    if (status === 'playing') {
-      return 'play';
-    }
-
-    if (status === 'dropped') {
-      return 'trash-bin';
-    }
-
-    if (status === 'completed') {
-      return 'trophy';
-    }
-
-    if (status === 'wantToPlay') {
-      return 'bookmark';
-    }
-
-    if (status === 'paused') {
-      return 'pause';
-    }
-
-    if (status === 'replay') {
-      return 'refresh';
-    }
-
-    return null;
+    return status ? getGameStatusIcon(status) : null;
   }
 
   getStatusIconColor(game: GameEntry): string {
     const status = normalizeGameStatus(game.status);
-
-    if (status === 'playing') {
-      return '#2dd36f';
-    }
-
-    if (status === 'dropped') {
-      return '#7f8c8d';
-    }
-
-    if (status === 'completed') {
-      return '#d4af37';
-    }
-
-    if (status === 'wantToPlay') {
-      return '#2196f3';
-    }
-
-    if (status === 'paused') {
-      return '#8b5a2b';
-    }
-
-    if (status === 'replay') {
-      return '#7e57c2';
-    }
-
-    return 'var(--ion-color-medium)';
+    return status ? getGameStatusColor(status) : 'var(--ion-color-medium)';
   }
 
   canSetPriority(game: GameEntry): boolean {

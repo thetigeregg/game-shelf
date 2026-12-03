@@ -1,75 +1,77 @@
-@if (groupedView$ | async; as groupedView) {
-  @if (!groupedView.grouped && groupedView.totalCount > 0) {
-    <cdk-virtual-scroll-viewport
-      class="game-list-virtual-viewport"
-      style="height: 100%; width: 100%"
-      [itemSize]="virtualRowHeight"
-      [minBufferPx]="virtualMinBufferPx"
-      [maxBufferPx]="virtualMaxBufferPx"
-    >
-      <ion-list>
-        <ng-container
-          *cdkVirtualFor="
-            let game of groupedView.sections[0]?.games || [];
-            trackBy: trackByExternalId
-          "
-        >
+@if (!detailOnly) {
+  @if (groupedView$ | async; as groupedView) {
+    @if (!groupedView.grouped && groupedView.totalCount > 0) {
+      <cdk-virtual-scroll-viewport
+        class="game-list-virtual-viewport"
+        style="height: 100%; width: 100%"
+        [itemSize]="virtualRowHeight"
+        [minBufferPx]="virtualMinBufferPx"
+        [maxBufferPx]="virtualMaxBufferPx"
+      >
+        <ion-list>
           <ng-container
-            *ngTemplateOutlet="gameRowTemplate; context: { $implicit: game }"
-          ></ng-container>
-        </ng-container>
+            *cdkVirtualFor="
+              let game of groupedView.sections[0]?.games || [];
+              trackBy: trackByExternalId
+            "
+          >
+            <ng-container
+              *ngTemplateOutlet="gameRowTemplate; context: { $implicit: game }"
+            ></ng-container>
+          </ng-container>
+        </ion-list>
+      </cdk-virtual-scroll-viewport>
+    }
+    @if (!groupedView.grouped && groupedView.totalCount === 0) {
+      <ion-list>
+        <ion-item lines="none">
+          <ion-label color="medium">No games match current filters.</ion-label>
+        </ion-item>
       </ion-list>
-    </cdk-virtual-scroll-viewport>
+    }
+    @if (groupedView.grouped && groupedView.totalCount > 0) {
+      <ion-accordion-group
+        [multiple]="true"
+        [value]="expandedSectionKeys"
+        (ionChange)="onGroupedAccordionChange($event)"
+      >
+        @for (section of groupedView.sections; track trackBySectionKey($index, section)) {
+          <ion-accordion [value]="section.key">
+            <ion-item slot="header" color="light">
+              <ion-label>
+                <div class="group-header-title">{{ section.title }}</div>
+                <div class="group-header-subtitle">
+                  {{ getGroupCountLabel(section.games.length) }}
+                </div>
+              </ion-label>
+            </ion-item>
+            <div slot="content">
+              @if (isSectionRendered(section.key)) {
+                <div class="group-section-content">
+                  <ion-list>
+                    @for (game of section.games; track trackByExternalId($index, game)) {
+                      <ng-container
+                        *ngTemplateOutlet="gameRowTemplate; context: { $implicit: game }"
+                      ></ng-container>
+                    }
+                  </ion-list>
+                </div>
+              }
+            </div>
+          </ion-accordion>
+        }
+      </ion-accordion-group>
+    }
+    @if (groupedView.grouped && groupedView.totalCount === 0) {
+      <ion-list>
+        <ion-item lines="none">
+          <ion-label color="medium">No games match current filters.</ion-label>
+        </ion-item>
+      </ion-list>
+    }
   }
-  @if (!groupedView.grouped && groupedView.totalCount === 0) {
-    <ion-list>
-      <ion-item lines="none">
-        <ion-label color="medium">No games match current filters.</ion-label>
-      </ion-item>
-    </ion-list>
-  }
-  @if (groupedView.grouped && groupedView.totalCount > 0) {
-    <ion-accordion-group
-      [multiple]="true"
-      [value]="expandedSectionKeys"
-      (ionChange)="onGroupedAccordionChange($event)"
-    >
-      @for (section of groupedView.sections; track trackBySectionKey($index, section)) {
-        <ion-accordion [value]="section.key">
-          <ion-item slot="header" color="light">
-            <ion-label>
-              <div class="group-header-title">{{ section.title }}</div>
-              <div class="group-header-subtitle">
-                {{ getGroupCountLabel(section.games.length) }}
-              </div>
-            </ion-label>
-          </ion-item>
-          <div slot="content">
-            @if (isSectionRendered(section.key)) {
-              <div class="group-section-content">
-                <ion-list>
-                  @for (game of section.games; track trackByExternalId($index, game)) {
-                    <ng-container
-                      *ngTemplateOutlet="gameRowTemplate; context: { $implicit: game }"
-                    ></ng-container>
-                  }
-                </ion-list>
-              </div>
-            }
-          </div>
-        </ion-accordion>
-      }
-    </ion-accordion-group>
-  }
-  @if (groupedView.grouped && groupedView.totalCount === 0) {
-    <ion-list>
-      <ion-item lines="none">
-        <ion-label color="medium">No games match current filters.</ion-label>
-      </ion-item>
-    </ion-list>
-  }
+  <div style="height: var(--game-list-bottom-inset, 0px)" aria-hidden="true"></div>
 }
-<div style="height: var(--game-list-bottom-inset, 0px)" aria-hidden="true"></div>
 
 <ng-template #gameRowTemplate let-game let-fromSimilarDetailSection="fromSimilarDetailSection">
   <ion-item-sliding #slidingItem [disabled]="selectionModeActive">
@@ -527,6 +529,7 @@
         <app-game-detail-content
           [game]="getDetailGamePayload(game)"
           context="library"
+          [allowMetadataFilterLinks]="allowMetadataFilterLinks"
           [statusOptions]="statusOptions"
           (statusChange)="onSelectedGameStatusChange($event)"
           (clearStatus)="clearSelectedGameStatus()"

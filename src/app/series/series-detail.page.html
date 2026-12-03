@@ -21,6 +21,22 @@
   </ion-header>
 
   <ion-content [fullscreen]="true">
+    @if (libraryDetailListTypes.has('collection')) {
+      <app-game-list
+        #collectionDetail
+        listType="collection"
+        [detailOnly]="true"
+        [allowMetadataFilterLinks]="false"
+      ></app-game-list>
+    }
+    @if (libraryDetailListTypes.has('wishlist')) {
+      <app-game-list
+        #wishlistDetail
+        listType="wishlist"
+        [detailOnly]="true"
+        [allowMetadataFilterLinks]="false"
+      ></app-game-list>
+    }
     @if (vm.overview; as overview) {
       <ion-popover
         class="series-actions-popover"

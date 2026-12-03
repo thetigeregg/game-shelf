@@ -48,6 +48,8 @@ vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
 
 // Game detail's own component tree (media, Series section) is covered by its specs.
 vi.mock('./series-game-detail.component', () => ({ SeriesGameDetailComponent: {} }));
+// The library's own detail (and its editors) comes from the list component, covered by its specs.
+vi.mock('../features/game-list/game-list.component', () => ({ GameListComponent: {} }));
 
 import { ActionSheetController, AlertController, ToastController } from '@ionic/angular';
 import type { SeriesList, SeriesTimeline, SeriesTimelineEntry } from '../core/models/series.models';
@@ -146,8 +148,10 @@ describe('Series pages', () => {
   };
   const gameShelfMock = {
     setGameStatusForGames: vi.fn().mockResolvedValue(undefined),
+    watchList: vi.fn(),
   };
-  const debugLogMock = { error: vi.fn(), warn: vi.fn() };
+  const debugLogMock = { error: vi.fn(), warn: vi.fn(), trace: vi.fn() };
+  const changeDetectorMock = { markForCheck: vi.fn(), detectChanges: vi.fn() };
   let queryParams: Record<string, string> = {};
   const dataMock = {
     watchOverviews: vi.fn().mockReturnValue(of([])),
@@ -208,7 +212,7 @@ describe('Series pages', () => {
             },
           },
         },
-        { provide: ChangeDetectorRef, useValue: { markForCheck: vi.fn() } },
+        { provide: ChangeDetectorRef, useValue: changeDetectorMock },
         {
           provide: ActionSheetController,
           useValue: {
@@ -493,22 +497,80 @@ describe('Series pages', () => {
       expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: null }))).toBe('Other');
     });
 
-    it('opens a library game in its list', async () => {
-      const page = create();
-      const library: SeriesLibrarySnapshot = {
-        index: new Map(),
-        targets: new Map([
-          ['1', { listType: 'collection', platformIgdbId: 18, coverUrl: null, platforms: [] }],
-        ]),
-        identities: new Map(),
+    describe('library detail', () => {
+      const game = { igdbGameId: '1', platformIgdbId: 18, title: 'Metal Gear' };
+      const lists = {
+        collection: { openGameDetail: vi.fn() },
+        wishlist: { openGameDetail: vi.fn() },
       };
 
-      await page.onEntryClick(entry({ inCollection: true }), library);
+      function libraryWith(listType: 'collection' | 'wishlist'): SeriesLibrarySnapshot {
+        return {
+          index: new Map(),
+          targets: new Map([
+            ['1', { listType, platformIgdbId: 18, coverUrl: null, platforms: [] }],
+          ]),
+          identities: new Map(),
+        };
+      }
 
-      expect(routerMock.navigate).toHaveBeenCalledWith(['/tabs', 'collection'], {
-        queryParams: { openGame: '1', openGamePlatform: 18 },
+      function createWithLists(): SeriesDetailPage {
+        const page = create();
+        // Stands in for the detail-only lists the template renders on demand.
+        changeDetectorMock.detectChanges.mockImplementation(() => {
+          Object.assign(page, {
+            collectionDetail: page.libraryDetailListTypes.has('collection')
+              ? lists.collection
+              : undefined,
+            wishlistDetail: page.libraryDetailListTypes.has('wishlist')
+              ? lists.wishlist
+              : undefined,
+          });
+        });
+        return page;
+      }
+
+      beforeEach(() => {
+        gameShelfMock.watchList.mockReturnValue(of([{ ...game, platformIgdbId: 6 }, game]));
       });
-      expect(page.detailEntry).toBeNull();
+
+      it("opens a library game here, in its own list's detail", async () => {
+        const page = createWithLists();
+
+        await page.onEntryClick(entry({ inCollection: true }), libraryWith('collection'));
+
+        expect(gameShelfMock.watchList).toHaveBeenCalledWith('collection');
+        expect([...page.libraryDetailListTypes]).toEqual(['collection']);
+        expect(lists.collection.openGameDetail).toHaveBeenCalledWith(game);
+        expect(routerMock.navigate).not.toHaveBeenCalled();
+        expect(page.detailEntry).toBeNull();
+      });
+
+      it('renders each list once, and opens wishlist games in the wishlist', async () => {
+        const page = createWithLists();
+
+        await page.onEntryClick(entry({ inWishlist: true }), libraryWith('wishlist'));
+        await page.onEntryClick(entry({ inWishlist: true }), libraryWith('wishlist'));
+
+        expect(changeDetectorMock.detectChanges).toHaveBeenCalledTimes(1);
+        expect(lists.wishlist.openGameDetail).toHaveBeenCalledTimes(2);
+        expect(lists.collection.openGameDetail).not.toHaveBeenCalled();
+      });
+
+      it('opens nothing for a library entry that is gone', async () => {
+        gameShelfMock.watchList.mockReturnValue(of([]));
+        const page = createWithLists();
+
+        await page.onEntryClick(entry({ inCollection: true }), libraryWith('collection'));
+
+        expect(page.libraryDetailListTypes.size).toBe(0);
+        expect(lists.collection.openGameDetail).not.toHaveBeenCalled();
+        expect(debugLogMock.trace).toHaveBeenCalledWith('series.library_detail.not_found', {
+          listType: 'collection',
+          igdbGameId: '1',
+          platformIgdbId: 18,
+        });
+      });
     });
 
     it("opens IGDB's details for a game outside the library", async () => {

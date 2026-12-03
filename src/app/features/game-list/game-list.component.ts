@@ -271,6 +271,9 @@ interface DetailGamePayloadCacheEntry {
 type NotesToolbarAction =
   'bold' | 'italic' | 'underline' | 'bullet' | 'number' | 'check' | 'details';
 
+/** Numbers each list, so two lists of the same type (a tab and Series) never share element ids. */
+let nextGameListInstanceId = 0;
+
 @Component({
   selector: 'app-game-list',
   templateUrl: './game-list.component.html',
@@ -399,6 +402,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
   @Input() filters: GameListFilters = { ...DEFAULT_GAME_LIST_FILTERS };
   @Input() searchQuery = '';
   @Input() groupBy: GameGroupByField = 'none';
+  /** Only the game detail and its editors: another tab opens library games through it. */
+  @Input() detailOnly = false;
+  /** Detail's developer, series, genre and other links filter this list; off without one. */
+  @Input() allowMetadataFilterLinks = true;
   @Output() platformOptionsChange = new EventEmitter<string[]>();
   @Output() collectionOptionsChange = new EventEmitter<string[]>();
   @Output() gameTypeOptionsChange = new EventEmitter<GameType[]>();
@@ -557,6 +564,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly igdbProxyService = inject(IgdbProxyService);
   private readonly addToLibraryWorkflow = inject(AddToLibraryWorkflowService);
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
+  private readonly instanceId = ++nextGameListInstanceId;
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
   private readonly ngZone = inject(NgZone);
   private readonly filters$ = new BehaviorSubject({
@@ -1490,7 +1498,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   get detailPrimaryPaneContentId(): string {
-    return `game-detail-primary-content-${this.listType}`;
+    return `game-detail-primary-content-${this.listType}-${String(this.instanceId)}`;
   }
 
   get detailModalTitle(): string {
@@ -1510,7 +1518,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   get notesMenuId(): string {
-    return `detail-notes-menu-${this.listType}`;
+    return `detail-notes-menu-${this.listType}-${String(this.instanceId)}`;
   }
 
   get notesEditorInstance(): Editor {
@@ -2067,7 +2075,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   getDetailActionsTriggerId(): string {
-    return `game-detail-actions-trigger-${this.listType}`;
+    return `game-detail-actions-trigger-${this.listType}-${String(this.instanceId)}`;
   }
 
   get gameDetailModalElement(): HTMLElement | undefined {
@@ -2075,7 +2083,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   getDetailActionsPopoverId(): string {
-    return `game-detail-actions-popover-${this.listType}`;
+    return `game-detail-actions-popover-${this.listType}-${String(this.instanceId)}`;
   }
 
   trackByExternalId(_: number, game: GameEntry): string {

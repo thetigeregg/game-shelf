@@ -4484,3 +4484,7 @@
 ## v1.105.0 - 2026-12-03
 
 - 1b94bcc6 feat(series): connect series timelines to game detail and library (#723)
+
+## v1.106.0 - 2026-12-03
+
+- d7f8c24b feat(series): open library game detail inside the Series tab (#724)

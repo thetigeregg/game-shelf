@@ -476,8 +476,14 @@ describe('IgdbProxyService', () => {
             gameType: 'remake',
             parentGameIgdbId: '375',
             versionParentIgdbId: 375,
+            releaseStatus: ' Early Access ',
           },
-          { igdbGameId: '42', title: 'Text date', releaseDate: 'May 1, 2005 UTC' },
+          {
+            igdbGameId: '42',
+            title: 'Text date',
+            releaseDate: 'May 1, 2005 UTC',
+            releaseStatus: '  ',
+          },
           { igdbGameId: 'x', title: 'Bad id' },
           { igdbGameId: '1', title: ' ' },
           null,
@@ -505,6 +511,7 @@ describe('IgdbProxyService', () => {
         { igdbId: 7, name: 'PlayStation' },
         { igdbId: null, name: 'Bad id' },
       ],
+      releaseStatus: null,
     });
     expect(series.games[1]?.platforms).toEqual([]);
     expect(series.games[1]).toMatchObject({
@@ -514,7 +521,9 @@ describe('IgdbProxyService', () => {
       gameType: 'remake',
       parentGameIgdbId: '375',
       versionParentIgdbId: null,
+      releaseStatus: 'early_access',
     });
+    expect(series.games[2]?.releaseStatus).toBeNull();
   });
 
   it('rejects a series payload for another id and maps failures to a safe error', async () => {

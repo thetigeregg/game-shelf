@@ -36,6 +36,8 @@ const MAIN_GAME_TYPES = new Set(['main_game', 'standalone_expansion']);
 const REMAKE_GAME_TYPES = new Set(['remake']);
 // Expanded games (Golden, Royal, director's cuts) follow the remasters setting.
 const REMASTER_GAME_TYPES = new Set(['remaster', 'expanded_game']);
+// Games that never came out: IGDB labels most of them main games, so the type can't hide them.
+const CANCELLED_RELEASE_STATUSES = new Set(['cancelled', 'rumored']);
 
 export function indexLibraryForSeries(
   games: ReadonlyArray<Pick<GameEntry, 'igdbGameId' | 'status' | 'listType'>>
@@ -73,8 +75,12 @@ export function pickLibraryStatus(statuses: readonly GameStatus[]): GameStatus |
 
 export function categorizeSeriesGame(
   gameType: string | null,
-  versionParentIgdbId: string | null = null
+  versionParentIgdbId: string | null = null,
+  releaseStatus: string | null = null
 ): SeriesGameCategory {
+  if (releaseStatus !== null && CANCELLED_RELEASE_STATUSES.has(releaseStatus)) {
+    return 'cancelled';
+  }
   // Editions and versions (GOTY, Deluxe, ...) of another game are never their own timeline slot.
   if (versionParentIgdbId !== null) {
     return 'other';
@@ -97,9 +103,12 @@ interface TimelineCandidate {
   coverUrl: string | null;
   releaseDate: string | null;
   category: SeriesGameCategory;
+  /** The category by type alone, used when a cancelled game is in the library or has a status. */
+  typeCategory: SeriesGameCategory;
   gameType: string | null;
   edition: boolean;
   platforms: SeriesPlatform[];
+  releaseStatus: string | null;
   added: boolean;
   inCatalog: boolean;
 }
@@ -124,10 +133,12 @@ export function buildSeriesTimeline(params: {
       title: game.title,
       coverUrl: game.coverUrl,
       releaseDate: game.releaseDate,
-      category: categorizeSeriesGame(game.gameType, game.versionParentIgdbId),
+      category: categorizeSeriesGame(game.gameType, game.versionParentIgdbId, game.releaseStatus),
+      typeCategory: categorizeSeriesGame(game.gameType, game.versionParentIgdbId),
       gameType: game.gameType,
       edition: game.versionParentIgdbId !== null,
       platforms: game.platforms,
+      releaseStatus: game.releaseStatus,
       added: Boolean(overrides.get(game.igdbGameId)?.added),
       inCatalog: true,
     });
@@ -140,9 +151,11 @@ export function buildSeriesTimeline(params: {
         coverUrl: override.added.coverUrl,
         releaseDate: override.added.releaseDate,
         category: categorizeSeriesGame(override.added.gameType),
+        typeCategory: categorizeSeriesGame(override.added.gameType),
         gameType: override.added.gameType,
         edition: false,
         platforms: override.added.platforms,
+        releaseStatus: null,
         added: true,
         inCatalog: false,
       });
@@ -158,17 +171,25 @@ export function buildSeriesTimeline(params: {
     const libraryStatus = libraryInfo ? pickLibraryStatus(libraryInfo.statuses) : null;
     const timelineStatus = timelineStatuses.get(candidate.igdbGameId)?.status ?? null;
     const status = libraryStatus ?? timelineStatus;
-    const visible = resolveVisibility(list, candidate, override);
+    // IGDB's release status can be wrong: a game the user has or has played is never hidden as
+    // cancelled.
+    const inLibrary = (libraryInfo?.inCollection ?? false) || (libraryInfo?.inWishlist ?? false);
+    const category =
+      candidate.category === 'cancelled' && (inLibrary || status !== null)
+        ? candidate.typeCategory
+        : candidate.category;
+    const visible = resolveVisibility(list, { category, added: candidate.added }, override);
 
     return {
       igdbGameId: candidate.igdbGameId,
       title: candidate.title,
       coverUrl: candidate.coverUrl,
       releaseDate: candidate.releaseDate,
-      category: candidate.category,
+      category,
       gameType: candidate.gameType,
       edition: candidate.edition,
       platforms: candidate.platforms,
+      releaseStatus: candidate.releaseStatus,
       visible,
       hiddenBy: visible ? null : override?.visibility === 'hide' ? 'user' : 'rules',
       added: candidate.added,
@@ -211,13 +232,13 @@ export function buildSeriesTimeline(params: {
 
 function resolveVisibility(
   list: SeriesList,
-  candidate: TimelineCandidate,
+  game: Pick<SeriesTimelineEntry, 'category' | 'added'>,
   override: SeriesListGameOverride | undefined
 ): boolean {
   if (override?.visibility) {
     return override.visibility === 'show';
   }
-  return isSeriesGameVisibleByRules(list, candidate);
+  return isSeriesGameVisibleByRules(list, game);
 }
 
 /** Whether the list's rules show a game when the user has not shown or hidden it themselves. */

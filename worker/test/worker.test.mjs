@@ -886,7 +886,7 @@ test('returns every game of a series in release order for the series endpoint', 
         game_type: { type: 'Remake' },
         parent_game: 375,
       },
-      { id: 9999, name: 'Unannounced Metal Gear' },
+      { id: 9999, name: 'Unannounced Metal Gear', game_status: { status: ' Cancelled ' } },
       { id: 375, name: 'Metal Gear Solid' },
       { id: 1, name: '  ' },
     ],
@@ -925,8 +925,11 @@ test('returns every game of a series in release order for the series endpoint', 
       { id: 6, name: 'PC (Microsoft Windows)' },
       { id: null, name: 'Unknown id' },
     ],
+    releaseStatus: null,
   });
   assert.equal(calls.gameBodies[0].includes('platforms.id,platforms.name'), true);
+  assert.equal(calls.gameBodies[0].includes('game_status.status'), true);
+  assert.equal(payload.item.games[3].releaseStatus, 'cancelled');
   assert.deepEqual(payload.item.games[2].platforms, []);
   assert.equal(payload.item.games[2].gameType, 'remake');
   assert.equal(payload.item.games[2].parentGameIgdbId, '375');
@@ -989,6 +992,21 @@ test('normalizeIgdbSeries keeps a game whose IGDB release date is out of range, 
       ['375', '1998-09-17T00:00:00.000Z', 1998],
       ['376', null, null],
     ]
+  );
+});
+
+test('normalizeIgdbSeries keeps IGDB release status, normalized', () => {
+  const series = normalizeIgdbSeries({ id: 12, name: 'Metal Gear' }, [
+    { id: 1, name: 'Rumored', game_status: { status: 'Rumored' } },
+    { id: 2, name: 'Early', game_status: { status: 'Early Access' } },
+    { id: 3, name: 'Plain label', game_status: 'Delisted' },
+    { id: 4, name: 'Blank', game_status: { status: '  ' } },
+    { id: 5, name: 'Id only', game_status: 6 },
+  ]);
+
+  assert.deepEqual(
+    series.games.map((game) => game.releaseStatus),
+    ['rumored', 'early_access', 'delisted', null, null]
   );
 });
 

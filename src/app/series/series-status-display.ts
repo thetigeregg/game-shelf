@@ -60,13 +60,16 @@ const GAME_TYPE_LABELS: Record<string, string> = {
   pack: 'Pack',
 };
 
-/** Why a game is hidden, e.g. "Remaster", "Port" or "Edition"; null for a shown game. */
+/** Why a game is hidden, e.g. "Remaster", "Cancelled" or "Edition"; null for a shown game. */
 export function getSeriesHiddenReason(entry: SeriesTimelineEntry): string | null {
   if (entry.hiddenBy === null) {
     return null;
   }
   if (entry.hiddenBy === 'user') {
     return 'By you';
+  }
+  if (entry.category === 'cancelled') {
+    return entry.releaseStatus === 'rumored' ? 'Rumored' : 'Cancelled';
   }
   if (entry.edition) {
     return 'Edition';

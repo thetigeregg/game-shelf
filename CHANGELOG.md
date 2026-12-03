@@ -4476,3 +4476,7 @@
 ## v1.103.0 - 2026-12-02
 
 - ad70bbcb feat(series): add Series tab with timelines and series picker (#721)
+
+## v1.104.0 - 2026-12-03
+
+- 81a3c08f feat(series): add edit mode, custom lists and series renaming (#722)

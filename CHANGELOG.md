@@ -4492,3 +4492,7 @@
 ## v1.106.1 - 2026-12-03
 
 - 0d213662 fix(series): hide cancelled games, show platforms in edit mode (#725)
+
+## v1.107.0 - 2026-12-03
+
+- a8ace96f feat(ui): set custom game image from a URL in Customize (#726)

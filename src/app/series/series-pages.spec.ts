@@ -262,6 +262,17 @@ describe('Series pages', () => {
       ).toContain('first.jpg');
     });
 
+    it('counts the new games a series shows', () => {
+      const page = create();
+      const withNew = overview(
+        { entries: [entry({ igdbGameId: '1' }), entry({ igdbGameId: '2', visible: false })] },
+        { newGameIds: new Set(['1', '2']) }
+      );
+
+      expect(page.getNewCount(withNew)).toBe(1);
+      expect(page.getNewCount(overview({ entries: [entry()] }))).toBe(0);
+    });
+
     it('covers loading, failed, playing, caught-up and unreleased series', () => {
       const page = create();
       const playing = entry({ title: 'MGS', state: 'playing' });
@@ -339,6 +350,33 @@ describe('Series pages', () => {
         library: EMPTY_LIBRARY,
       });
       expect(dataMock.watchList).toHaveBeenCalledWith('igdb:44');
+    });
+
+    it('keeps the new games of this visit and marks every IGDB game seen, once', async () => {
+      const loaded = overview(
+        {
+          entries: [
+            entry({ igdbGameId: '1' }),
+            entry({ igdbGameId: '2' }),
+            entry({ igdbGameId: '3', added: true, inCatalog: false }),
+          ],
+        },
+        { newGameIds: new Set(['2']) }
+      );
+      const list$ = new Subject<SeriesOverview | null>();
+      dataMock.watchList.mockReturnValue(list$);
+      const page = create();
+
+      list$.next(overview(null, { loading: true }));
+      list$.next(loaded);
+      list$.next(overview({ entries: [] }, { newGameIds: new Set() }));
+      expect(seriesServiceMock.markGamesSeen).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(seriesServiceMock.markGamesSeen).toHaveBeenCalledTimes(1);
+      expect(seriesServiceMock.markGamesSeen).toHaveBeenCalledWith('igdb:44', ['1', '2']);
+      expect(page.isNew(entry({ igdbGameId: '2' }))).toBe(true);
+      expect(page.isNew(entry({ igdbGameId: '1' }))).toBe(false);
     });
 
     it('filters hidden games unless shown, and styles each state', () => {

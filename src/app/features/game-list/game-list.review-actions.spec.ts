@@ -1249,6 +1249,98 @@ describe('game-list review actions', () => {
     expect(setGameCustomCover).toHaveBeenCalledWith('10148', 46, url);
   });
 
+  describe('custom image URL in Customize', () => {
+    function setUpPage(setGameCustomCover: ReturnType<typeof vi.fn>) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const applyUpdatedGame = vi.fn();
+      const presentToast = vi.fn(() => Promise.resolve(undefined));
+      Object.assign(page, {
+        selectedGame: createGame({ igdbGameId: '10148', platformIgdbId: 46 }),
+        gameShelfService: { setGameCustomCover },
+        applyUpdatedGame,
+        presentToast,
+        changeDetectorRef: { markForCheck: vi.fn() },
+        editMetadataCustomCoverPreview: null,
+        editMetadataCustomCoverUrl: '',
+        isEditMetadataCustomCoverUrlApplying: false,
+      });
+      return { page, applyUpdatedGame, presentToast };
+    }
+
+    it('saves a pasted URL as the custom cover and previews it', async () => {
+      const url = 'https://cdn.thegamesdb.net/images/original/boxart/front/25718-1.jpg';
+      const updated = createGame({ igdbGameId: '10148', platformIgdbId: 46, customCoverUrl: url });
+      const setGameCustomCover = vi.fn().mockResolvedValue(updated);
+      const { page, applyUpdatedGame, presentToast } = setUpPage(setGameCustomCover);
+
+      page.onEditMetadataCustomCoverUrlChange(
+        new CustomEvent('ionInput', { detail: { value: `  ${url}  ` } })
+      );
+      await page.applyCustomImageUrlFromEditMetadata();
+
+      expect(setGameCustomCover).toHaveBeenCalledWith('10148', 46, url);
+      expect(applyUpdatedGame).toHaveBeenCalledWith(updated, { refreshCover: true });
+      expect(page.editMetadataCustomCoverPreview).toBe(page.getBoxArtOptionSrc(url));
+      expect(page.editMetadataCustomCoverUrl).toBe('');
+      expect(page.isEditMetadataCustomCoverUrlApplying).toBe(false);
+      expect(presentToast).toHaveBeenCalledWith('Custom image updated.');
+    });
+
+    it.each([
+      'not a url',
+      'javascript:alert(1)',
+      'data:image/png;base64,Zm9v',
+      '//images.example.com/cover.jpg',
+      'https://user:pass@images.example.com/cover.jpg',
+    ])('rejects %s without saving', async (value) => {
+      const setGameCustomCover = vi.fn();
+      const { page, presentToast } = setUpPage(setGameCustomCover);
+      page.editMetadataCustomCoverUrl = value;
+
+      await page.applyCustomImageUrlFromEditMetadata();
+
+      expect(setGameCustomCover).not.toHaveBeenCalled();
+      expect(page.editMetadataCustomCoverUrl).toBe(value);
+      expect(presentToast).toHaveBeenCalledWith('Enter a valid http or https image URL.', 'danger');
+    });
+
+    it('keeps the typed URL and reports when saving fails', async () => {
+      const setGameCustomCover = vi.fn().mockRejectedValue(new Error('gone'));
+      const { page, applyUpdatedGame, presentToast } = setUpPage(setGameCustomCover);
+      page.editMetadataCustomCoverUrl = 'https://images.example.com/cover.jpg';
+
+      await page.applyCustomImageUrlFromEditMetadata();
+
+      expect(applyUpdatedGame).not.toHaveBeenCalled();
+      expect(page.editMetadataCustomCoverUrl).toBe('https://images.example.com/cover.jpg');
+      expect(page.editMetadataCustomCoverPreview).toBeNull();
+      expect(page.isEditMetadataCustomCoverUrlApplying).toBe(false);
+      expect(presentToast).toHaveBeenCalledWith('Unable to set custom image.', 'danger');
+    });
+
+    it('ignores a second apply while one is in flight', async () => {
+      const setGameCustomCover = vi.fn();
+      const { page } = setUpPage(setGameCustomCover);
+      page.editMetadataCustomCoverUrl = 'https://images.example.com/cover.jpg';
+      page.isEditMetadataCustomCoverUrlApplying = true;
+
+      await page.applyCustomImageUrlFromEditMetadata();
+
+      expect(setGameCustomCover).not.toHaveBeenCalled();
+    });
+
+    it('clears the preview after resetting to the default image', async () => {
+      const setGameCustomCover = vi.fn().mockResolvedValue(createGame());
+      const { page } = setUpPage(setGameCustomCover);
+      page.editMetadataCustomCoverPreview = 'https://images.example.com/cover.jpg';
+
+      await page.resetCustomImageFromEditMetadata();
+
+      expect(setGameCustomCover).toHaveBeenCalledWith('10148', 46, null);
+      expect(page.editMetadataCustomCoverPreview).toBeNull();
+    });
+  });
+
   it('single pricing refresh is blocked for non-wishlist games', async () => {
     const page = Object.create(GameListComponent.prototype) as GameListComponent & {
       selectedGame: GameEntry | null;

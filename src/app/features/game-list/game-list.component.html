@@ -944,6 +944,33 @@
             Upload custom image
           </ion-button>
         </ion-item>
+        <ion-item>
+          <ion-input
+            label="Image URL"
+            labelPlacement="stacked"
+            type="url"
+            inputmode="url"
+            autocapitalize="off"
+            [value]="editMetadataCustomCoverUrl"
+            placeholder="https://example.com/cover.jpg"
+            (ionInput)="onEditMetadataCustomCoverUrlChange($event)"
+            (keyup.enter)="applyCustomImageUrlFromEditMetadata()"
+          ></ion-input>
+        </ion-item>
+        <ion-item lines="none">
+          <ion-button
+            expand="block"
+            fill="outline"
+            [disabled]="
+              isEditMetadataSaving ||
+              isEditMetadataCustomCoverUrlApplying ||
+              !editMetadataCustomCoverUrl.trim()
+            "
+            (click)="applyCustomImageUrlFromEditMetadata()"
+          >
+            {{ isEditMetadataCustomCoverUrlApplying ? 'Applying...' : 'Use image URL' }}
+          </ion-button>
+        </ion-item>
         @if (editMetadataCustomCoverPreview) {
           <ion-item lines="none">
             <img

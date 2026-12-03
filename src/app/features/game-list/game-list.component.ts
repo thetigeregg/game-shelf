@@ -496,6 +496,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   editMetadataPlatformIgdbId: number | null = null;
   editMetadataPlatformOptions: GameCatalogPlatformOption[] = [];
   editMetadataCustomCoverPreview: string | null = null;
+  editMetadataCustomCoverUrl = '';
+  isEditMetadataCustomCoverUrlApplying = false;
   isManualPickerModalOpen = false;
   isManualPickerLoading = false;
   manualPickerQuery = '';
@@ -1830,6 +1832,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.editMetadataTitle = '';
     this.editMetadataPlatformIgdbId = null;
     this.editMetadataPlatformOptions = [];
+    this.editMetadataCustomCoverUrl = '';
     this.changeDetectorRef.markForCheck();
   }
 
@@ -2194,6 +2197,47 @@ export class GameListComponent implements OnChanges, OnDestroy {
     await alert.present();
   }
 
+  onEditMetadataCustomCoverUrlChange(event: Event): void {
+    const customEvent = event as CustomEvent<{ value?: string | null }>;
+    this.editMetadataCustomCoverUrl = customEvent.detail.value ?? '';
+  }
+
+  /** Saves a pasted http(s) image URL as the custom cover, the same way the box art picker does. */
+  async applyCustomImageUrlFromEditMetadata(): Promise<void> {
+    const game = this.selectedGame;
+
+    if (!game || this.isEditMetadataCustomCoverUrlApplying) {
+      return;
+    }
+
+    const raw = this.editMetadataCustomCoverUrl.trim();
+    const url = /^https?:\/\//i.test(raw) ? sanitizeExternalHttpUrlString(raw) : null;
+
+    if (url === null) {
+      await this.presentToast('Enter a valid http or https image URL.', 'danger');
+      return;
+    }
+
+    this.isEditMetadataCustomCoverUrlApplying = true;
+
+    try {
+      const updated = await this.gameShelfService.setGameCustomCover(
+        game.igdbGameId,
+        game.platformIgdbId,
+        url
+      );
+      this.applyUpdatedGame(updated, { refreshCover: true });
+      this.editMetadataCustomCoverPreview = this.getBoxArtOptionSrc(url);
+      this.editMetadataCustomCoverUrl = '';
+      await this.presentToast('Custom image updated.');
+    } catch {
+      await this.presentToast('Unable to set custom image.', 'danger');
+    } finally {
+      this.isEditMetadataCustomCoverUrlApplying = false;
+      this.changeDetectorRef.markForCheck();
+    }
+  }
+
   private async pickAndApplyCustomCoverFromLibrary(): Promise<void> {
     await this.pickAndApplyCustomCover(() => pickImageFromPhotoLibrary());
   }
@@ -2412,6 +2456,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
         null
       );
       this.applyUpdatedGame(updated, { refreshCover: true });
+      this.editMetadataCustomCoverPreview = null;
       await this.presentToast('Custom image reset.');
     } catch {
       await this.presentToast('Unable to reset custom image.', 'danger');
@@ -2512,6 +2557,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.editMetadataTitle = this.getGameDisplayTitle(game);
     this.editMetadataPlatformIgdbId = this.normalizePlatformSelectionValue(displayPlatform.igdbId);
     this.editMetadataCustomCoverPreview = null;
+    this.editMetadataCustomCoverUrl = '';
     this.debugLogService.trace('modal.edit_metadata.opened', {
       igdbGameId: game.igdbGameId,
       platformIgdbId: game.platformIgdbId,
@@ -2528,6 +2574,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.editMetadataPlatformIgdbId = null;
     this.editMetadataPlatformOptions = [];
     this.editMetadataCustomCoverPreview = null;
+    this.editMetadataCustomCoverUrl = '';
     this.changeDetectorRef.markForCheck();
   }
 

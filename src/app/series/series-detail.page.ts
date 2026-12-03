@@ -1,4 +1,10 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  ChangeDetectorRef,
+  Component,
+  ViewChild,
+  inject,
+} from '@angular/core';
 import { AsyncPipe, NgClass } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -42,9 +48,9 @@ import {
   trophy,
 } from 'ionicons/icons';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { asapScheduler, combineLatest } from 'rxjs';
+import { asapScheduler, combineLatest, firstValueFrom } from 'rxjs';
 import { filter, map, observeOn, switchMap, take } from 'rxjs/operators';
-import type { GameStatus } from '../core/models/game.models';
+import type { GameEntry, GameStatus, ListType } from '../core/models/game.models';
 import type {
   SeriesGameVisibility,
   SeriesTimeline,
@@ -55,11 +61,13 @@ import { GameShelfService } from '../core/services/game-shelf.service';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
 import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
-import {
-  OPEN_GAME_PLATFORM_QUERY_PARAM,
-  OPEN_GAME_QUERY_PARAM,
-} from '../core/utils/open-game-query-params';
 import { isSeriesGameVisibleByRules } from '../core/utils/series-timeline.util';
+import { GameListComponent } from '../features/game-list/game-list.component';
+import {
+  METADATA_FILTER_KIND_QUERY_PARAM,
+  METADATA_FILTER_VALUE_QUERY_PARAM,
+  type MetadataFilterSelection,
+} from '../features/game-list/metadata-filter.utils';
 import { SeriesAddGameComponent } from './series-add-game.component';
 import { SeriesGameDetailComponent } from './series-game-detail.component';
 import {
@@ -128,6 +136,7 @@ addIcons({
     SeriesProgressComponent,
     SeriesAddGameComponent,
     SeriesGameDetailComponent,
+    GameListComponent,
   ],
 })
 export class SeriesDetailPage {
@@ -153,6 +162,15 @@ export class SeriesDetailPage {
   isAddGameOpen = false;
   /** The timeline game outside the library whose IGDB details are open. */
   detailEntry: SeriesTimelineEntry | null = null;
+  /**
+   * The library lists whose detail has been opened here. Library games open their own detail, with
+   * its editors, through a detail-only list, so the user stays on the Series tab.
+   */
+  libraryDetailListTypes: ReadonlySet<ListType> = new Set();
+  /** Resolves once a list's detail can open; every tap waits on it, a second quick one too. */
+  private readonly libraryDetailReady = new Map<ListType, Promise<void>>();
+  @ViewChild('collectionDetail') private collectionDetail?: GameListComponent;
+  @ViewChild('wishlistDetail') private wishlistDetail?: GameListComponent;
   /** Games new when the list was opened: they keep their badge until it is opened again. */
   newGameIds: ReadonlySet<string> = new Set();
   private entryIdsCache: { timeline: SeriesTimeline | null; ids: ReadonlySet<string> } | null =
@@ -407,15 +425,74 @@ export class SeriesDetailPage {
   async onEntryClick(entry: SeriesTimelineEntry, library: SeriesLibrarySnapshot): Promise<void> {
     const target = this.seriesDataService.getLibraryTarget(library, entry.igdbGameId);
     if (target) {
-      await this.router.navigate(['/tabs', target.listType], {
-        queryParams: {
-          [OPEN_GAME_QUERY_PARAM]: entry.igdbGameId,
-          [OPEN_GAME_PLATFORM_QUERY_PARAM]: target.platformIgdbId,
-        },
-      });
+      await this.openLibraryDetail(target.listType, entry.igdbGameId, target.platformIgdbId);
       return;
     }
     this.detailEntry = entry;
+  }
+
+  private async openLibraryDetail(
+    listType: ListType,
+    igdbGameId: string,
+    platformIgdbId: number
+  ): Promise<void> {
+    let game: GameEntry | undefined;
+    try {
+      const games = await firstValueFrom(this.gameShelfService.watchList(listType));
+      game = games.find(
+        (candidate) =>
+          candidate.igdbGameId === igdbGameId && candidate.platformIgdbId === platformIgdbId
+      );
+    } catch (error: unknown) {
+      this.debugLogService.error('series.library_detail.load_failed', {
+        listType,
+        igdbGameId,
+        error,
+      });
+      return;
+    }
+    if (!game) {
+      this.debugLogService.trace('series.library_detail.not_found', {
+        listType,
+        igdbGameId,
+        platformIgdbId,
+      });
+      return;
+    }
+    await this.ensureLibraryDetailList(listType);
+    const list = listType === 'collection' ? this.collectionDetail : this.wishlistDetail;
+    list?.openGameDetail(game);
+  }
+
+  /** Renders a list's detail the first time it is needed. */
+  private ensureLibraryDetailList(listType: ListType): Promise<void> {
+    let ready = this.libraryDetailReady.get(listType);
+    if (!ready) {
+      this.libraryDetailListTypes = new Set([...this.libraryDetailListTypes, listType]);
+      this.changeDetector.detectChanges();
+      // Ionic ignores a modal opened in the frame it was created in, and it would then stay
+      // closed for good: the list's open flag is already set, so later taps change nothing.
+      ready = new Promise<void>((resolve) =>
+        requestAnimationFrame(() => {
+          resolve();
+        })
+      );
+      this.libraryDetailReady.set(listType, ready);
+    }
+    return ready;
+  }
+
+  /** A developer, series, genre... link in a library game's detail: its list, filtered by it. */
+  openFilteredList(listType: ListType, selection: MetadataFilterSelection): void {
+    // The list has just closed its detail. Ionic stops checking this page once it navigates
+    // away, so the close has to reach the modal first or the detail stays over the next tab.
+    this.changeDetector.detectChanges();
+    void this.router.navigate(['/tabs', listType], {
+      queryParams: {
+        [METADATA_FILTER_KIND_QUERY_PARAM]: selection.kind,
+        [METADATA_FILTER_VALUE_QUERY_PARAM]: selection.value,
+      },
+    });
   }
 
   closeGameDetail(): void {

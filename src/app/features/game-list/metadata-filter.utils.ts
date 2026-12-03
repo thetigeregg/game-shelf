@@ -11,6 +11,27 @@ export interface MetadataFilterSelection {
   value: string;
 }
 
+/** Query params a list page reads to filter by a metadata value on arrival (from Series). */
+export const METADATA_FILTER_KIND_QUERY_PARAM = 'filterKind';
+export const METADATA_FILTER_VALUE_QUERY_PARAM = 'filterValue';
+
+const METADATA_FILTER_KINDS: readonly MetadataFilterKind[] = [
+  'series',
+  'developer',
+  'franchise',
+  'genre',
+  'publisher',
+];
+
+export function parseMetadataFilterSelection(
+  kind: string | null,
+  value: string | null
+): MetadataFilterSelection | null {
+  const matchedKind = METADATA_FILTER_KINDS.find((candidate) => candidate === kind);
+  const normalized = value?.trim() ?? '';
+  return matchedKind && normalized.length > 0 ? { kind: matchedKind, value: normalized } : null;
+}
+
 export function getMetadataSelectionTitle(kind: MetadataFilterKind): string {
   if (kind === 'series') {
     return 'Select Series';

@@ -135,6 +135,23 @@ function createGame(partial: Partial<GameEntry> = {}): GameEntry {
 }
 
 describe('game-list review actions', () => {
+  it('keeps detail element ids apart for two lists of the same type', () => {
+    // A Collection tab and the Series tab's detail-only list are both open at once.
+    const make = (instanceId: number): GameListComponent =>
+      Object.assign(Object.create(GameListComponent.prototype) as GameListComponent, {
+        listType: 'collection',
+        instanceId,
+      });
+    const tab = make(1);
+    const series = make(2);
+
+    expect(tab.detailPrimaryPaneContentId).toBe('game-detail-primary-content-collection-1');
+    expect(series.detailPrimaryPaneContentId).toBe('game-detail-primary-content-collection-2');
+    expect(tab.notesMenuId).not.toBe(series.notesMenuId);
+    expect(tab.getDetailActionsTriggerId()).not.toBe(series.getDetailActionsTriggerId());
+    expect(tab.getDetailActionsPopoverId()).not.toBe(series.getDetailActionsPopoverId());
+  });
+
   it('formats row release dates using the configured display preference', () => {
     const page = Object.create(GameListComponent.prototype) as GameListComponent & {
       rowReleaseDateDisplay: 'year' | 'monthYear' | 'fullDate';

@@ -200,6 +200,7 @@ import {
   normalizeGamePriority,
   resolveEffectiveGamePriority,
 } from '../../core/utils/game-priority.util';
+import { getGameStatusColor, getGameStatusIcon } from '../../core/utils/game-status-display.util';
 import { isNativePlatform } from '../../core/utils/native-platform.util';
 import { addIcons } from 'ionicons';
 import {
@@ -270,6 +271,9 @@ interface DetailGamePayloadCacheEntry {
 
 type NotesToolbarAction =
   'bold' | 'italic' | 'underline' | 'bullet' | 'number' | 'check' | 'details';
+
+/** Numbers each list, so two lists of the same type (a tab and Series) never share element ids. */
+let nextGameListInstanceId = 0;
 
 @Component({
   selector: 'app-game-list',
@@ -399,6 +403,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   @Input() filters: GameListFilters = { ...DEFAULT_GAME_LIST_FILTERS };
   @Input() searchQuery = '';
   @Input() groupBy: GameGroupByField = 'none';
+  /** Only the game detail and its editors: another tab opens library games through it. */
+  @Input() detailOnly = false;
   @Output() platformOptionsChange = new EventEmitter<string[]>();
   @Output() collectionOptionsChange = new EventEmitter<string[]>();
   @Output() gameTypeOptionsChange = new EventEmitter<GameType[]>();
@@ -557,6 +563,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly igdbProxyService = inject(IgdbProxyService);
   private readonly addToLibraryWorkflow = inject(AddToLibraryWorkflowService);
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
+  private readonly instanceId = ++nextGameListInstanceId;
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
   private readonly ngZone = inject(NgZone);
   private readonly filters$ = new BehaviorSubject({
@@ -1490,7 +1497,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   get detailPrimaryPaneContentId(): string {
-    return `game-detail-primary-content-${this.listType}`;
+    return `game-detail-primary-content-${this.listType}-${String(this.instanceId)}`;
   }
 
   get detailModalTitle(): string {
@@ -1510,7 +1517,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   get notesMenuId(): string {
-    return `detail-notes-menu-${this.listType}`;
+    return `detail-notes-menu-${this.listType}-${String(this.instanceId)}`;
   }
 
   get notesEditorInstance(): Editor {
@@ -1770,6 +1777,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   private closeGameDetailModalInternal(): void {
+    if (this.detailOnly) {
+      // No list prunes the cache here: it would keep every game opened for the page's life.
+      this.clearDetailGamePayloadCache();
+    }
     this.cancelGameDetailFabEntrance();
     this.isGameDetailModalOpen = false;
     this.isGameDetailFabVisible = false;
@@ -2067,7 +2078,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   getDetailActionsTriggerId(): string {
-    return `game-detail-actions-trigger-${this.listType}`;
+    return `game-detail-actions-trigger-${this.listType}-${String(this.instanceId)}`;
   }
 
   get gameDetailModalElement(): HTMLElement | undefined {
@@ -2075,7 +2086,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   getDetailActionsPopoverId(): string {
-    return `game-detail-actions-popover-${this.listType}`;
+    return `game-detail-actions-popover-${this.listType}-${String(this.instanceId)}`;
   }
 
   trackByExternalId(_: number, game: GameEntry): string {
@@ -3891,62 +3902,12 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   getStatusIconName(game: GameEntry): string | null {
     const status = normalizeGameStatus(game.status);
-
-    if (status === 'playing') {
-      return 'play';
-    }
-
-    if (status === 'dropped') {
-      return 'trash-bin';
-    }
-
-    if (status === 'completed') {
-      return 'trophy';
-    }
-
-    if (status === 'wantToPlay') {
-      return 'bookmark';
-    }
-
-    if (status === 'paused') {
-      return 'pause';
-    }
-
-    if (status === 'replay') {
-      return 'refresh';
-    }
-
-    return null;
+    return status ? getGameStatusIcon(status) : null;
   }
 
   getStatusIconColor(game: GameEntry): string {
     const status = normalizeGameStatus(game.status);
-
-    if (status === 'playing') {
-      return '#2dd36f';
-    }
-
-    if (status === 'dropped') {
-      return '#7f8c8d';
-    }
-
-    if (status === 'completed') {
-      return '#d4af37';
-    }
-
-    if (status === 'wantToPlay') {
-      return '#2196f3';
-    }
-
-    if (status === 'paused') {
-      return '#8b5a2b';
-    }
-
-    if (status === 'replay') {
-      return '#7e57c2';
-    }
-
-    return 'var(--ion-color-medium)';
+    return status ? getGameStatusColor(status) : 'var(--ion-color-medium)';
   }
 
   canSetPriority(game: GameEntry): boolean {

@@ -45,7 +45,10 @@ import {
   GameListSelectionState,
 } from '../features/game-list/game-list.component';
 import {
+  METADATA_FILTER_KIND_QUERY_PARAM,
+  METADATA_FILTER_VALUE_QUERY_PARAM,
   MetadataFilterSelection,
+  parseMetadataFilterSelection,
   applyMetadataSelectionToFilters,
 } from '../features/game-list/metadata-filter.utils';
 import { GameSearchComponent } from '../features/game-search/game-search.component';
@@ -288,6 +291,10 @@ export class ListPageComponent {
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       void this.applyViewFromQueryParam(params.get('applyView'));
+      void this.applyMetadataFilterFromQueryParams(
+        params.get(METADATA_FILTER_KIND_QUERY_PARAM),
+        params.get(METADATA_FILTER_VALUE_QUERY_PARAM)
+      );
       void this.openGameFromQueryParams(
         params.get(OPEN_GAME_QUERY_PARAM),
         params.get(OPEN_GAME_PLATFORM_QUERY_PARAM)
@@ -1300,6 +1307,39 @@ export class ListPageComponent {
       value === 'metacritic' ||
       value === 'platform'
     );
+  }
+
+  /** A metadata link tapped in a game's detail on another tab (Series) filters this list. */
+  private async applyMetadataFilterFromQueryParams(
+    rawKind: string | null,
+    rawValue: string | null
+  ): Promise<void> {
+    if (rawKind === null && rawValue === null) {
+      return;
+    }
+
+    const selection = parseMetadataFilterSelection(rawKind, rawValue);
+    if (selection) {
+      this.onMetadataFilterSelected(selection);
+    }
+    // Clearing the params mid-navigation would cancel the navigation that brought them.
+    await this.viewReady;
+    const params = this.route.snapshot.queryParamMap;
+    if (
+      !params.has(METADATA_FILTER_KIND_QUERY_PARAM) &&
+      !params.has(METADATA_FILTER_VALUE_QUERY_PARAM)
+    ) {
+      return;
+    }
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        [METADATA_FILTER_KIND_QUERY_PARAM]: null,
+        [METADATA_FILTER_VALUE_QUERY_PARAM]: null,
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   private async applyViewFromQueryParam(rawViewId: string | null): Promise<void> {

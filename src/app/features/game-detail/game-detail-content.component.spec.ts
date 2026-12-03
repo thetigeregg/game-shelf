@@ -95,6 +95,21 @@ describe('game detail metadata interactions', () => {
     expect(canOpenMetadataFilter(true, true, [' ', ''])).toBe(false);
   });
 
+  it('colors the status chip with the status color, as list rows do', () => {
+    const component = createComponent();
+    component.context = 'library';
+
+    component.game = makeLibraryGame({ status: 'completed' });
+    expect(component.statusColor).toBe('#d4af37');
+
+    component.game = makeLibraryGame({ status: null });
+    expect(component.statusColor).toBeNull();
+
+    component.context = 'explore';
+    component.game = makeLibraryGame({ status: 'playing' });
+    expect(component.statusColor).toBeNull();
+  });
+
   it('enables metadata links only when library sections are shown and links are allowed', () => {
     const component = createComponent();
 

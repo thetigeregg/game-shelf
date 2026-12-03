@@ -68,6 +68,7 @@
               type="button"
               class="detail-chip detail-status-chip"
               [class.detail-status-chip-set]="statusLabel !== null"
+              [style.--detail-status-color]="statusColor"
               [attr.aria-label]="'Status: ' + (statusLabel ?? 'none') + '. Change status'"
               (click)="openStatusPicker()"
             >

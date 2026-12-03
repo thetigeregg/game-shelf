@@ -18,8 +18,14 @@
   }
 }
 
+// The games start right under the summary's border.
 .series-timeline {
-  padding-top: 8px;
+  padding-top: 0;
+}
+
+// The status button fills the row's end, so the item keeps no end padding of its own.
+.entry-row {
+  --inner-padding-end: 0;
 }
 
 // Collection rows' cover size with 4px more room above and below; the cover keeps its aspect ratio.
@@ -60,9 +66,13 @@
 }
 
 .entry-status-button {
-  --padding-start: 6px;
-  --padding-end: 6px;
-  margin-inline-start: 4px;
+  --padding-start: 0;
+  --padding-end: 0;
+  --border-radius: 0;
+  align-self: stretch;
+  width: 50px;
+  height: auto;
+  margin: 0;
 }
 
 .entry-status {
@@ -118,11 +128,6 @@
 
 .entry-hidden {
   opacity: 0.5;
-}
-
-// Edit mode starts right under the summary's border, with the Add Games row.
-.series-edit {
-  padding-top: 0;
 }
 
 .series-edit ion-reorder {

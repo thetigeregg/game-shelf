@@ -8,8 +8,17 @@
             <ion-label class="game-series-label">
               <h3>{{ row.name }}</h3>
               <p>{{ getPositionLabel(row) }}</p>
-              @if (getNeighborsLabel(row); as neighbors) {
-                <p>{{ neighbors }}</p>
+              @if (row.previousTitle !== null) {
+                <p>
+                  <strong>Previous:</strong>
+                  {{ row.previousTitle }}
+                </p>
+              }
+              @if (row.nextTitle !== null) {
+                <p>
+                  <strong>Next:</strong>
+                  {{ row.nextTitle }}
+                </p>
               }
             </ion-label>
           </ion-item>

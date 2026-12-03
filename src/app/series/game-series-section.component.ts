@@ -53,14 +53,6 @@ export class GameSeriesSectionComponent implements OnChanges {
     return `${String(row.position)} of ${String(row.total)}`;
   }
 
-  getNeighborsLabel(row: GameSeriesRow): string | null {
-    const parts = [
-      row.previousTitle !== null ? `Previous: ${row.previousTitle}` : null,
-      row.nextTitle !== null ? `Next: ${row.nextTitle}` : null,
-    ].filter((part): part is string => part !== null);
-    return parts.length > 0 ? parts.join(' · ') : null;
-  }
-
   getGameCountLabel(summary: SeriesSummary): string {
     return summary.gameCount === 1 ? '1 game' : `${String(summary.gameCount)} games`;
   }

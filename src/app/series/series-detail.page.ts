@@ -63,6 +63,11 @@ import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
 import { isSeriesGameVisibleByRules } from '../core/utils/series-timeline.util';
 import { GameListComponent } from '../features/game-list/game-list.component';
+import {
+  METADATA_FILTER_KIND_QUERY_PARAM,
+  METADATA_FILTER_VALUE_QUERY_PARAM,
+  type MetadataFilterSelection,
+} from '../features/game-list/metadata-filter.utils';
 import { SeriesAddGameComponent } from './series-add-game.component';
 import { SeriesGameDetailComponent } from './series-game-detail.component';
 import {
@@ -455,6 +460,16 @@ export class SeriesDetailPage {
     }
     const list = listType === 'collection' ? this.collectionDetail : this.wishlistDetail;
     list?.openGameDetail(game);
+  }
+
+  /** A developer, series, genre... link in a library game's detail: its list, filtered by it. */
+  openFilteredList(listType: ListType, selection: MetadataFilterSelection): void {
+    void this.router.navigate(['/tabs', listType], {
+      queryParams: {
+        [METADATA_FILTER_KIND_QUERY_PARAM]: selection.kind,
+        [METADATA_FILTER_VALUE_QUERY_PARAM]: selection.value,
+      },
+    });
   }
 
   closeGameDetail(): void {

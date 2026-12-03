@@ -557,6 +557,16 @@ describe('Series pages', () => {
         expect(lists.collection.openGameDetail).not.toHaveBeenCalled();
       });
 
+      it("opens a metadata link from a library game's detail in its list, filtered", () => {
+        const page = create();
+
+        page.openFilteredList('wishlist', { kind: 'genre', value: 'Tactical' });
+
+        expect(routerMock.navigate).toHaveBeenCalledWith(['/tabs', 'wishlist'], {
+          queryParams: { filterKind: 'genre', filterValue: 'Tactical' },
+        });
+      });
+
       it('opens nothing for a library entry that is gone', async () => {
         gameShelfMock.watchList.mockReturnValue(of([]));
         const page = createWithLists();

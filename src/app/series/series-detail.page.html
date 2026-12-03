@@ -26,7 +26,7 @@
         #collectionDetail
         listType="collection"
         [detailOnly]="true"
-        [allowMetadataFilterLinks]="false"
+        (metadataFilterSelected)="openFilteredList('collection', $event)"
       ></app-game-list>
     }
     @if (libraryDetailListTypes.has('wishlist')) {
@@ -34,7 +34,7 @@
         #wishlistDetail
         listType="wishlist"
         [detailOnly]="true"
-        [allowMetadataFilterLinks]="false"
+        (metadataFilterSelected)="openFilteredList('wishlist', $event)"
       ></app-game-list>
     }
     @if (vm.overview; as overview) {

@@ -515,6 +515,38 @@ describe('ListPageComponent', () => {
     });
   });
 
+  it('filters by a metadata link tapped on another tab, then clears the query state', () => {
+    const component = createComponent();
+    const navigateSpy = vi.spyOn(routerMock, 'navigate');
+    const apply = (kind: string | null, value: string | null): void => {
+      (
+        component as unknown as {
+          applyMetadataFilterFromQueryParams(kind: string | null, value: string | null): void;
+        }
+      ).applyMetadataFilterFromQueryParams(kind, value);
+    };
+    component.listSearchQuery = 'active';
+    component.listSearchQueryInput = 'active';
+
+    apply(null, null);
+    expect(navigateSpy).not.toHaveBeenCalled();
+
+    apply('developer', ' Konami ');
+    expect(component.filters.developers).toEqual(['Konami']);
+    expect(component.listSearchQuery).toBe('');
+    expect(navigateSpy).toHaveBeenCalledWith([], {
+      relativeTo: routeMock,
+      queryParams: { filterKind: null, filterValue: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+
+    // A bad link still cleans up, without touching the filters.
+    apply('platform', 'Switch');
+    expect(component.filters.developers).toEqual(['Konami']);
+    expect(navigateSpy).toHaveBeenCalledTimes(2);
+  });
+
   it('ignores invalid or incompatible stored views', async () => {
     const component = createComponent();
     const navigateSpy = vi.spyOn(routerMock, 'navigate');

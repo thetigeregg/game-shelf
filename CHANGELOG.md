@@ -4488,3 +4488,7 @@
 ## v1.106.0 - 2026-12-03
 
 - d7f8c24b feat(series): open library game detail inside the Series tab (#724)
+
+## v1.106.1 - 2026-12-03
+
+- 0d213662 fix(series): hide cancelled games, show platforms in edit mode (#725)

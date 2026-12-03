@@ -476,7 +476,7 @@ describe('IgdbProxyService', () => {
             gameType: 'remake',
             parentGameIgdbId: '375',
             versionParentIgdbId: 375,
-            releaseStatus: ' cancelled ',
+            releaseStatus: ' Early Access ',
           },
           {
             igdbGameId: '42',
@@ -521,7 +521,7 @@ describe('IgdbProxyService', () => {
       gameType: 'remake',
       parentGameIgdbId: '375',
       versionParentIgdbId: null,
-      releaseStatus: 'cancelled',
+      releaseStatus: 'early_access',
     });
     expect(series.games[2]?.releaseStatus).toBeNull();
   });

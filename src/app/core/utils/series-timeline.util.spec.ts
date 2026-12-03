@@ -227,6 +227,35 @@ describe('buildSeriesTimeline', () => {
     expect(timeline.nextUp?.igdbGameId).toBe('4');
   });
 
+  it('keeps a cancelled game the user has or has played, categorized by its type', () => {
+    const timeline = build({
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('1', '1998-01-01T00:00:00.000Z', { releaseStatus: 'cancelled' }),
+          catalogGame('2', null, { releaseStatus: 'cancelled' }),
+          catalogGame('3', '2001-01-01T00:00:00.000Z', {
+            releaseStatus: 'rumored',
+            gameType: 'remake',
+          }),
+          catalogGame('4', '2002-01-01T00:00:00.000Z', { releaseStatus: 'cancelled' }),
+        ],
+      },
+      library: [libraryEntry('1', 'completed'), libraryEntry('2', null, 'wishlist')],
+      timelineStatuses: {
+        '3': { status: 'completed', updatedAt: '2026-01-01T00:00:00.000Z' },
+      },
+    });
+    const byId = new Map(timeline.entries.map((entry) => [entry.igdbGameId, entry]));
+
+    expect(byId.get('1')).toMatchObject({ category: 'main', visible: true });
+    expect(byId.get('2')).toMatchObject({ category: 'main', visible: true });
+    // Played, but a remake: the list's remakes setting (off) decides, as for any remake.
+    expect(byId.get('3')).toMatchObject({ category: 'remake', visible: false });
+    expect(byId.get('4')).toMatchObject({ category: 'cancelled', visible: false });
+    expect(timeline.finishedCount).toBe(1);
+  });
+
   it('adds games the user added by hand, shown whatever their type', () => {
     const timeline = build({
       list: buildList({

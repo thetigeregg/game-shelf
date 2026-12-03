@@ -1607,11 +1607,15 @@ export class IgdbProxyService implements GameSearchApi {
       parentGameIgdbId: referenceId('parentGameIgdbId'),
       versionParentIgdbId: referenceId('versionParentIgdbId'),
       platforms: this.normalizeSeriesPlatforms(game['platforms']),
-      releaseStatus:
-        typeof game['releaseStatus'] === 'string' && game['releaseStatus'].trim().length > 0
-          ? game['releaseStatus'].trim()
-          : null,
+      releaseStatus: this.normalizeSeriesReleaseStatus(game['releaseStatus']),
     };
+  }
+
+  /** "Cancelled", " early access " and the like as cancelled, early_access; null when blank. */
+  private normalizeSeriesReleaseStatus(value: unknown): string | null {
+    const normalized =
+      typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, '_') : '';
+    return normalized.length > 0 ? normalized : null;
   }
 
   private normalizeSeriesPlatforms(value: unknown): SeriesPlatform[] {

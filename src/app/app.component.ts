@@ -26,6 +26,7 @@ import { PreferenceStorageService } from './core/storage/preference-storage.serv
 import { ClientWriteAuthService } from './core/services/client-write-auth.service';
 import { LiveUpdateService } from './core/services/live-update.service';
 import { SyncBootstrapProgressService } from './core/services/sync-bootstrap-progress.service';
+import { SeriesNextUpToastService } from './series/series-next-up-toast.service';
 
 const LAST_SEEN_APP_VERSION_STORAGE_KEY = 'game_shelf_last_seen_app_version';
 const MIN_SPLASH_VISIBLE_MS = 300;
@@ -53,6 +54,7 @@ export class AppComponent implements OnDestroy {
   readonly syncBootstrapProgress = inject(SyncBootstrapProgressService);
   private readonly networkConnectivityService = inject(NetworkConnectivityService);
   private readonly clientWriteAuthService = inject(ClientWriteAuthService);
+  private readonly seriesNextUpToastService = inject(SeriesNextUpToastService);
   private readonly appStartedAt = Date.now();
   private stagedSub: Subscription | null = null;
 
@@ -84,6 +86,7 @@ export class AppComponent implements OnDestroy {
     });
     this.debugLogService.trace('app.init.sync_started');
     await this.gameSyncService.initialize();
+    this.seriesNextUpToastService.initialize();
     void this.runStartupCoverMigrations();
     await this.presentVersionAlertIfNeeded().catch((error: unknown) => {
       console.error('[app] version_alert_failed', error);

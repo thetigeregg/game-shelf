@@ -387,6 +387,10 @@
             </ion-label>
           </ion-item>
         </ion-list>
+        <app-game-series-section
+          [igdbGameId]="game.igdbGameId"
+          [collectionIds]="game.collectionIds"
+        ></app-game-series-section>
         <div class="detail-secondary">
           <ng-content select="[detail-secondary-content]"></ng-content>
         </div>

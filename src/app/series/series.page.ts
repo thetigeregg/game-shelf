@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { AsyncPipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import {
+  IonBadge,
   IonButton,
   IonButtons,
   IonContent,
@@ -21,6 +22,7 @@ import { combineLatest } from 'rxjs';
 import { map } from 'rxjs/operators';
 import {
   SeriesDataService,
+  countNewSeriesGames,
   resolveSeriesEntryCoverUrl,
   type SeriesLibrarySnapshot,
   type SeriesOverview,
@@ -50,6 +52,7 @@ addIcons({ add, albums, checkmarkDone, createOutline, imageOutline });
     IonList,
     IonItem,
     IonLabel,
+    IonBadge,
     IonSpinner,
     IonModal,
     SeriesTrackPickerComponent,
@@ -118,6 +121,10 @@ export class SeriesPage {
       }
     }
     return null;
+  }
+
+  getNewCount(overview: SeriesOverview): number {
+    return countNewSeriesGames(overview);
   }
 
   getNextUpLabel(overview: SeriesOverview): string {

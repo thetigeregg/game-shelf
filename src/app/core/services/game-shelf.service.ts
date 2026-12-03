@@ -47,6 +47,14 @@ import {
   normalizeTheGamesDbUrl,
 } from './game-shelf-normalization';
 import { isGameOnDiscount } from '../utils/game-filter-utils';
+import { pickLibraryStatus } from '../utils/series-timeline.util';
+import { SeriesService } from './series.service';
+
+export interface GameStatusChange {
+  /** Each game once, however many of its entries changed. */
+  games: Pick<GameEntry, 'igdbGameId' | 'collectionIds'>[];
+  status: GameStatus | null;
+}
 
 interface SteamPriceLookupApi {
   lookupSteamPrice(
@@ -219,6 +227,11 @@ export class GameShelfService {
   private readonly debugLogService = inject(DebugLogService);
   private readonly clientWriteAuthService = inject(ClientWriteAuthService);
   private readonly preferenceStorage = inject(PreferenceStorageService);
+  private readonly seriesService = inject(SeriesService);
+  private readonly statusChangesSubject = new Subject<GameStatusChange>();
+
+  /** Statuses the user set on library games on this device (not ones synced from others). */
+  readonly statusChanges$: Observable<GameStatusChange> = this.statusChangesSubject.asObservable();
 
   watchList(listType: ListType): Observable<GameEntry[]> {
     const cached = this.watchListCache.get(listType);
@@ -407,12 +420,13 @@ export class GameShelfService {
       platform: normalizedPlatform,
       platformIgdbId: normalizedPlatformIgdbId,
     };
-    const entry = await this.repository.upsertFromCatalog(
+    const upserted = await this.repository.upsertFromCatalog(
       {
         ...normalizedCatalog,
       },
       listType
     );
+    const entry = await this.applyTimelineStatus(upserted);
     this.listRefresh$.next();
     if (enrichInBackground) {
       void this.enrichCatalogWithMetadataInBackground(normalizedCatalog, listType);
@@ -471,22 +485,99 @@ export class GameShelfService {
   }
 
   async removeGame(igdbGameId: string, platformIgdbId: number): Promise<void> {
+    const removed = await this.repository.exists(igdbGameId, platformIgdbId);
     await this.repository.remove(igdbGameId, platformIgdbId);
+    await this.keepStatusesInTimeline(removed ? [removed] : []);
     this.listRefresh$.next();
   }
 
   async removeGames(games: readonly GameIdentity[]): Promise<void> {
     let mutatedAny = false;
+    const removed: GameEntry[] = [];
 
     try {
       for (const game of games) {
+        const entry = await this.repository.exists(game.igdbGameId, game.platformIgdbId);
         await this.repository.remove(game.igdbGameId, game.platformIgdbId);
         mutatedAny = true;
+        if (entry) {
+          removed.push(entry);
+        }
       }
     } finally {
       if (mutatedAny) {
+        await this.keepStatusesInTimeline(removed);
         this.listRefresh$.next();
       }
+    }
+  }
+
+  /**
+   * A game added to the library takes the status a series timeline kept for it (when the new
+   * entry has none), and the timeline's copy is cleared: from now on the library status counts.
+   */
+  private async applyTimelineStatus(entry: GameEntry): Promise<GameEntry> {
+    if (entry.status) {
+      return entry;
+    }
+    const timelineStatus = this.seriesService.getTimelineStatuses().get(entry.igdbGameId)?.status;
+    if (!timelineStatus) {
+      return entry;
+    }
+    try {
+      const updated = await this.repository.setGameStatus(
+        entry.igdbGameId,
+        entry.platformIgdbId,
+        timelineStatus
+      );
+      if (!updated) {
+        return entry;
+      }
+      this.seriesService.setTimelineStatus(entry.igdbGameId, null);
+      return updated;
+    } catch (error: unknown) {
+      this.debugLogService.warn('game-shelf.series-status.carry_over_failed', {
+        igdbGameId: entry.igdbGameId,
+        error,
+      });
+      return entry;
+    }
+  }
+
+  /**
+   * When the last library entry of a game a tracked series has is removed, its status is kept as
+   * the timeline's own status, so series progress isn't lost.
+   */
+  private async keepStatusesInTimeline(removed: readonly GameEntry[]): Promise<void> {
+    const candidates = removed.filter(
+      (entry) =>
+        entry.status &&
+        this.seriesService.isGameInTrackedList(entry.igdbGameId, entry.collectionIds ?? [])
+    );
+    if (candidates.length === 0) {
+      return;
+    }
+    try {
+      const remainingIds = new Set(
+        (await this.repository.listAll()).map((entry) => entry.igdbGameId)
+      );
+      const statusesByGame = new Map<string, GameStatus[]>();
+      for (const entry of candidates) {
+        if (entry.status && !remainingIds.has(entry.igdbGameId)) {
+          statusesByGame.set(entry.igdbGameId, [
+            ...(statusesByGame.get(entry.igdbGameId) ?? []),
+            entry.status,
+          ]);
+        }
+      }
+      for (const [igdbGameId, statuses] of statusesByGame) {
+        const status = pickLibraryStatus(statuses);
+        if (status) {
+          this.seriesService.setTimelineStatus(igdbGameId, status);
+        }
+      }
+    } catch (error: unknown) {
+      this.debugLogService.warn('game-shelf.series-status.keep_failed', { error });
     }
   }
 
@@ -1472,6 +1563,10 @@ export class GameShelfService {
       throw new Error('Game entry no longer exists.');
     }
 
+    this.statusChangesSubject.next({
+      games: [{ igdbGameId: updated.igdbGameId, collectionIds: updated.collectionIds }],
+      status,
+    });
     const tags = await this.repository.listTags();
     this.listRefresh$.next();
     return this.attachTags([updated], tags)[0];
@@ -1481,7 +1576,7 @@ export class GameShelfService {
     games: readonly GameIdentity[],
     status: GameStatus | null
   ): Promise<void> {
-    let mutatedAny = false;
+    const updatedGames = new Map<string, Pick<GameEntry, 'igdbGameId' | 'collectionIds'>>();
 
     try {
       for (const game of games) {
@@ -1497,10 +1592,14 @@ export class GameShelfService {
           );
         }
 
-        mutatedAny = true;
+        updatedGames.set(updated.igdbGameId, {
+          igdbGameId: updated.igdbGameId,
+          collectionIds: updated.collectionIds,
+        });
       }
     } finally {
-      if (mutatedAny) {
+      if (updatedGames.size > 0) {
+        this.statusChangesSubject.next({ games: [...updatedGames.values()], status });
         this.listRefresh$.next();
       }
     }

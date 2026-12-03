@@ -73,6 +73,18 @@
         </ng-template>
       </ion-popover>
 
+      <ion-modal [isOpen]="detailEntry !== null" (didDismiss)="closeGameDetail()">
+        <ng-template>
+          @if (detailEntry; as entry) {
+            <app-series-game-detail
+              [igdbGameId]="entry.igdbGameId"
+              [title]="entry.title"
+              (dismissed)="closeGameDetail()"
+            ></app-series-game-detail>
+          }
+        </ng-template>
+      </ion-modal>
+
       <ion-modal [isOpen]="isAddGameOpen" (didDismiss)="closeAddGame()">
         <ng-template>
           <app-series-add-game
@@ -196,8 +208,16 @@
                     <p class="entry-platforms">{{ platformLabel }}</p>
                   }
                   <p>{{ getYearLabel(entry) }} · {{ getLibraryLabel(entry) }}</p>
-                  @if (entry.state === 'nextUp' || !entry.visible || entry.state === 'upcoming') {
+                  @if (
+                    entry.state === 'nextUp' ||
+                    !entry.visible ||
+                    entry.state === 'upcoming' ||
+                    isNew(entry)
+                  ) {
                     <div class="entry-badges">
+                      @if (isNew(entry)) {
+                        <ion-badge color="success">New</ion-badge>
+                      }
                       @if (entry.state === 'nextUp') {
                         <ion-badge color="primary">Next up</ion-badge>
                       }
@@ -213,17 +233,34 @@
                     </div>
                   }
                 </ion-label>
-                @if (entry.status; as status) {
-                  <ion-icon
-                    slot="end"
-                    class="entry-status"
-                    [name]="getStatusIcon(status)"
-                    [style.color]="getStatusColor(status)"
-                    [attr.aria-label]="getStatusLabel(status)"
-                    [title]="getStatusLabel(status)"
-                    role="img"
-                  ></ion-icon>
-                }
+                <ion-button
+                  slot="end"
+                  fill="clear"
+                  class="entry-status-button"
+                  [attr.aria-label]="
+                    entry.status
+                      ? 'Status: ' + getStatusLabel(entry.status) + '. Change status'
+                      : 'Set status'
+                  "
+                  (click)="$event.stopPropagation(); openStatusPicker(entry, vm.library)"
+                >
+                  @if (entry.status; as status) {
+                    <ion-icon
+                      slot="icon-only"
+                      class="entry-status"
+                      [name]="getStatusIcon(status)"
+                      [style.color]="getStatusColor(status)"
+                      aria-hidden="true"
+                    ></ion-icon>
+                  } @else {
+                    <ion-icon
+                      slot="icon-only"
+                      class="entry-status entry-status-empty"
+                      name="ellipse-outline"
+                      aria-hidden="true"
+                    ></ion-icon>
+                  }
+                </ion-button>
               </ion-item>
             } @empty {
               <ion-item lines="none">

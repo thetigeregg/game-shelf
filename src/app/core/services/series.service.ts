@@ -51,6 +51,23 @@ export function buildIgdbSeriesListId(igdbCollectionId: number): string {
   return `igdb:${String(igdbCollectionId)}`;
 }
 
+/**
+ * Whether a list has the game without loading its IGDB series: the series is one of the game's
+ * series, or the list already knows the game (added by hand, ordered or seen).
+ */
+export function seriesListHasGame(
+  list: SeriesList,
+  igdbGameId: string,
+  collectionIds: readonly number[] = []
+): boolean {
+  return (
+    (list.igdbCollectionId !== null && collectionIds.includes(list.igdbCollectionId)) ||
+    list.games.some((override) => override.igdbGameId === igdbGameId) ||
+    (list.manualOrder?.includes(igdbGameId) ?? false) ||
+    (list.seenGameIds?.includes(igdbGameId) ?? false)
+  );
+}
+
 export function getSeriesListDisplayName(
   list: Pick<SeriesList, 'customName' | 'igdbName'>
 ): string {
@@ -118,6 +135,7 @@ export class SeriesService {
       showRemasters: false,
       manualOrder: null,
       games: [],
+      seenGameIds: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -141,6 +159,7 @@ export class SeriesService {
       showRemasters: false,
       manualOrder: null,
       games: [],
+      seenGameIds: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -215,6 +234,28 @@ export class SeriesService {
       }
       return { ...list, games, manualOrder };
     });
+  }
+
+  /** Records the IGDB series' current games as seen, so none of them is flagged as new. */
+  markGamesSeen(id: string, igdbGameIds: readonly string[]): void {
+    const ids = normalizeGameIdList(igdbGameIds) ?? [];
+    this.updateList(id, (list) => {
+      if (list.igdbCollectionId === null) {
+        return list;
+      }
+      const seen = list.seenGameIds;
+      if (seen?.length === ids.length && ids.every((gameId) => seen.includes(gameId))) {
+        return list;
+      }
+      return { ...list, seenGameIds: ids };
+    });
+  }
+
+  /** Whether a tracked list has the game (see seriesListHasGame). */
+  isGameInTrackedList(igdbGameId: string, collectionIds: readonly number[] = []): boolean {
+    return this.listsSubject.value.some((list) =>
+      seriesListHasGame(list, igdbGameId, collectionIds)
+    );
   }
 
   /** Null clears the timeline's own status for the game. */
@@ -426,6 +467,7 @@ function normalizeList(value: unknown): SeriesList | null {
     showRemasters: value['showRemasters'] === true,
     manualOrder: normalizeGameIdList(value['manualOrder']),
     games: normalizeOverrides(value['games']),
+    seenGameIds: hasCollectionId ? normalizeGameIdList(value['seenGameIds']) : null,
     createdAt: typeof value['createdAt'] === 'string' ? value['createdAt'] : now,
     updatedAt: typeof value['updatedAt'] === 'string' ? value['updatedAt'] : now,
   };

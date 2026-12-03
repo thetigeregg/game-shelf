@@ -28,6 +28,7 @@ import {
   addCircleOutline,
   bookmark,
   calendarOutline,
+  ellipseOutline,
   ellipsisHorizontal,
   eyeOffOutline,
   eyeOutline,
@@ -39,14 +40,17 @@ import {
   trashBin,
   trophy,
 } from 'ionicons/icons';
-import { combineLatest } from 'rxjs';
-import { map, switchMap } from 'rxjs/operators';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { asapScheduler, combineLatest } from 'rxjs';
+import { filter, map, observeOn, switchMap, take } from 'rxjs/operators';
 import type { GameStatus } from '../core/models/game.models';
 import type {
   SeriesGameVisibility,
   SeriesTimeline,
   SeriesTimelineEntry,
 } from '../core/models/series.models';
+import { DebugLogService } from '../core/services/debug-log.service';
+import { GameShelfService } from '../core/services/game-shelf.service';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
 import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
@@ -56,6 +60,7 @@ import {
 } from '../core/utils/open-game-query-params';
 import { isSeriesGameVisibleByRules } from '../core/utils/series-timeline.util';
 import { SeriesAddGameComponent } from './series-add-game.component';
+import { SeriesGameDetailComponent } from './series-game-detail.component';
 import {
   SeriesDataService,
   resolveSeriesEntryCoverUrl,
@@ -79,6 +84,7 @@ addIcons({
   addCircleOutline,
   bookmark,
   calendarOutline,
+  ellipseOutline,
   ellipsisHorizontal,
   eyeOffOutline,
   eyeOutline,
@@ -120,6 +126,7 @@ addIcons({
     IonReorder,
     SeriesProgressComponent,
     SeriesAddGameComponent,
+    SeriesGameDetailComponent,
   ],
 })
 export class SeriesDetailPage {
@@ -132,6 +139,8 @@ export class SeriesDetailPage {
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly platformCustomizationService = inject(PlatformCustomizationService);
   private readonly platformOrderService = inject(PlatformOrderService);
+  private readonly gameShelfService = inject(GameShelfService);
+  private readonly debugLogService = inject(DebugLogService);
 
   /** Session-only: hidden games are a peek, not a setting. */
   showHidden = false;
@@ -140,6 +149,10 @@ export class SeriesDetailPage {
   /** Edit mode: every game shown, with hide/show, remove and reorder; changes save as made. */
   editing = this.route.snapshot.queryParamMap.get(SERIES_EDIT_QUERY_PARAM) === '1';
   isAddGameOpen = false;
+  /** The timeline game outside the library whose IGDB details are open. */
+  detailEntry: SeriesTimelineEntry | null = null;
+  /** Games new when the list was opened: they keep their badge until it is opened again. */
+  newGameIds: ReadonlySet<string> = new Set();
   private entryIdsCache: { timeline: SeriesTimeline | null; ids: ReadonlySet<string> } | null =
     null;
 
@@ -150,6 +163,35 @@ export class SeriesDetailPage {
     ),
     map(([overview, library]) => ({ overview, library }))
   );
+
+  constructor() {
+    this.route.paramMap
+      .pipe(
+        map((params) => params.get('id') ?? ''),
+        switchMap((id) =>
+          this.seriesDataService.watchList(id).pipe(
+            filter((overview): overview is SeriesOverview => overview?.timeline != null),
+            take(1)
+          )
+        ),
+        // Saving changes the lists the page is reading; let the current emission finish first.
+        observeOn(asapScheduler),
+        takeUntilDestroyed()
+      )
+      .subscribe((overview) => {
+        this.newGameIds = overview.newGameIds;
+        this.changeDetector.markForCheck();
+        const catalogIds =
+          overview.timeline?.entries
+            .filter((entry) => entry.inCatalog)
+            .map((entry) => entry.igdbGameId) ?? [];
+        this.seriesService.markGamesSeen(overview.list.id, catalogIds);
+      });
+  }
+
+  isNew(entry: SeriesTimelineEntry): boolean {
+    return this.newGameIds.has(entry.igdbGameId);
+  }
 
   getVisibleEntries(overview: SeriesOverview): SeriesTimelineEntry[] {
     const entries = overview.timeline?.entries ?? [];
@@ -359,7 +401,7 @@ export class SeriesDetailPage {
     }
   }
 
-  /** Library games open their detail; other games get the timeline's own status picker. */
+  /** Library games open their library detail; other games IGDB's details. */
   async onEntryClick(entry: SeriesTimelineEntry, library: SeriesLibrarySnapshot): Promise<void> {
     const target = this.seriesDataService.getLibraryTarget(library, entry.igdbGameId);
     if (target) {
@@ -371,19 +413,48 @@ export class SeriesDetailPage {
       });
       return;
     }
-    await this.openStatusPicker(entry);
+    this.detailEntry = entry;
   }
 
-  async openStatusPicker(entry: SeriesTimelineEntry): Promise<void> {
-    const current = entry.statusSource === 'timeline' ? entry.status : null;
+  closeGameDetail(): void {
+    this.detailEntry = null;
+  }
+
+  /**
+   * Library games get their library status, set on every entry of the game so the row shows it
+   * whichever entry would win; other games a status kept in the timeline.
+   */
+  async openStatusPicker(
+    entry: SeriesTimelineEntry,
+    library: SeriesLibrarySnapshot
+  ): Promise<void> {
+    const identities = library.identities.get(entry.igdbGameId) ?? [];
+    const inLibrary = identities.length > 0;
+    const current = inLibrary || entry.statusSource === 'timeline' ? entry.status : null;
+    const setStatus = (status: GameStatus | null): void => {
+      if (inLibrary) {
+        void this.gameShelfService
+          .setGameStatusForGames(identities, status)
+          .catch((error: unknown) => {
+            this.debugLogService.error('series.status.set_failed', {
+              igdbGameId: entry.igdbGameId,
+              error,
+            });
+          });
+      } else {
+        this.seriesService.setTimelineStatus(entry.igdbGameId, status);
+      }
+    };
     const sheet = await this.actionSheetController.create({
       header: entry.title,
-      subHeader: 'Not in your library. Status is kept in this timeline.',
+      subHeader: inLibrary
+        ? 'Sets the status of this game in your library.'
+        : 'Not in your library. Status is kept in this timeline.',
       buttons: [
         ...SERIES_STATUS_OPTIONS.map((option) => ({
           text: option.value === current ? `${option.label} ✓` : option.label,
           handler: () => {
-            this.seriesService.setTimelineStatus(entry.igdbGameId, option.value);
+            setStatus(option.value);
           },
         })),
         ...(current
@@ -392,7 +463,7 @@ export class SeriesDetailPage {
                 text: 'Clear Status',
                 role: 'destructive',
                 handler: () => {
-                  this.seriesService.setTimelineStatus(entry.igdbGameId, null);
+                  setStatus(null);
                 },
               },
             ]

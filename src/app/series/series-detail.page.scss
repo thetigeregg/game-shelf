@@ -59,8 +59,19 @@
   white-space: normal;
 }
 
+.entry-status-button {
+  --padding-start: 6px;
+  --padding-end: 6px;
+  margin-inline-start: 4px;
+}
+
 .entry-status {
   font-size: 22px;
+}
+
+.entry-status-empty {
+  color: var(--ion-color-medium);
+  opacity: 0.5;
 }
 
 .entry-badges {

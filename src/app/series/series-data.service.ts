@@ -1,6 +1,13 @@
 import { Injectable, inject } from '@angular/core';
-import { BehaviorSubject, Observable, combineLatest, firstValueFrom, of } from 'rxjs';
-import { catchError, map, shareReplay, startWith, switchMap } from 'rxjs/operators';
+import { BehaviorSubject, Observable, combineLatest, defer, firstValueFrom, of } from 'rxjs';
+import {
+  catchError,
+  distinctUntilChanged,
+  map,
+  shareReplay,
+  startWith,
+  switchMap,
+} from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import { IgdbProxyService } from '../core/api/igdb-proxy.service';
 import type { GameCatalogResult, GameEntry, ListType } from '../core/models/game.models';
@@ -14,7 +21,11 @@ import type {
 } from '../core/models/series.models';
 import { buildThumbImageUrl } from '../core/utils/image-url.utils';
 import { GameShelfService } from '../core/services/game-shelf.service';
-import { SeriesService, getSeriesListDisplayName } from '../core/services/series.service';
+import {
+  SeriesService,
+  getSeriesListDisplayName,
+  seriesListHasGame,
+} from '../core/services/series.service';
 import {
   type SeriesLibraryGameInfo,
   buildSeriesTimeline,
@@ -45,11 +56,40 @@ export interface SeriesOverview {
   timeline: SeriesTimeline | null;
   loading: boolean;
   error: boolean;
+  /**
+   * Games IGDB added to the series since the user last opened the list; empty until the list was
+   * opened once, and for a custom list.
+   */
+  newGameIds: ReadonlySet<string>;
 }
+
+export type SeriesLibraryIdentity = Pick<GameEntry, 'igdbGameId' | 'platformIgdbId'>;
 
 export interface SeriesLibrarySnapshot {
   index: Map<string, SeriesLibraryGameInfo>;
   targets: Map<string, SeriesLibraryTarget>;
+  /** Every library entry of each game, Collection and Wishlist, as the timeline counts them. */
+  identities: Map<string, SeriesLibraryIdentity[]>;
+}
+
+/** Where a game sits in one of the user's lists, for the Series section of game detail. */
+export interface GameSeriesRow {
+  listId: string;
+  name: string;
+  state: 'loading' | 'error' | 'ready';
+  /** 1-based, among the list's shown games; null when the game is hidden or not in the list. */
+  position: number | null;
+  /** The list's shown games. */
+  total: number;
+  hidden: boolean;
+  previousTitle: string | null;
+  nextTitle: string | null;
+}
+
+export interface GameSeriesInfo {
+  tracked: GameSeriesRow[];
+  /** The game's IGDB series that aren't tracked yet. */
+  untracked: SeriesSummary[];
 }
 
 /**
@@ -101,6 +141,52 @@ export class SeriesDataService {
     return this.igdbProxyService.searchGames(query);
   }
 
+  /** One IGDB game with its full details, for a timeline game outside the library. */
+  getGame(igdbGameId: string): Observable<GameCatalogResult> {
+    return this.igdbProxyService.getGameById(igdbGameId);
+  }
+
+  /**
+   * The lists that have a game and where it sits in each, plus its IGDB series not tracked yet.
+   * Only the lists that have the game load their IGDB series.
+   */
+  watchGameSeries(
+    igdbGameId: string,
+    collectionIds: readonly number[]
+  ): Observable<GameSeriesInfo> {
+    const lists$ = this.seriesService.lists$;
+    const tracked$ = lists$.pipe(
+      map((lists) => lists.filter((list) => seriesListHasGame(list, igdbGameId, collectionIds))),
+      distinctUntilChanged(
+        (previous, next) =>
+          previous.length === next.length && previous.every((list, index) => list === next[index])
+      ),
+      switchMap((lists) =>
+        lists.length === 0
+          ? of([] as SeriesOverview[])
+          : combineLatest(lists.map((list) => this.watchOverview(list)))
+      ),
+      map((overviews) => overviews.map((overview) => buildGameSeriesRow(overview, igdbGameId)))
+    );
+    const summaries$ =
+      collectionIds.length === 0
+        ? of([] as SeriesSummary[])
+        : defer(() => this.igdbProxyService.lookupSeries(collectionIds)).pipe(
+            catchError(() => of([] as SeriesSummary[])),
+            startWith([] as SeriesSummary[]),
+            shareReplay({ bufferSize: 1, refCount: true })
+          );
+    const untracked$ = combineLatest([summaries$, lists$]).pipe(
+      map(([summaries, lists]) => {
+        const trackedIds = new Set(lists.map((list) => list.igdbCollectionId));
+        return summaries.filter((summary) => !trackedIds.has(summary.igdbCollectionId));
+      })
+    );
+    return combineLatest([tracked$, untracked$]).pipe(
+      map(([tracked, untracked]) => ({ tracked, untracked }))
+    );
+  }
+
   watchOverviews(): Observable<SeriesOverview[]> {
     return this.seriesService.lists$.pipe(
       switchMap((lists) =>
@@ -146,7 +232,18 @@ export class SeriesDataService {
                 timelineStatuses,
                 now: new Date(),
               });
-        return { list, name: getSeriesListDisplayName(list), timeline, loading, error };
+        const newGameIds =
+          catalog === null || loading || error || list.seenGameIds === null
+            ? NO_GAME_IDS
+            : findNewGameIds(catalog, list.seenGameIds);
+        return {
+          list,
+          name: getSeriesListDisplayName(list),
+          timeline,
+          loading,
+          error,
+          newGameIds,
+        };
       })
     );
   }
@@ -179,6 +276,54 @@ export class SeriesDataService {
   }
 }
 
+const NO_GAME_IDS: ReadonlySet<string> = new Set();
+
+function findNewGameIds(
+  catalog: SeriesCatalog,
+  seenGameIds: readonly string[]
+): ReadonlySet<string> {
+  const seen = new Set(seenGameIds);
+  const ids = catalog.games.map((game) => game.igdbGameId).filter((id) => !seen.has(id));
+  return ids.length === 0 ? NO_GAME_IDS : new Set(ids);
+}
+
+/** New games the list shows, for the Series tab's count. */
+export function countNewSeriesGames(overview: SeriesOverview): number {
+  if (overview.newGameIds.size === 0) {
+    return 0;
+  }
+  return (
+    overview.timeline?.entries.filter(
+      (entry) => entry.visible && overview.newGameIds.has(entry.igdbGameId)
+    ).length ?? 0
+  );
+}
+
+export function buildGameSeriesRow(overview: SeriesOverview, igdbGameId: string): GameSeriesRow {
+  const row: GameSeriesRow = {
+    listId: overview.list.id,
+    name: overview.name,
+    state: overview.loading ? 'loading' : overview.error ? 'error' : 'ready',
+    position: null,
+    total: 0,
+    hidden: false,
+    previousTitle: null,
+    nextTitle: null,
+  };
+  const entries = overview.timeline?.entries ?? [];
+  const shown = entries.filter((entry) => entry.visible);
+  const index = shown.findIndex((entry) => entry.igdbGameId === igdbGameId);
+  row.total = shown.length;
+  if (index === -1) {
+    row.hidden = entries.some((entry) => entry.igdbGameId === igdbGameId);
+    return row;
+  }
+  row.position = index + 1;
+  row.previousTitle = index > 0 ? shown[index - 1].title : null;
+  row.nextTitle = index < shown.length - 1 ? shown[index + 1].title : null;
+  return row;
+}
+
 /**
  * A row cover for a timeline game: the library entry's cover when it has one (custom, or the
  * IGDB/TheGamesDB cover picked for its platform), else IGDB's; null when there is none.
@@ -204,7 +349,12 @@ type LibraryGame = Pick<
 
 function buildLibrarySnapshot(games: readonly LibraryGame[]): SeriesLibrarySnapshot {
   const targets = new Map<string, SeriesLibraryTarget>();
+  const identities = new Map<string, SeriesLibraryIdentity[]>();
   for (const game of games) {
+    identities.set(game.igdbGameId, [
+      ...(identities.get(game.igdbGameId) ?? []),
+      { igdbGameId: game.igdbGameId, platformIgdbId: game.platformIgdbId },
+    ]);
     const existing = targets.get(game.igdbGameId);
     const platform: SeriesPlatform = { igdbId: game.platformIgdbId, name: game.platform };
     if (!existing || (existing.listType === 'wishlist' && game.listType === 'collection')) {
@@ -221,5 +371,5 @@ function buildLibrarySnapshot(games: readonly LibraryGame[]): SeriesLibrarySnaps
       existing.platforms.push(platform);
     }
   }
-  return { index: indexLibraryForSeries(games), targets };
+  return { index: indexLibraryForSeries(games), targets, identities };
 }

@@ -94,6 +94,7 @@ function entry(overrides: Partial<SeriesTimelineEntry> = {}): SeriesTimelineEntr
     gameType: 'main_game',
     edition: false,
     platforms: [],
+    releaseStatus: null,
     hiddenBy: null,
     visible: true,
     added: false,
@@ -486,6 +487,21 @@ describe('Series pages', () => {
       expect(page.getHiddenReason(entry())).toBeNull();
       expect(page.getHiddenReason(entry({ hiddenBy: 'user' }))).toBe('By you');
       expect(page.getHiddenReason(entry({ hiddenBy: 'rules', edition: true }))).toBe('Edition');
+      expect(
+        page.getHiddenReason(
+          entry({
+            hiddenBy: 'rules',
+            category: 'cancelled',
+            releaseStatus: 'cancelled',
+            edition: true,
+          })
+        )
+      ).toBe('Cancelled');
+      expect(
+        page.getHiddenReason(
+          entry({ hiddenBy: 'rules', category: 'cancelled', releaseStatus: 'rumored' })
+        )
+      ).toBe('Rumored');
       expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'remaster' }))).toBe(
         'Remaster'
       );

@@ -36,6 +36,8 @@ const MAIN_GAME_TYPES = new Set(['main_game', 'standalone_expansion']);
 const REMAKE_GAME_TYPES = new Set(['remake']);
 // Expanded games (Golden, Royal, director's cuts) follow the remasters setting.
 const REMASTER_GAME_TYPES = new Set(['remaster', 'expanded_game']);
+// Games that never came out: IGDB labels most of them main games, so the type can't hide them.
+const CANCELLED_RELEASE_STATUSES = new Set(['cancelled', 'rumored']);
 
 export function indexLibraryForSeries(
   games: ReadonlyArray<Pick<GameEntry, 'igdbGameId' | 'status' | 'listType'>>
@@ -73,8 +75,12 @@ export function pickLibraryStatus(statuses: readonly GameStatus[]): GameStatus |
 
 export function categorizeSeriesGame(
   gameType: string | null,
-  versionParentIgdbId: string | null = null
+  versionParentIgdbId: string | null = null,
+  releaseStatus: string | null = null
 ): SeriesGameCategory {
+  if (releaseStatus !== null && CANCELLED_RELEASE_STATUSES.has(releaseStatus)) {
+    return 'cancelled';
+  }
   // Editions and versions (GOTY, Deluxe, ...) of another game are never their own timeline slot.
   if (versionParentIgdbId !== null) {
     return 'other';
@@ -100,6 +106,7 @@ interface TimelineCandidate {
   gameType: string | null;
   edition: boolean;
   platforms: SeriesPlatform[];
+  releaseStatus: string | null;
   added: boolean;
   inCatalog: boolean;
 }
@@ -124,10 +131,11 @@ export function buildSeriesTimeline(params: {
       title: game.title,
       coverUrl: game.coverUrl,
       releaseDate: game.releaseDate,
-      category: categorizeSeriesGame(game.gameType, game.versionParentIgdbId),
+      category: categorizeSeriesGame(game.gameType, game.versionParentIgdbId, game.releaseStatus),
       gameType: game.gameType,
       edition: game.versionParentIgdbId !== null,
       platforms: game.platforms,
+      releaseStatus: game.releaseStatus,
       added: Boolean(overrides.get(game.igdbGameId)?.added),
       inCatalog: true,
     });
@@ -143,6 +151,7 @@ export function buildSeriesTimeline(params: {
         gameType: override.added.gameType,
         edition: false,
         platforms: override.added.platforms,
+        releaseStatus: null,
         added: true,
         inCatalog: false,
       });
@@ -169,6 +178,7 @@ export function buildSeriesTimeline(params: {
       gameType: candidate.gameType,
       edition: candidate.edition,
       platforms: candidate.platforms,
+      releaseStatus: candidate.releaseStatus,
       visible,
       hiddenBy: visible ? null : override?.visibility === 'hide' ? 'user' : 'rules',
       added: candidate.added,

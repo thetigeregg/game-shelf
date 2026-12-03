@@ -31,6 +31,7 @@ function catalogGame(
     parentGameIgdbId: null,
     versionParentIgdbId: null,
     platforms: [],
+    releaseStatus: null,
     ...overrides,
   };
 }
@@ -110,6 +111,15 @@ describe('categorizeSeriesGame', () => {
     expect(categorizeSeriesGame('bundle')).toBe('other');
     expect(categorizeSeriesGame('main_game', '385')).toBe('other');
   });
+
+  it('puts cancelled and rumored games in their own category, whatever their type', () => {
+    expect(categorizeSeriesGame('main_game', null, 'cancelled')).toBe('cancelled');
+    expect(categorizeSeriesGame('remake', null, 'rumored')).toBe('cancelled');
+    expect(categorizeSeriesGame('main_game', '385', 'cancelled')).toBe('cancelled');
+    // Delisted and offline games were released, so they keep their type's category.
+    expect(categorizeSeriesGame('main_game', null, 'delisted')).toBe('main');
+    expect(categorizeSeriesGame('main_game', null, 'offline')).toBe('main');
+  });
 });
 
 describe('pickLibraryStatus', () => {
@@ -182,6 +192,39 @@ describe('buildSeriesTimeline', () => {
       hiddenBy: null,
     });
     expect(timeline.entries[1]).toMatchObject({ edition: true, hiddenBy: 'rules' });
+  });
+
+  it('hides cancelled and rumored games unless the user shows them', () => {
+    const timeline = build({
+      list: buildList({
+        showRemakes: true,
+        showRemasters: true,
+        games: [{ igdbGameId: '3', visibility: 'show', added: null }],
+      }),
+      catalog: {
+        ...CATALOG,
+        games: [
+          catalogGame('1', null, { releaseStatus: 'cancelled' }),
+          catalogGame('2', '2004-12-31T00:00:00.000Z', { releaseStatus: 'rumored' }),
+          catalogGame('3', null, { releaseStatus: 'cancelled' }),
+          catalogGame('4', '2008-12-31T00:00:00.000Z', { releaseStatus: 'delisted' }),
+        ],
+      },
+    });
+    const byId = new Map(timeline.entries.map((entry) => [entry.igdbGameId, entry]));
+
+    expect(byId.get('1')).toMatchObject({
+      category: 'cancelled',
+      releaseStatus: 'cancelled',
+      visible: false,
+      hiddenBy: 'rules',
+    });
+    expect(byId.get('2')).toMatchObject({ category: 'cancelled', visible: false });
+    expect(byId.get('3')).toMatchObject({ visible: true, hiddenBy: null });
+    expect(byId.get('4')).toMatchObject({ category: 'main', visible: true });
+    // A dated cancelled game doesn't count toward progress or become next up while hidden.
+    expect(timeline.totalCount).toBe(1);
+    expect(timeline.nextUp?.igdbGameId).toBe('4');
   });
 
   it('adds games the user added by hand, shown whatever their type', () => {

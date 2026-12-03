@@ -1607,6 +1607,10 @@ export class IgdbProxyService implements GameSearchApi {
       parentGameIgdbId: referenceId('parentGameIgdbId'),
       versionParentIgdbId: referenceId('versionParentIgdbId'),
       platforms: this.normalizeSeriesPlatforms(game['platforms']),
+      releaseStatus:
+        typeof game['releaseStatus'] === 'string' && game['releaseStatus'].trim().length > 0
+          ? game['releaseStatus'].trim()
+          : null,
     };
   }
 

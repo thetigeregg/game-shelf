@@ -257,12 +257,13 @@ function isCacheableSeriesPayload(seriesId: number, payload: unknown): boolean {
     typeof entry['name'] === 'string' &&
     entry['name'].trim().length > 0 &&
     Array.isArray(entry['games']) &&
-    // Entries cached before games carried platforms are fetched again.
+    // Entries cached before games carried platforms or release status are fetched again.
     entry['games'].every(
       (game: unknown) =>
         game !== null &&
         typeof game === 'object' &&
-        Array.isArray((game as Record<string, unknown>)['platforms'])
+        Array.isArray((game as Record<string, unknown>)['platforms']) &&
+        'releaseStatus' in game
     )
   );
 }

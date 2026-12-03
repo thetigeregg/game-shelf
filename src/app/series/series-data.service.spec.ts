@@ -34,6 +34,7 @@ const CATALOG: SeriesCatalog = {
       parentGameIgdbId: null,
       versionParentIgdbId: null,
       platforms: [],
+      releaseStatus: null,
     },
     {
       igdbGameId: '2',
@@ -45,6 +46,7 @@ const CATALOG: SeriesCatalog = {
       parentGameIgdbId: null,
       versionParentIgdbId: null,
       platforms: [],
+      releaseStatus: null,
     },
   ],
 };

@@ -1805,7 +1805,7 @@ async function postIgdbQuery(endpoint, body, scopeKey, env, token, fetchImpl, no
 
 /**
  * One game of a series, with what the timeline needs to show games outside the library and to
- * hide remakes, remasters, editions and other variants by type.
+ * hide remakes, remasters, editions and other variants by type, and cancelled games by status.
  */
 export function normalizeIgdbSeriesGame(game) {
   const igdbGameId = normalizeIgdbReferenceId(game?.id);
@@ -1827,7 +1827,27 @@ export function normalizeIgdbSeriesGame(game) {
     parentGameIgdbId: normalizeIgdbReferenceId(game.parent_game),
     versionParentIgdbId: normalizeIgdbReferenceId(game.version_parent),
     platforms: normalizeSeriesGamePlatforms(game.platforms),
+    releaseStatus: normalizeSeriesReleaseStatus(game.game_status),
   };
+}
+
+/**
+ * IGDB's release status ("Cancelled", "Rumored", "Delisted", ...) as cancelled, rumored, delisted;
+ * null when IGDB sets none, as for most released and upcoming games.
+ */
+function normalizeSeriesReleaseStatus(gameStatus) {
+  const label =
+    typeof gameStatus === 'string'
+      ? gameStatus
+      : typeof gameStatus?.status === 'string'
+        ? gameStatus.status
+        : '';
+  const normalized = label
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_]/g, '');
+  return normalized.length > 0 ? normalized : null;
 }
 
 function normalizeSeriesGamePlatforms(platforms) {
@@ -2006,7 +2026,7 @@ async function fetchIgdbSeriesById(seriesId, env, token, fetchImpl, nowMs) {
   const games = await postIgdbQuery(
     'games',
     [
-      'fields id,name,first_release_date,cover.image_id,game_type.type,parent_game,version_parent,platforms.id,platforms.name;',
+      'fields id,name,first_release_date,cover.image_id,game_type.type,game_status.status,parent_game,version_parent,platforms.id,platforms.name;',
       `where collections = (${seriesId});`,
       'sort first_release_date asc;',
       `limit ${String(IGDB_SERIES_GAME_LIMIT)};`,

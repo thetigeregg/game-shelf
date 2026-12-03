@@ -20,6 +20,8 @@ export interface SeriesCatalogGame {
   versionParentIgdbId: string | null;
   /** Every platform IGDB lists for the game. */
   platforms: SeriesPlatform[];
+  /** IGDB release status, normalized (cancelled, rumored, delisted, ...); null when none is set. */
+  releaseStatus: string | null;
 }
 
 /** A series without its games, from a search or a lookup by ids. */
@@ -87,7 +89,7 @@ export interface SeriesTimelineStatus {
 }
 
 /** Why a game is hidden when no per-game override applies. */
-export type SeriesGameCategory = 'main' | 'remake' | 'remaster' | 'other';
+export type SeriesGameCategory = 'main' | 'remake' | 'remaster' | 'cancelled' | 'other';
 
 export type SeriesTimelineEntryState =
   'completed' | 'dropped' | 'playing' | 'nextUp' | 'notPlayed' | 'upcoming';
@@ -104,6 +106,8 @@ export interface SeriesTimelineEntry {
   edition: boolean;
   /** IGDB's platforms for the game. */
   platforms: SeriesPlatform[];
+  /** IGDB release status, normalized; null when unknown or for games the user added. */
+  releaseStatus: string | null;
   /** False for games hidden by the list's rules or by the user; shown only with "Show hidden". */
   visible: boolean;
   /** Why a game is hidden: the user hid it, or the list's rules (see category and gameType). */

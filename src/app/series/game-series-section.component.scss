@@ -1,0 +1,30 @@
+:host {
+  display: block;
+}
+
+// Same look as game detail's About heading and facts card (their colors come from game detail).
+.game-series {
+  padding-top: 20px;
+}
+
+.game-series-title {
+  margin: 0 20px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+ion-list.game-series-list.list-inset {
+  margin: 8px 16px 0;
+  border: 1px solid var(--detail-border);
+  border-radius: 16px;
+  background: var(--detail-surface);
+}
+
+.game-series-list ion-item {
+  --background: transparent;
+  --border-color: var(--detail-border);
+}
+
+.game-series-label p {
+  white-space: normal;
+}

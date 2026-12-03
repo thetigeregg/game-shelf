@@ -1,0 +1,33 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-title>{{ game?.title || title || 'Game Details' }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismissed.emit()">Close</ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="gs-safe-bottom">
+  @if (loading) {
+    <div class="gs-loading-overlay" role="status" aria-live="polite" aria-busy="true">
+      <div class="gs-loading-overlay-box">
+        <ion-spinner name="crescent"></ion-spinner>
+        <p class="gs-loading-overlay-text">Loading game details...</p>
+      </div>
+    </div>
+  } @else if (error) {
+    <div class="ion-padding ion-text-center">
+      <p>Unable to load game details.</p>
+      <ion-button fill="outline" (click)="load()">Try Again</ion-button>
+    </div>
+  } @else if (game) {
+    <app-game-detail-content
+      [game]="game"
+      context="explore"
+      [showAddToLibraryAction]="true"
+      [isInLibrary]="isInLibrary"
+      [isAddToLibraryLoading]="isAdding"
+      (addToLibrary)="addToLibrary()"
+    ></app-game-detail-content>
+  }
+</ion-content>

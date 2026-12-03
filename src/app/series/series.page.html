@@ -23,7 +23,12 @@
               }
             </div>
             <ion-label class="series-label">
-              <h2 class="series-name">{{ overview.name }}</h2>
+              <h2 class="series-name">
+                {{ overview.name }}
+                @if (getNewCount(overview); as newCount) {
+                  <ion-badge color="primary" class="series-new">{{ newCount }} new</ion-badge>
+                }
+              </h2>
               <p class="series-next-up">{{ getNextUpLabel(overview) }}</p>
               @if (overview.timeline) {
                 <app-series-progress

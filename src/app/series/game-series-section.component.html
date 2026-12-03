@@ -1,0 +1,40 @@
+@if (info$ | async; as info) {
+  @if (info.tracked.length > 0 || info.untracked.length > 0) {
+    <section class="game-series">
+      <h2 class="game-series-title">Series</h2>
+      <ion-list class="game-series-list" [inset]="true" lines="full">
+        @for (row of info.tracked; track row.listId) {
+          <ion-item button detail (click)="openList(row)">
+            <ion-label class="game-series-label">
+              <h3>{{ row.name }}</h3>
+              <p>{{ getPositionLabel(row) }}</p>
+              @if (row.previousTitle !== null) {
+                <p>
+                  <strong>Previous:</strong>
+                  {{ row.previousTitle }}
+                </p>
+              }
+              @if (row.nextTitle !== null) {
+                <p>
+                  <strong>Next:</strong>
+                  {{ row.nextTitle }}
+                </p>
+              }
+            </ion-label>
+          </ion-item>
+        }
+        @for (summary of info.untracked; track summary.igdbCollectionId) {
+          <ion-item>
+            <ion-label class="game-series-label">
+              <h3>{{ summary.name }}</h3>
+              <p>{{ getGameCountLabel(summary) }}</p>
+            </ion-label>
+            <ion-button slot="end" fill="outline" size="small" (click)="track(summary)">
+              Track
+            </ion-button>
+          </ion-item>
+        }
+      </ion-list>
+    </section>
+  }
+}

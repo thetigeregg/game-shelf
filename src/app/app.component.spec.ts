@@ -53,6 +53,7 @@ import { ThemeService } from './core/services/theme.service';
 import { GameSyncService } from './core/services/game-sync.service';
 import { DebugLogService } from './core/services/debug-log.service';
 import { GameShelfService } from './core/services/game-shelf.service';
+import { SeriesNextUpToastService } from './series/series-next-up-toast.service';
 import { NotificationService } from './core/services/notification.service';
 import { E2eFixtureService } from './core/services/e2e-fixture.service';
 import { RuntimeAvailabilityService } from './core/services/runtime-availability.service';
@@ -139,6 +140,7 @@ describe('AppComponent', () => {
   const networkConnectivityServiceMock = {
     initialize: vi.fn(),
   };
+  const seriesNextUpToastServiceMock = { initialize: vi.fn() };
   const clientWriteAuthServiceMock = {
     hasToken: vi.fn(() => false),
     setToken: vi.fn(),
@@ -198,6 +200,7 @@ describe('AppComponent', () => {
         { provide: RuntimeAvailabilityService, useValue: runtimeAvailabilityServiceMock },
         { provide: NetworkConnectivityService, useValue: networkConnectivityServiceMock },
         { provide: ClientWriteAuthService, useValue: clientWriteAuthServiceMock },
+        { provide: SeriesNextUpToastService, useValue: seriesNextUpToastServiceMock },
         PreferenceStorageService,
       ],
     });

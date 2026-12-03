@@ -7,10 +7,11 @@ import {
   SeriesService,
   buildIgdbSeriesListId,
   getSeriesListDisplayName,
+  seriesListHasGame,
 } from './series.service';
 import { SyncEventsService } from './sync-events.service';
 import { SYNC_OUTBOX_WRITER } from '../data/sync-outbox-writer';
-import type { SeriesGameSnapshot, SeriesPlatform } from '../models/series.models';
+import type { SeriesGameSnapshot, SeriesList, SeriesPlatform } from '../models/series.models';
 
 describe('SeriesService', () => {
   let changed$: Subject<void>;
@@ -377,6 +378,84 @@ describe('SeriesService', () => {
     expect(service.getTimelineStatuses().size).toBe(0);
     expect(service.getSerializedListsValue()).toBeNull();
     expect(service.getSerializedStatusesValue()).toBeNull();
+  });
+
+  it('remembers the games seen in an IGDB list, saving only a changed set', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+    const custom = service.createCustomList('Favorites');
+    vi.clearAllMocks();
+
+    expect(service.getList('igdb:12')?.seenGameIds).toBeNull();
+    service.markGamesSeen('igdb:12', ['2', ' 1 ', '2', 'abc']);
+    expect(service.getList('igdb:12')?.seenGameIds).toEqual(['2', '1']);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledTimes(1);
+
+    service.markGamesSeen('igdb:12', ['1', '2']);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledTimes(1);
+
+    service.markGamesSeen('igdb:12', []);
+    expect(service.getList('igdb:12')?.seenGameIds).toEqual([]);
+
+    service.markGamesSeen(custom?.id ?? '', ['1']);
+    expect(service.getList(custom?.id ?? '')?.seenGameIds).toBeNull();
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads seen games from storage, ignoring them on custom lists', () => {
+    localStorage.setItem(
+      SERIES_LISTS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        lists: [
+          { id: 'igdb:7', igdbCollectionId: 7, igdbName: 'Zelda', seenGameIds: ['1', 'x', '1'] },
+          { id: 'igdb:8', igdbCollectionId: 8, igdbName: 'Mario', seenGameIds: 'nope' },
+          { id: 'custom:a', igdbCollectionId: null, customName: 'Mine', seenGameIds: ['1'] },
+        ],
+      })
+    );
+    const service = configure();
+
+    expect(service.getList('igdb:7')?.seenGameIds).toEqual(['1']);
+    expect(service.getList('igdb:8')?.seenGameIds).toBeNull();
+    expect(service.getList('custom:a')?.seenGameIds).toBeNull();
+  });
+
+  it('finds games in tracked lists by series, override, manual order or seen games', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
+    const custom = service.createCustomList('Favorites');
+    service.setManualOrder('igdb:12', ['30']);
+    service.setGameVisibility('igdb:12', '20', 'hide');
+    service.markGamesSeen('igdb:12', ['40']);
+    service.addGame(custom?.id ?? '', '50', {
+      title: 'Added',
+      coverUrl: null,
+      releaseDate: null,
+      gameType: null,
+      platforms: [],
+    });
+
+    expect(service.isGameInTrackedList('10', [12])).toBe(true);
+    expect(service.isGameInTrackedList('20')).toBe(true);
+    expect(service.isGameInTrackedList('30')).toBe(true);
+    expect(service.isGameInTrackedList('40')).toBe(true);
+    expect(service.isGameInTrackedList('50')).toBe(true);
+    expect(service.isGameInTrackedList('60', [99])).toBe(false);
+    expect(service.isGameInTrackedList('60')).toBe(false);
+  });
+
+  it('matches a list without overrides or seen games only by its series', () => {
+    const list = {
+      id: 'custom:a',
+      igdbCollectionId: null,
+      games: [],
+      manualOrder: null,
+      seenGameIds: null,
+    } as unknown as SeriesList;
+
+    expect(seriesListHasGame(list, '1', [5])).toBe(false);
+    expect(seriesListHasGame({ ...list, igdbCollectionId: 5 }, '1', [5])).toBe(true);
   });
 
   it('still saves locally without an outbox writer', () => {

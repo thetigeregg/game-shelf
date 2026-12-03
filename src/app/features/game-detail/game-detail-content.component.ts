@@ -67,6 +67,7 @@ import { canOpenMetadataFilter } from './game-detail-metadata.utils';
 import { DetailMediaSlideComponent } from './detail-media-slide.component';
 import { toDetailMediaRenderUrl } from './detail-media-url.utils';
 import { isDataOrBlobUrl } from '../../core/utils/image-url.utils';
+import { GameSeriesSectionComponent } from '../../series/game-series-section.component';
 
 type DetailContext = 'library' | 'explore';
 type DetailGame = GameCatalogResult | GameEntry;
@@ -110,6 +111,7 @@ const NO_PRIORITY_VALUE = 'none';
     IonSelectOption,
     IonIcon,
     IonToolbar,
+    GameSeriesSectionComponent,
   ],
 })
 export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnDestroy {

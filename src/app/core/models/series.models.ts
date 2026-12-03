@@ -71,6 +71,11 @@ export interface SeriesList {
   /** Game ids in the user's order, or null for release order. */
   manualOrder: string[] | null;
   games: SeriesListGameOverride[];
+  /**
+   * The IGDB series' games when the user last opened the list; games IGDB adds later are flagged
+   * as new. Null until the list is first opened, and always for a custom list.
+   */
+  seenGameIds: string[] | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -2661,7 +2661,6 @@ export class GameListComponent implements OnChanges, OnDestroy {
         normalized
       );
       this.applyUpdatedGame(updated);
-      await this.presentToast('Game status updated.');
     } catch {
       await this.presentToast('Unable to update game status.', 'danger');
     }
@@ -5907,8 +5906,6 @@ export class GameListComponent implements OnChanges, OnDestroy {
       );
 
       this.applyUpdatedGame(updated);
-
-      await this.presentToast('Game status updated.');
     } catch {
       await this.presentToast('Unable to update game status.', 'danger');
     }

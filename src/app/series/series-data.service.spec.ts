@@ -13,7 +13,10 @@ import {
 import { SyncEventsService } from '../core/services/sync-events.service';
 import {
   SeriesDataService,
+  buildGameSeriesRow,
+  countNewSeriesGames,
   resolveSeriesEntryCoverUrl,
+  type GameSeriesInfo,
   type SeriesOverview,
 } from './series-data.service';
 
@@ -70,6 +73,7 @@ describe('SeriesDataService', () => {
   let catalogResponses: Map<number, Subject<SeriesCatalog>>;
   const igdbProxyMock = {
     getSeriesById: vi.fn(),
+    getGameById: vi.fn(),
     lookupSeries: vi.fn(),
     searchSeries: vi.fn(),
   };
@@ -274,5 +278,222 @@ describe('SeriesDataService', () => {
 
     expect(data.searchSeries('zelda')).toBe(results);
     expect(igdbProxyMock.searchSeries).toHaveBeenCalledWith('zelda');
+  });
+
+  it('passes game lookups through to the API', () => {
+    const { data } = configure();
+    const game = of({ igdbGameId: '1' });
+    igdbProxyMock.getGameById.mockReturnValue(game);
+
+    expect(data.getGame('1')).toBe(game);
+    expect(igdbProxyMock.getGameById).toHaveBeenCalledWith('1');
+  });
+
+  it('keeps every library entry of a game for status changes', async () => {
+    const { data } = configure();
+    collection$.next([libraryGame('1', 'collection', 18), libraryGame('1', 'collection', 6)]);
+    wishlist$.next([libraryGame('1', 'wishlist', 130), libraryGame('2', 'wishlist', 130)]);
+
+    const library = await firstValueFrom(data.library$);
+
+    expect(library.identities.get('1')).toEqual([
+      { igdbGameId: '1', platformIgdbId: 18 },
+      { igdbGameId: '1', platformIgdbId: 6 },
+      { igdbGameId: '1', platformIgdbId: 130 },
+    ]);
+    expect(library.identities.get('2')).toEqual([{ igdbGameId: '2', platformIgdbId: 130 }]);
+  });
+
+  describe('new games', () => {
+    const remaster = {
+      ...CATALOG.games[1],
+      igdbGameId: '3',
+      title: 'Metal Gear HD',
+      gameType: 'remaster',
+    };
+
+    function latestOverview(data: SeriesDataService): SeriesOverview | null | undefined {
+      let latest: SeriesOverview | null | undefined;
+      data
+        .watchList('igdb:44')
+        .subscribe((overview) => (latest = overview))
+        .unsubscribe();
+      return latest;
+    }
+
+    it('flags nothing until the list has been opened once', () => {
+      const { data, series } = configure();
+      series.trackIgdbSeries({ igdbCollectionId: 44, name: 'Metal Gear' });
+      const subscription = data.watchList('igdb:44').subscribe();
+      catalogResponses.get(44)?.next(CATALOG);
+
+      const overview = latestOverview(data);
+      expect(overview?.newGameIds.size).toBe(0);
+      expect(overview ? countNewSeriesGames(overview) : -1).toBe(0);
+      subscription.unsubscribe();
+    });
+
+    it('flags games added to the series since, counting only the ones shown', () => {
+      const { data, series } = configure();
+      series.trackIgdbSeries({ igdbCollectionId: 44, name: 'Metal Gear' });
+      series.markGamesSeen('igdb:44', ['1']);
+      const subscription = data.watchList('igdb:44').subscribe();
+      expect(latestOverview(data)?.newGameIds.size).toBe(0);
+
+      catalogResponses.get(44)?.next({ ...CATALOG, games: [...CATALOG.games, remaster] });
+
+      const overview = latestOverview(data);
+      expect([...(overview?.newGameIds ?? [])]).toEqual(['2', '3']);
+      // The remaster is hidden by the list's rules.
+      expect(overview ? countNewSeriesGames(overview) : -1).toBe(1);
+
+      series.markGamesSeen('igdb:44', ['1', '2', '3']);
+      expect(latestOverview(data)?.newGameIds.size).toBe(0);
+      subscription.unsubscribe();
+    });
+
+    it('flags nothing while the series fails to load', () => {
+      igdbProxyMock.getSeriesById.mockReturnValueOnce(throwError(() => new Error('boom')));
+      const { data, series } = configure();
+      series.trackIgdbSeries({ igdbCollectionId: 44, name: 'Metal Gear' });
+      series.markGamesSeen('igdb:44', []);
+
+      const overview = latestOverview(data);
+      expect(overview?.error).toBe(true);
+      expect(overview?.newGameIds.size).toBe(0);
+      expect(overview ? countNewSeriesGames(overview) : -1).toBe(0);
+    });
+  });
+
+  describe("a game's series", () => {
+    function watch(data: SeriesDataService, igdbGameId: string, collectionIds: number[]) {
+      const emitted: GameSeriesInfo[] = [];
+      const subscription = data
+        .watchGameSeries(igdbGameId, collectionIds)
+        .subscribe((info) => emitted.push(info));
+      return { emitted, subscription };
+    }
+
+    it('shows where the game sits in each tracked list that has it', () => {
+      const { data, series } = configure();
+      series.trackIgdbSeries({ igdbCollectionId: 44, name: 'Metal Gear' });
+      series.trackIgdbSeries({ igdbCollectionId: 9, name: 'Unrelated' });
+      igdbProxyMock.lookupSeries.mockReturnValue(of([]));
+
+      const { emitted, subscription } = watch(data, '1', [44]);
+      expect(emitted.at(-1)?.tracked).toEqual([
+        expect.objectContaining({ listId: 'igdb:44', state: 'loading', position: null }),
+      ]);
+
+      catalogResponses.get(44)?.next(CATALOG);
+      expect(emitted.at(-1)?.tracked).toEqual([
+        {
+          listId: 'igdb:44',
+          name: 'Metal Gear',
+          state: 'ready',
+          position: 1,
+          total: 2,
+          hidden: false,
+          previousTitle: null,
+          nextTitle: 'Metal Gear 2',
+        },
+      ]);
+      expect(catalogResponses.has(9)).toBe(false);
+      subscription.unsubscribe();
+    });
+
+    it("offers the game's IGDB series that are not tracked yet", () => {
+      const { data, series } = configure();
+      series.trackIgdbSeries({ igdbCollectionId: 44, name: 'Metal Gear' });
+      igdbProxyMock.lookupSeries.mockReturnValue(
+        of([
+          { igdbCollectionId: 44, name: 'Metal Gear', gameCount: 2 },
+          { igdbCollectionId: 7, name: 'Metal Gear Acid', gameCount: 2 },
+        ])
+      );
+
+      const { emitted, subscription } = watch(data, '1', [44, 7]);
+      expect(igdbProxyMock.lookupSeries).toHaveBeenCalledWith([44, 7]);
+      expect(emitted.at(-1)?.untracked).toEqual([
+        { igdbCollectionId: 7, name: 'Metal Gear Acid', gameCount: 2 },
+      ]);
+
+      series.trackIgdbSeries({ igdbCollectionId: 7, name: 'Metal Gear Acid' });
+      expect(emitted.at(-1)?.untracked).toEqual([]);
+      expect(emitted.at(-1)?.tracked.map((row) => row.listId)).toEqual(['igdb:44', 'igdb:7']);
+      expect(igdbProxyMock.lookupSeries).toHaveBeenCalledTimes(1);
+      subscription.unsubscribe();
+    });
+
+    it('offers nothing when the series lookup fails or the game has no series', () => {
+      const { data } = configure();
+      igdbProxyMock.lookupSeries.mockReturnValue(throwError(() => new Error('boom')));
+
+      const failed = watch(data, '1', [7]);
+      expect(failed.emitted.at(-1)).toEqual({ tracked: [], untracked: [] });
+      failed.subscription.unsubscribe();
+
+      igdbProxyMock.lookupSeries.mockClear();
+      const none = watch(data, '1', []);
+      expect(none.emitted.at(-1)).toEqual({ tracked: [], untracked: [] });
+      expect(igdbProxyMock.lookupSeries).not.toHaveBeenCalled();
+      none.subscription.unsubscribe();
+    });
+  });
+
+  describe('buildGameSeriesRow', () => {
+    function overviewWith(
+      entries: Array<{ igdbGameId: string; title: string; visible: boolean }>,
+      extra: Partial<SeriesOverview> = {}
+    ): SeriesOverview {
+      return {
+        list: { id: 'igdb:44' },
+        name: 'Metal Gear',
+        loading: false,
+        error: false,
+        newGameIds: new Set<string>(),
+        timeline: { entries, totalCount: 0, finishedCount: 0, nextUp: null },
+        ...extra,
+      } as unknown as SeriesOverview;
+    }
+
+    const entries = [
+      { igdbGameId: '1', title: 'One', visible: true },
+      { igdbGameId: '2', title: 'Two (hidden)', visible: false },
+      { igdbGameId: '3', title: 'Three', visible: true },
+      { igdbGameId: '4', title: 'Four', visible: true },
+    ];
+
+    it('counts the position and neighbors among the games shown', () => {
+      expect(buildGameSeriesRow(overviewWith(entries), '3')).toMatchObject({
+        position: 2,
+        total: 3,
+        hidden: false,
+        previousTitle: 'One',
+        nextTitle: 'Four',
+      });
+      expect(buildGameSeriesRow(overviewWith(entries), '4')).toMatchObject({
+        position: 3,
+        previousTitle: 'Three',
+        nextTitle: null,
+      });
+    });
+
+    it('marks a game the list hides, and one it does not have', () => {
+      expect(buildGameSeriesRow(overviewWith(entries), '2')).toMatchObject({
+        position: null,
+        hidden: true,
+      });
+      expect(buildGameSeriesRow(overviewWith(entries), '9')).toMatchObject({
+        position: null,
+        hidden: false,
+      });
+    });
+
+    it('reports a list that failed to load', () => {
+      expect(
+        buildGameSeriesRow(overviewWith([], { error: true, timeline: null }), '1')
+      ).toMatchObject({ state: 'error', position: null, total: 0 });
+    });
   });
 });

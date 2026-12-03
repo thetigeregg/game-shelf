@@ -11,9 +11,13 @@ vi.mock('@ionic/angular', () => {
   const AlertController = function AlertController() {
     return undefined;
   };
+  const ToastController = function ToastController() {
+    return undefined;
+  };
   return {
     ActionSheetController,
     AlertController,
+    ToastController,
     IonBackButton: {},
     IonBadge: {},
     IonButton: {},
@@ -42,8 +46,13 @@ vi.mock('@ionic/angular', () => {
 
 vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
 
-import { ActionSheetController, AlertController } from '@ionic/angular';
+// Game detail's own component tree (media, Series section) is covered by its specs.
+vi.mock('./series-game-detail.component', () => ({ SeriesGameDetailComponent: {} }));
+
+import { ActionSheetController, AlertController, ToastController } from '@ionic/angular';
 import type { SeriesList, SeriesTimeline, SeriesTimelineEntry } from '../core/models/series.models';
+import { DebugLogService } from '../core/services/debug-log.service';
+import { GameShelfService } from '../core/services/game-shelf.service';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
 import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
@@ -68,6 +77,7 @@ const LIST: SeriesList = {
   showRemasters: false,
   manualOrder: null,
   games: [],
+  seenGameIds: null,
   createdAt: '2026-12-02T00:00:00.000Z',
   updatedAt: '2026-12-02T00:00:00.000Z',
 };
@@ -104,14 +114,22 @@ function overview(timeline: Partial<SeriesTimeline> | null, extra: Partial<Serie
       : null,
     loading: false,
     error: false,
+    newGameIds: new Set<string>(),
     ...extra,
   } satisfies SeriesOverview;
 }
 
-const EMPTY_LIBRARY: SeriesLibrarySnapshot = { index: new Map(), targets: new Map() };
+const EMPTY_LIBRARY: SeriesLibrarySnapshot = {
+  index: new Map(),
+  targets: new Map(),
+  identities: new Map(),
+};
 
 describe('Series pages', () => {
   const routerMock = { navigate: vi.fn().mockResolvedValue(true) };
+  const toastControllerMock = {
+    create: vi.fn(() => Promise.resolve({ present: vi.fn().mockResolvedValue(undefined) })),
+  };
   const seriesServiceMock = {
     setTimelineStatus: vi.fn(),
     deleteList: vi.fn(),
@@ -124,11 +142,16 @@ describe('Series pages', () => {
     addGame: vi.fn(),
     setManualOrder: vi.fn(),
     renameList: vi.fn(),
+    markGamesSeen: vi.fn(),
   };
+  const gameShelfMock = {
+    setGameStatusForGames: vi.fn().mockResolvedValue(undefined),
+  };
+  const debugLogMock = { error: vi.fn(), warn: vi.fn() };
   let queryParams: Record<string, string> = {};
   const dataMock = {
     watchOverviews: vi.fn().mockReturnValue(of([])),
-    watchList: vi.fn(),
+    watchList: vi.fn().mockReturnValue(of(null)),
     library$: of(EMPTY_LIBRARY),
     reloadCatalog: vi.fn(),
     getLibraryTarget: (library: SeriesLibrarySnapshot, id: string) =>
@@ -155,6 +178,8 @@ describe('Series pages', () => {
         { provide: Router, useValue: routerMock },
         { provide: SeriesService, useValue: seriesServiceMock },
         { provide: SeriesDataService, useValue: dataMock },
+        { provide: GameShelfService, useValue: gameShelfMock },
+        { provide: DebugLogService, useValue: debugLogMock },
         {
           provide: PlatformCustomizationService,
           useValue: {
@@ -202,6 +227,7 @@ describe('Series pages', () => {
             }),
           },
         },
+        { provide: ToastController, useValue: toastControllerMock },
       ],
     });
   });
@@ -242,6 +268,17 @@ describe('Series pages', () => {
       expect(
         page.getCoverUrl(overview({ entries: ready.timeline?.entries ?? [] }), EMPTY_LIBRARY)
       ).toContain('first.jpg');
+    });
+
+    it('counts the new games a series shows', () => {
+      const page = create();
+      const withNew = overview(
+        { entries: [entry({ igdbGameId: '1' }), entry({ igdbGameId: '2', visible: false })] },
+        { newGameIds: new Set(['1', '2']) }
+      );
+
+      expect(page.getNewCount(withNew)).toBe(1);
+      expect(page.getNewCount(overview({ entries: [entry()] }))).toBe(0);
     });
 
     it('covers loading, failed, playing, caught-up and unreleased series', () => {
@@ -321,6 +358,33 @@ describe('Series pages', () => {
         library: EMPTY_LIBRARY,
       });
       expect(dataMock.watchList).toHaveBeenCalledWith('igdb:44');
+    });
+
+    it('keeps the new games of this visit and marks every IGDB game seen, once', async () => {
+      const loaded = overview(
+        {
+          entries: [
+            entry({ igdbGameId: '1' }),
+            entry({ igdbGameId: '2' }),
+            entry({ igdbGameId: '3', added: true, inCatalog: false }),
+          ],
+        },
+        { newGameIds: new Set(['2']) }
+      );
+      const list$ = new Subject<SeriesOverview | null>();
+      dataMock.watchList.mockReturnValue(list$);
+      const page = create();
+
+      list$.next(overview(null, { loading: true }));
+      list$.next(loaded);
+      list$.next(overview({ entries: [] }, { newGameIds: new Set() }));
+      expect(seriesServiceMock.markGamesSeen).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(seriesServiceMock.markGamesSeen).toHaveBeenCalledTimes(1);
+      expect(seriesServiceMock.markGamesSeen).toHaveBeenCalledWith('igdb:44', ['1', '2']);
+      expect(page.isNew(entry({ igdbGameId: '2' }))).toBe(true);
+      expect(page.isNew(entry({ igdbGameId: '1' }))).toBe(false);
     });
 
     it('filters hidden games unless shown, and styles each state', () => {
@@ -436,6 +500,7 @@ describe('Series pages', () => {
         targets: new Map([
           ['1', { listType: 'collection', platformIgdbId: 18, coverUrl: null, platforms: [] }],
         ]),
+        identities: new Map(),
       };
 
       await page.onEntryClick(entry({ inCollection: true }), library);
@@ -443,12 +508,70 @@ describe('Series pages', () => {
       expect(routerMock.navigate).toHaveBeenCalledWith(['/tabs', 'collection'], {
         queryParams: { openGame: '1', openGamePlatform: 18 },
       });
+      expect(page.detailEntry).toBeNull();
+    });
+
+    it("opens IGDB's details for a game outside the library", async () => {
+      const page = create();
+      const game = entry({ igdbGameId: '7', title: 'Metal Gear 2' });
+
+      await page.onEntryClick(game, EMPTY_LIBRARY);
+      expect(routerMock.navigate).not.toHaveBeenCalled();
+      expect(page.detailEntry).toBe(game);
+
+      page.closeGameDetail();
+      expect(page.detailEntry).toBeNull();
+    });
+
+    it('sets the library status on every entry of a library game', async () => {
+      const page = create();
+      const identities = [
+        { igdbGameId: '1', platformIgdbId: 18 },
+        { igdbGameId: '1', platformIgdbId: 6 },
+      ];
+      const library: SeriesLibrarySnapshot = {
+        ...EMPTY_LIBRARY,
+        identities: new Map([['1', identities]]),
+      };
+
+      await page.openStatusPicker(entry({ status: 'playing', statusSource: 'library' }), library);
+      expect(sheetOptions.buttons[0]?.text).toBe('Playing ✓');
+      sheetOptions.buttons[2]?.handler?.();
+      expect(gameShelfMock.setGameStatusForGames).toHaveBeenCalledWith(identities, 'completed');
+      sheetOptions.buttons.find((button) => button.text === 'Clear Status')?.handler?.();
+      expect(gameShelfMock.setGameStatusForGames).toHaveBeenLastCalledWith(identities, null);
+      // A status the timeline still kept for the game goes, or it would show again.
+      await Promise.resolve();
+      expect(seriesServiceMock.setTimelineStatus).toHaveBeenCalledWith('1', null);
+      expect(seriesServiceMock.setTimelineStatus).not.toHaveBeenCalledWith('1', 'completed');
+    });
+
+    it('logs a library status that fails to save', async () => {
+      const page = create();
+      gameShelfMock.setGameStatusForGames.mockRejectedValueOnce(new Error('gone'));
+      const library: SeriesLibrarySnapshot = {
+        ...EMPTY_LIBRARY,
+        identities: new Map([['1', [{ igdbGameId: '1', platformIgdbId: 18 }]]]),
+      };
+
+      await page.openStatusPicker(entry(), library);
+      sheetOptions.buttons[0]?.handler?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(debugLogMock.error).toHaveBeenCalledWith('series.status.set_failed', {
+        igdbGameId: '1',
+        error: expect.any(Error) as unknown,
+      });
+      expect(toastControllerMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Unable to update game status.', color: 'danger' })
+      );
+      expect(seriesServiceMock.setTimelineStatus).not.toHaveBeenCalled();
     });
 
     it('sets and clears the timeline status of a game outside the library', async () => {
       const page = create();
 
-      await page.onEntryClick(entry(), EMPTY_LIBRARY);
+      await page.openStatusPicker(entry(), EMPTY_LIBRARY);
       expect(sheetOptions.buttons.map((button) => button.text)).toEqual([
         'Playing',
         'Want to Play',
@@ -461,7 +584,10 @@ describe('Series pages', () => {
       sheetOptions.buttons[2]?.handler?.();
       expect(seriesServiceMock.setTimelineStatus).toHaveBeenCalledWith('1', 'completed');
 
-      await page.openStatusPicker(entry({ status: 'completed', statusSource: 'timeline' }));
+      await page.openStatusPicker(
+        entry({ status: 'completed', statusSource: 'timeline' }),
+        EMPTY_LIBRARY
+      );
       expect(sheetOptions.buttons[2]?.text).toBe('Completed ✓');
       const clear = sheetOptions.buttons.find((button) => button.text === 'Clear Status');
       clear?.handler?.();

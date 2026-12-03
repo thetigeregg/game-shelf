@@ -36,6 +36,11 @@ vi.mock('ionicons/icons', () => ({
   starOutline: {},
 }));
 
+// The Series section brings its own data services; these specs cover the rest of game detail.
+vi.mock('../../series/game-series-section.component', () => ({
+  GameSeriesSectionComponent: {},
+}));
+
 vi.mock('swiper', () => ({
   default: function SwiperMock(this: unknown, ...args: unknown[]) {
     return swiperConstructorMock(...args) as SwiperInstanceMock;

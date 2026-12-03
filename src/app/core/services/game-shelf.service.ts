@@ -517,11 +517,13 @@ export class GameShelfService {
    * entry has none), and the timeline's copy is cleared: from now on the library status counts.
    */
   private async applyTimelineStatus(entry: GameEntry): Promise<GameEntry> {
-    if (entry.status) {
-      return entry;
-    }
     const timelineStatus = this.seriesService.getTimelineStatuses().get(entry.igdbGameId)?.status;
     if (!timelineStatus) {
+      return entry;
+    }
+    if (entry.status) {
+      // Left in place, it would show again once the library status is cleared.
+      this.seriesService.setTimelineStatus(entry.igdbGameId, null);
       return entry;
     }
     try {

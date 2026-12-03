@@ -106,14 +106,14 @@ describe('GameShelfService series statuses', () => {
       expect(entry.status).toBe('completed');
     });
 
-    it('keeps the status of an entry that already has one', async () => {
+    it('keeps the status of an entry that already has one, dropping the timeline copy', async () => {
       repository['upsertFromCatalog'].mockResolvedValue(makeEntry({ status: 'playing' }));
       seriesService.getTimelineStatuses.mockReturnValue(timelineStatuses({ '100': 'completed' }));
 
       const entry = await service.addGame(CATALOG, 'collection', { enrichInBackground: false });
 
       expect(repository['setGameStatus']).not.toHaveBeenCalled();
-      expect(seriesService.setTimelineStatus).not.toHaveBeenCalled();
+      expect(seriesService.setTimelineStatus).toHaveBeenCalledWith('100', null);
       expect(entry.status).toBe('playing');
     });
 

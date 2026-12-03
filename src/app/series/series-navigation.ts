@@ -4,8 +4,14 @@ import type { ModalController } from '@ionic/angular';
 const MAX_SHEETS_TO_CLOSE = 5;
 
 /**
+ * Marks a sheet that may be closed to open a series list: game detail and the searches under it.
+ * Editors (metadata, images, pickers) are not marked, so their unsaved changes are never lost.
+ */
+export const CLOSES_FOR_SERIES_CLASS = 'gs-closes-for-series';
+
+/**
  * Opens a series list from wherever the user is. Game detail opens as a sheet, so open sheets are
- * closed first; nothing opens when one refuses to close (e.g. notes still saving).
+ * closed first; nothing opens when one refuses to close (e.g. notes still saving) or is an editor.
  */
 export async function openSeriesList(
   router: Router,
@@ -18,7 +24,7 @@ export async function openSeriesList(
     if (!top) {
       break;
     }
-    if (!(await top.dismiss())) {
+    if (!top.classList.contains(CLOSES_FOR_SERIES_CLASS) || !(await top.dismiss())) {
       return false;
     }
   }

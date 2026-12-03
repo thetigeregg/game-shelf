@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import {
   ActionSheetController,
   AlertController,
+  ToastController,
   IonBackButton,
   IonBadge,
   IonButton,
@@ -136,6 +137,7 @@ export class SeriesDetailPage {
   private readonly seriesService = inject(SeriesService);
   private readonly actionSheetController = inject(ActionSheetController);
   private readonly alertController = inject(AlertController);
+  private readonly toastController = inject(ToastController);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly platformCustomizationService = inject(PlatformCustomizationService);
   private readonly platformOrderService = inject(PlatformOrderService);
@@ -433,14 +435,20 @@ export class SeriesDetailPage {
     const current = inLibrary || entry.statusSource === 'timeline' ? entry.status : null;
     const setStatus = (status: GameStatus | null): void => {
       if (inLibrary) {
-        void this.gameShelfService
-          .setGameStatusForGames(identities, status)
-          .catch((error: unknown) => {
+        void this.gameShelfService.setGameStatusForGames(identities, status).then(
+          () => {
+            // A status the timeline kept from before the game was in the library would show
+            // again once the library status is cleared.
+            this.seriesService.setTimelineStatus(entry.igdbGameId, null);
+          },
+          (error: unknown) => {
             this.debugLogService.error('series.status.set_failed', {
               igdbGameId: entry.igdbGameId,
               error,
             });
-          });
+            void this.presentErrorToast('Unable to update game status.');
+          }
+        );
       } else {
         this.seriesService.setTimelineStatus(entry.igdbGameId, status);
       }
@@ -472,6 +480,16 @@ export class SeriesDetailPage {
       ],
     });
     await sheet.present();
+  }
+
+  private async presentErrorToast(message: string): Promise<void> {
+    const toast = await this.toastController.create({
+      message,
+      duration: 1600,
+      position: 'bottom',
+      color: 'danger',
+    });
+    await toast.present();
   }
 
   async confirmStopTracking(overview: SeriesOverview): Promise<void> {

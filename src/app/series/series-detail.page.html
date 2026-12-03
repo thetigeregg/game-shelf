@@ -73,7 +73,11 @@
         </ng-template>
       </ion-popover>
 
-      <ion-modal [isOpen]="detailEntry !== null" (didDismiss)="closeGameDetail()">
+      <ion-modal
+        class="gs-closes-for-series"
+        [isOpen]="detailEntry !== null"
+        (didDismiss)="closeGameDetail()"
+      >
         <ng-template>
           @if (detailEntry; as entry) {
             <app-series-game-detail

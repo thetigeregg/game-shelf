@@ -202,7 +202,11 @@
   </ng-template>
 </ion-popover>
 
-<ion-modal [isOpen]="isAddGameModalOpen" (didDismiss)="closeAddGameModal()">
+<ion-modal
+  class="gs-closes-for-series"
+  [isOpen]="isAddGameModalOpen"
+  (didDismiss)="closeAddGameModal()"
+>
   <ng-template>
     <ion-header>
       <ion-toolbar>
@@ -222,7 +226,11 @@
   </ng-template>
 </ion-modal>
 
-<ion-modal [isOpen]="isAddGameDetailModalOpen" (didDismiss)="closeAddGameDetailModal()">
+<ion-modal
+  class="gs-closes-for-series"
+  [isOpen]="isAddGameDetailModalOpen"
+  (didDismiss)="closeAddGameDetailModal()"
+>
   <ng-template>
     <ion-header>
       <ion-toolbar>

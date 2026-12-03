@@ -11,9 +11,13 @@ vi.mock('@ionic/angular', () => {
   const AlertController = function AlertController() {
     return undefined;
   };
+  const ToastController = function ToastController() {
+    return undefined;
+  };
   return {
     ActionSheetController,
     AlertController,
+    ToastController,
     IonBackButton: {},
     IonBadge: {},
     IonButton: {},
@@ -45,7 +49,7 @@ vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
 // Game detail's own component tree (media, Series section) is covered by its specs.
 vi.mock('./series-game-detail.component', () => ({ SeriesGameDetailComponent: {} }));
 
-import { ActionSheetController, AlertController } from '@ionic/angular';
+import { ActionSheetController, AlertController, ToastController } from '@ionic/angular';
 import type { SeriesList, SeriesTimeline, SeriesTimelineEntry } from '../core/models/series.models';
 import { DebugLogService } from '../core/services/debug-log.service';
 import { GameShelfService } from '../core/services/game-shelf.service';
@@ -123,6 +127,9 @@ const EMPTY_LIBRARY: SeriesLibrarySnapshot = {
 
 describe('Series pages', () => {
   const routerMock = { navigate: vi.fn().mockResolvedValue(true) };
+  const toastControllerMock = {
+    create: vi.fn(() => Promise.resolve({ present: vi.fn().mockResolvedValue(undefined) })),
+  };
   const seriesServiceMock = {
     setTimelineStatus: vi.fn(),
     deleteList: vi.fn(),
@@ -220,6 +227,7 @@ describe('Series pages', () => {
             }),
           },
         },
+        { provide: ToastController, useValue: toastControllerMock },
       ],
     });
   });
@@ -532,7 +540,10 @@ describe('Series pages', () => {
       expect(gameShelfMock.setGameStatusForGames).toHaveBeenCalledWith(identities, 'completed');
       sheetOptions.buttons.find((button) => button.text === 'Clear Status')?.handler?.();
       expect(gameShelfMock.setGameStatusForGames).toHaveBeenLastCalledWith(identities, null);
-      expect(seriesServiceMock.setTimelineStatus).not.toHaveBeenCalled();
+      // A status the timeline still kept for the game goes, or it would show again.
+      await Promise.resolve();
+      expect(seriesServiceMock.setTimelineStatus).toHaveBeenCalledWith('1', null);
+      expect(seriesServiceMock.setTimelineStatus).not.toHaveBeenCalledWith('1', 'completed');
     });
 
     it('logs a library status that fails to save', async () => {
@@ -551,6 +562,10 @@ describe('Series pages', () => {
         igdbGameId: '1',
         error: expect.any(Error) as unknown,
       });
+      expect(toastControllerMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Unable to update game status.', color: 'danger' })
+      );
+      expect(seriesServiceMock.setTimelineStatus).not.toHaveBeenCalled();
     });
 
     it('sets and clears the timeline status of a game outside the library', async () => {

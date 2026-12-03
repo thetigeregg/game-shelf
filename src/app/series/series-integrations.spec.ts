@@ -32,7 +32,7 @@ import {
   type GameSeriesRow,
   type SeriesOverview,
 } from './series-data.service';
-import { openSeriesList } from './series-navigation';
+import { CLOSES_FOR_SERIES_CLASS, openSeriesList } from './series-navigation';
 import { SeriesNextUpToastService } from './series-next-up-toast.service';
 
 function makeList(id: string, igdbCollectionId: number | null): SeriesList {
@@ -79,9 +79,18 @@ function overview(
   };
 }
 
+function sheet(dismissed = true, closable = true) {
+  return {
+    classList: {
+      contains: (name: string) => closable && name === CLOSES_FOR_SERIES_CLASS,
+    },
+    dismiss: vi.fn().mockResolvedValue(dismissed),
+  };
+}
+
 describe('openSeriesList', () => {
   it('closes open sheets, then opens the list', async () => {
-    const sheets = [{ dismiss: vi.fn().mockResolvedValue(true) }];
+    const sheets = [sheet()];
     const modalController = {
       getTop: vi.fn().mockImplementation(() => Promise.resolve(sheets.pop())),
     };
@@ -97,7 +106,7 @@ describe('openSeriesList', () => {
 
   it('stays put when a sheet refuses to close', async () => {
     const modalController = {
-      getTop: vi.fn().mockResolvedValue({ dismiss: vi.fn().mockResolvedValue(false) }),
+      getTop: vi.fn().mockResolvedValue(sheet(false)),
     };
     const router = { navigate: vi.fn() };
 
@@ -107,8 +116,20 @@ describe('openSeriesList', () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
+  it('leaves an editor open, with its unsaved changes, and stays put', async () => {
+    const editor = sheet(true, false);
+    const modalController = { getTop: vi.fn().mockResolvedValue(editor) };
+    const router = { navigate: vi.fn() };
+
+    await expect(
+      openSeriesList(router as never, modalController as never, 'igdb:44')
+    ).resolves.toBe(false);
+    expect(editor.dismiss).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
   it('gives up closing after a few sheets that stay on top', async () => {
-    const top = { dismiss: vi.fn().mockResolvedValue(true) };
+    const top = sheet();
     const modalController = { getTop: vi.fn().mockResolvedValue(top) };
     const router = { navigate: vi.fn().mockResolvedValue(true) };
 
@@ -303,13 +324,65 @@ describe('SeriesNextUpToastService', () => {
         entry('2', 'Metal Gear 2', 'nextUp'),
       ])
     );
-    toastController.create.mockRejectedValue(new Error('boom'));
+    toastController.create.mockRejectedValueOnce(new Error('boom'));
 
     statusChanges$.next(completedChange());
     await vi.advanceTimersByTimeAsync(0);
 
     expect(toastController.create).toHaveBeenCalledTimes(1);
     expect(debugLog.error).toHaveBeenCalledWith('series.next_up_toast.failed', expect.anything());
+
+    // A failed notice doesn't stop the next one.
+    statusChanges$.next(completedChange());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toastController.create).toHaveBeenCalledTimes(2);
+    expect(toast.present).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a waiting notice when the game is no longer completed', async () => {
+    create();
+    setOverview(metalGear, overview(metalGear, [], { loading: true, timeline: null }));
+
+    statusChanges$.next(completedChange());
+    // Another game's change leaves the notice waiting.
+    statusChanges$.next({ games: [{ igdbGameId: '7', collectionIds: [] }], status: 'playing' });
+    setOverview(
+      metalGear,
+      overview(metalGear, [
+        entry('1', 'Metal Gear', 'nextUp'),
+        entry('2', 'Metal Gear 2', 'notPlayed'),
+      ])
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    statusChanges$.next({ ...completedChange(), status: 'playing' });
+    setOverview(
+      metalGear,
+      overview(metalGear, [
+        entry('1', 'Metal Gear', 'completed'),
+        entry('2', 'Metal Gear 2', 'nextUp'),
+      ])
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(toastController.create).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing once the user is on a series page by the time the series loads', async () => {
+    create();
+    setOverview(metalGear, overview(metalGear, [], { loading: true, timeline: null }));
+
+    statusChanges$.next(completedChange());
+    router.url = '/tabs/series/igdb:44';
+    setOverview(
+      metalGear,
+      overview(metalGear, [
+        entry('1', 'Metal Gear', 'completed'),
+        entry('2', 'Metal Gear 2', 'nextUp'),
+      ])
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(toastController.create).not.toHaveBeenCalled();
   });
 });
 

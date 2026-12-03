@@ -1,8 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { ModalController, ToastController } from '@ionic/angular';
-import { Observable, combineLatest, from, of } from 'rxjs';
-import { catchError, filter, first, map, switchMap, timeout } from 'rxjs/operators';
+import { EMPTY, Observable, combineLatest, from, of } from 'rxjs';
+import { catchError, filter, first, map, switchMap, takeUntil, timeout } from 'rxjs/operators';
 import type { GameEntry } from '../core/models/game.models';
 import { DebugLogService } from '../core/services/debug-log.service';
 import { GameShelfService } from '../core/services/game-shelf.service';
@@ -40,21 +40,42 @@ export class SeriesNextUpToastService {
       return;
     }
     this.started = true;
-    this.gameShelfService.statusChanges$
+    const changes$ = this.gameShelfService.statusChanges$;
+    changes$
       .pipe(
         // One game at a time: a bulk change across games isn't playing through a series.
         filter((change) => change.status === 'completed' && change.games.length === 1),
-        filter(() => !this.router.url.startsWith('/tabs/series/')),
+        filter(() => !this.isOnSeriesPage()),
         // A newer completion replaces a notice still waiting for its series to load.
-        switchMap((change) => this.findNextUp(change.games[0])),
-        filter((notices) => notices.length > 0),
-        switchMap((notices) => from(this.present(notices)))
+        switchMap((change) => {
+          const igdbGameId = change.games[0].igdbGameId;
+          return this.findNextUp(change.games[0]).pipe(
+            // The game is no longer completed: its notice would be wrong.
+            takeUntil(
+              changes$.pipe(
+                filter(
+                  (next) =>
+                    next.status !== 'completed' &&
+                    next.games.some((game) => game.igdbGameId === igdbGameId)
+                )
+              )
+            ),
+            // Waiting for the series may have taken the user to a series page meanwhile.
+            filter((notices) => notices.length > 0 && !this.isOnSeriesPage()),
+            switchMap((notices) => from(this.present(notices))),
+            // One failed notice must not end the notices for the rest of the session.
+            catchError((error: unknown) => {
+              this.debugLogService.error('series.next_up_toast.failed', { error });
+              return EMPTY;
+            })
+          );
+        })
       )
-      .subscribe({
-        error: (error: unknown) => {
-          this.debugLogService.error('series.next_up_toast.failed', { error });
-        },
-      });
+      .subscribe();
+  }
+
+  private isOnSeriesPage(): boolean {
+    return this.router.url.startsWith('/tabs/series/');
   }
 
   /** The next game of each tracked list that has the game, once the list shows it completed. */

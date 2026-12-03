@@ -4480,3 +4480,7 @@
 ## v1.104.0 - 2026-12-03
 
 - 81a3c08f feat(series): add edit mode, custom lists and series renaming (#722)
+
+## v1.105.0 - 2026-12-03
+
+- 1b94bcc6 feat(series): connect series timelines to game detail and library (#723)

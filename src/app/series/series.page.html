@@ -55,6 +55,7 @@
     <ng-template>
       <app-series-track-picker
         (tracked)="onTracked($event)"
+        (created)="onCreated($event)"
         (dismissed)="closePicker()"
       ></app-series-track-picker>
     </ng-template>

@@ -14,7 +14,10 @@ import {
   IonItem,
   IonLabel,
   IonList,
+  IonModal,
   IonPopover,
+  IonReorder,
+  IonReorderGroup,
   IonSpinner,
   IonTitle,
   IonToggle,
@@ -22,11 +25,14 @@ import {
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
+  addCircleOutline,
   bookmark,
   calendarOutline,
   ellipsisHorizontal,
   eyeOffOutline,
+  eyeOutline,
   imageOutline,
+  removeCircleOutline,
   pause,
   play,
   refresh,
@@ -36,7 +42,11 @@ import {
 import { combineLatest } from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
 import type { GameStatus } from '../core/models/game.models';
-import type { SeriesTimelineEntry } from '../core/models/series.models';
+import type {
+  SeriesGameVisibility,
+  SeriesTimeline,
+  SeriesTimelineEntry,
+} from '../core/models/series.models';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
 import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
@@ -44,6 +54,8 @@ import {
   OPEN_GAME_PLATFORM_QUERY_PARAM,
   OPEN_GAME_QUERY_PARAM,
 } from '../core/utils/open-game-query-params';
+import { isSeriesGameVisibleByRules } from '../core/utils/series-timeline.util';
+import { SeriesAddGameComponent } from './series-add-game.component';
 import {
   SeriesDataService,
   resolveSeriesEntryCoverUrl,
@@ -51,6 +63,7 @@ import {
   type SeriesOverview,
 } from './series-data.service';
 import { SeriesProgressComponent } from './series-progress.component';
+import { SERIES_EDIT_QUERY_PARAM } from './series-query-params';
 import {
   SERIES_STATUS_OPTIONS,
   getSeriesEntryLibraryLabel,
@@ -63,11 +76,14 @@ import {
 } from './series-status-display';
 
 addIcons({
+  addCircleOutline,
   bookmark,
   calendarOutline,
   ellipsisHorizontal,
   eyeOffOutline,
+  eyeOutline,
   imageOutline,
+  removeCircleOutline,
   pause,
   play,
   refresh,
@@ -99,7 +115,11 @@ addIcons({
     IonSpinner,
     IonPopover,
     IonToggle,
+    IonModal,
+    IonReorderGroup,
+    IonReorder,
     SeriesProgressComponent,
+    SeriesAddGameComponent,
   ],
 })
 export class SeriesDetailPage {
@@ -117,6 +137,11 @@ export class SeriesDetailPage {
   showHidden = false;
   isActionsPopoverOpen = false;
   actionsPopoverEvent: Event | undefined;
+  /** Edit mode: every game shown, with hide/show, remove and reorder; changes save as made. */
+  editing = this.route.snapshot.queryParamMap.get(SERIES_EDIT_QUERY_PARAM) === '1';
+  isAddGameOpen = false;
+  private entryIdsCache: { timeline: SeriesTimeline | null; ids: ReadonlySet<string> } | null =
+    null;
 
   readonly vm$ = this.route.paramMap.pipe(
     map((params) => params.get('id') ?? ''),
@@ -129,6 +154,22 @@ export class SeriesDetailPage {
   getVisibleEntries(overview: SeriesOverview): SeriesTimelineEntry[] {
     const entries = overview.timeline?.entries ?? [];
     return this.showHidden ? entries : entries.filter((entry) => entry.visible);
+  }
+
+  isCustomList(overview: SeriesOverview): boolean {
+    return overview.list.igdbCollectionId === null;
+  }
+
+  /** One set per timeline, so the OnPush Add Games modal's input only changes with the list. */
+  getEntryIds(overview: SeriesOverview): ReadonlySet<string> {
+    const timeline = overview.timeline;
+    if (this.entryIdsCache?.timeline !== timeline) {
+      this.entryIdsCache = {
+        timeline,
+        ids: new Set(timeline?.entries.map((entry) => entry.igdbGameId) ?? []),
+      };
+    }
+    return this.entryIdsCache.ids;
   }
 
   getHiddenCount(overview: SeriesOverview): number {
@@ -211,6 +252,107 @@ export class SeriesDetailPage {
     this.showHidden = checked;
   }
 
+  onShowRemakesChange(overview: SeriesOverview, checked: boolean): void {
+    this.seriesService.updateListSettings(overview.list.id, { showRemakes: checked });
+  }
+
+  onShowRemastersChange(overview: SeriesOverview, checked: boolean): void {
+    this.seriesService.updateListSettings(overview.list.id, { showRemasters: checked });
+  }
+
+  setEditing(editing: boolean): void {
+    this.editing = editing;
+    this.isActionsPopoverOpen = false;
+    // A list opened with ?edit=1 would reopen in edit mode on reload or history navigation.
+    if (!editing && this.route.snapshot.queryParamMap.has(SERIES_EDIT_QUERY_PARAM)) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { [SERIES_EDIT_QUERY_PARAM]: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
+  }
+
+  openAddGame(): void {
+    this.isAddGameOpen = true;
+  }
+
+  closeAddGame(): void {
+    this.isAddGameOpen = false;
+  }
+
+  /**
+   * Shows a hidden game or hides a shown one. The per-game override is kept only where it differs
+   * from the list's rules, so turning a rule on or off later still applies to the other games.
+   */
+  toggleVisibility(overview: SeriesOverview, entry: SeriesTimelineEntry): void {
+    const show = !entry.visible;
+    const visibility: SeriesGameVisibility | null =
+      show === isSeriesGameVisibleByRules(overview.list, entry) ? null : show ? 'show' : 'hide';
+    this.seriesService.setGameVisibility(overview.list.id, entry.igdbGameId, visibility);
+  }
+
+  removeAddedGame(overview: SeriesOverview, entry: SeriesTimelineEntry): void {
+    this.seriesService.removeAddedGame(overview.list.id, entry.igdbGameId);
+  }
+
+  /** Edit mode lists every game, so the reorder indexes are positions in the whole timeline. */
+  onReorder(overview: SeriesOverview, event: CustomEvent): void {
+    const detail = event.detail as { from: number; to: number; complete: () => void };
+    const ids = overview.timeline?.entries.map((entry) => entry.igdbGameId) ?? [];
+    if (detail.from !== detail.to && detail.from < ids.length && detail.to < ids.length) {
+      const [moved] = ids.splice(detail.from, 1);
+      ids.splice(detail.to, 0, moved);
+      this.seriesService.setManualOrder(overview.list.id, ids);
+    }
+    detail.complete();
+  }
+
+  resetOrder(overview: SeriesOverview): void {
+    this.seriesService.setManualOrder(overview.list.id, null);
+  }
+
+  async openRename(overview: SeriesOverview): Promise<void> {
+    this.isActionsPopoverOpen = false;
+    this.changeDetector.markForCheck();
+    const list = overview.list;
+    const custom = this.isCustomList(overview);
+    const alert = await this.alertController.create({
+      header: custom ? 'Rename List' : 'Rename Series',
+      message: custom ? undefined : `IGDB name: ${list.igdbName}`,
+      inputs: [
+        {
+          name: 'name',
+          type: 'text',
+          value: overview.name,
+          placeholder: custom ? 'List name' : list.igdbName,
+          attributes: { maxlength: 120, autocapitalize: 'words' },
+        },
+      ],
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        ...(!custom && list.customName !== null
+          ? [
+              {
+                text: 'Use IGDB Name',
+                handler: () => {
+                  this.seriesService.renameList(list.id, null);
+                },
+              },
+            ]
+          : []),
+        {
+          text: 'Save',
+          handler: (data: { name?: string } | undefined) => {
+            this.seriesService.renameList(list.id, data?.name ?? null);
+          },
+        },
+      ],
+    });
+    await alert.present();
+  }
+
   retry(overview: SeriesOverview): void {
     if (overview.list.igdbCollectionId !== null) {
       this.seriesDataService.reloadCatalog(overview.list.igdbCollectionId);
@@ -264,13 +406,16 @@ export class SeriesDetailPage {
   async confirmStopTracking(overview: SeriesOverview): Promise<void> {
     this.isActionsPopoverOpen = false;
     this.changeDetector.markForCheck();
+    const custom = this.isCustomList(overview);
     const alert = await this.alertController.create({
-      header: 'Stop tracking?',
-      message: `${overview.name} and your changes to it will be removed. Game statuses stay.`,
+      header: custom ? 'Delete list?' : 'Stop tracking?',
+      message: custom
+        ? `${overview.name} will be deleted. Game statuses stay.`
+        : `${overview.name} and your changes to it will be removed. Game statuses stay.`,
       buttons: [
         { text: 'Cancel', role: 'cancel' },
         {
-          text: 'Stop Tracking',
+          text: custom ? 'Delete List' : 'Stop Tracking',
           role: 'destructive',
           handler: () => {
             this.seriesService.deleteList(overview.list.id);

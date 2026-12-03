@@ -1,0 +1,56 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-title>Add Games</ion-title>
+    <ion-buttons slot="end">
+      <ion-button strong (click)="dismissed.emit()">Done</ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+  <ion-toolbar>
+    <ion-searchbar
+      placeholder="Search games"
+      [debounce]="0"
+      (ionInput)="onQueryChange($any($event).detail.value)"
+      (ionClear)="onQueryChange('')"
+    ></ion-searchbar>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  @switch (search.kind) {
+    @case ('loading') {
+      <div class="add-game-state"><ion-spinner name="crescent"></ion-spinner></div>
+    }
+    @case ('error') {
+      <p class="add-game-state">Unable to search games. Try again in a moment.</p>
+    }
+    @case ('results') {
+      @if (search.kind === 'results') {
+        <ion-list lines="full">
+          @for (game of search.items; track game.igdbGameId) {
+            <ion-item button detail="false" [disabled]="isInList(game)" (click)="add(game)">
+              <div slot="start" class="add-game-art">
+                <img [src]="getCoverUrl(game)" alt="" loading="lazy" decoding="async" />
+              </div>
+              <ion-label class="ion-text-wrap">
+                <h2>{{ game.title }}</h2>
+                <p>{{ getDetailLabel(game) }}</p>
+              </ion-label>
+              @if (isInList(game)) {
+                <ion-note slot="end">In list</ion-note>
+              } @else {
+                <ion-icon slot="end" name="add" aria-hidden="true"></ion-icon>
+              }
+            </ion-item>
+          } @empty {
+            <ion-item lines="none">
+              <ion-label color="medium">No games match that search.</ion-label>
+            </ion-item>
+          }
+        </ion-list>
+      }
+    }
+    @default {
+      <p class="add-game-state">Search IGDB for games to add to this list.</p>
+    }
+  }
+</ion-content>

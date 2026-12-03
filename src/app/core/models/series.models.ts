@@ -41,6 +41,8 @@ export interface SeriesGameSnapshot {
   coverUrl: string | null;
   releaseDate: string | null;
   gameType: string | null;
+  /** IGDB's platforms for the game; empty in snapshots saved before platforms were kept. */
+  platforms: SeriesPlatform[];
 }
 
 export type SeriesGameVisibility = 'show' | 'hide';
@@ -95,7 +97,7 @@ export interface SeriesTimelineEntry {
   gameType: string | null;
   /** An edition or version of another game (GOTY, Deluxe, Ultimate, ...). */
   edition: boolean;
-  /** IGDB's platforms for the game; empty for a game the user added by hand. */
+  /** IGDB's platforms for the game. */
   platforms: SeriesPlatform[];
   /** False for games hidden by the list's rules or by the user; shown only with "Show hidden". */
   visible: boolean;
@@ -103,6 +105,8 @@ export interface SeriesTimelineEntry {
   hiddenBy: 'user' | 'rules' | null;
   /** True when the user added this game by hand. */
   added: boolean;
+  /** True when IGDB lists the game in the series (false for custom lists and games only added). */
+  inCatalog: boolean;
   status: GameStatus | null;
   /** Where `status` came from: the library entry, or the timeline's own status. */
   statusSource: 'library' | 'timeline' | null;

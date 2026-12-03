@@ -10,6 +10,7 @@ import {
 } from './series.service';
 import { SyncEventsService } from './sync-events.service';
 import { SYNC_OUTBOX_WRITER } from '../data/sync-outbox-writer';
+import type { SeriesGameSnapshot, SeriesPlatform } from '../models/series.models';
 
 describe('SeriesService', () => {
   let changed$: Subject<void>;
@@ -141,6 +142,7 @@ describe('SeriesService', () => {
       coverUrl: null,
       releaseDate: '2004-03-09T00:00:00.000Z',
       gameType: 'remake',
+      platforms: [{ igdbId: 21, name: 'GameCube' }],
     });
     expect(service.getList('igdb:12')?.games).toEqual([
       {
@@ -151,6 +153,7 @@ describe('SeriesService', () => {
           coverUrl: null,
           releaseDate: '2004-03-09T00:00:00.000Z',
           gameType: 'remake',
+          platforms: [{ igdbId: 21, name: 'GameCube' }],
         },
       },
     ]);
@@ -158,6 +161,68 @@ describe('SeriesService', () => {
     service.removeAddedGame('igdb:12', '9001');
     service.setGameVisibility('igdb:12', '9001', null);
     expect(service.getList('igdb:12')?.games).toEqual([]);
+  });
+
+  it('removes an added game with its visibility and place in the manual order', () => {
+    const service = configure();
+    service.createCustomList('Mine');
+    const id = service.listLists()[0]?.id ?? '';
+    const snapshot = {
+      title: 'X',
+      coverUrl: null,
+      releaseDate: null,
+      gameType: null,
+      platforms: [],
+    };
+    service.addGame(id, '1', snapshot);
+    service.addGame(id, '2', snapshot);
+    service.setGameVisibility(id, '2', 'hide');
+    service.setManualOrder(id, ['2', '1']);
+
+    service.removeAddedGame(id, '2');
+    expect(service.getList(id)?.games.map((override) => override.igdbGameId)).toEqual(['1']);
+    expect(service.getList(id)?.manualOrder).toEqual(['1']);
+
+    // Nothing to remove: no write.
+    vi.clearAllMocks();
+    service.removeAddedGame(id, '2');
+    service.removeAddedGame(id, 'abc');
+    expect(outboxWriterMock.enqueueOperation).not.toHaveBeenCalled();
+  });
+
+  it('normalizes added game platforms and reads snapshots saved without them', () => {
+    const service = configure();
+    service.createCustomList('Mine');
+    const id = service.listLists()[0]?.id ?? '';
+
+    service.addGame(id, '1', {
+      title: 'Platforms',
+      coverUrl: null,
+      releaseDate: null,
+      gameType: null,
+      platforms: [
+        { igdbId: 6, name: ' PC ' },
+        { igdbId: 6, name: 'PC' },
+        { igdbId: -1, name: 'Arcade' },
+        { igdbId: 7, name: '  ' },
+        'junk',
+      ] as unknown as SeriesPlatform[],
+    });
+    service.addGame(id, '2', {
+      title: 'Old snapshot',
+      coverUrl: null,
+      releaseDate: null,
+      gameType: null,
+    } as unknown as SeriesGameSnapshot);
+
+    const platforms = service.getList(id)?.games.map((override) => override.added?.platforms);
+    expect(platforms).toEqual([
+      [
+        { igdbId: 6, name: 'PC' },
+        { igdbId: null, name: 'Arcade' },
+      ],
+      [],
+    ]);
   });
 
   it('stores an added game release date as ISO', () => {
@@ -170,12 +235,14 @@ describe('SeriesService', () => {
       coverUrl: null,
       releaseDate: 'May 1, 2005 UTC',
       gameType: null,
+      platforms: [],
     });
     service.addGame(id, '2', {
       title: 'Bad date',
       coverUrl: null,
       releaseDate: 'soon',
       gameType: null,
+      platforms: [],
     });
 
     const added = service.getList(id)?.games.map((override) => override.added?.releaseDate);
@@ -193,6 +260,7 @@ describe('SeriesService', () => {
       coverUrl: null,
       releaseDate: null,
       gameType: null,
+      platforms: [],
     });
     service.setGameVisibility('igdb:404', '1', 'hide');
 

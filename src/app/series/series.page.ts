@@ -16,7 +16,7 @@ import {
   IonToolbar,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { add, albums, checkmarkDone, imageOutline } from 'ionicons/icons';
+import { add, albums, checkmarkDone, createOutline, imageOutline } from 'ionicons/icons';
 import { combineLatest } from 'rxjs';
 import { map } from 'rxjs/operators';
 import {
@@ -25,10 +25,11 @@ import {
   type SeriesLibrarySnapshot,
   type SeriesOverview,
 } from './series-data.service';
+import { SERIES_EDIT_QUERY_PARAM } from './series-query-params';
 import { SeriesProgressComponent } from './series-progress.component';
 import { SeriesTrackPickerComponent } from './series-track-picker.component';
 
-addIcons({ add, albums, checkmarkDone, imageOutline });
+addIcons({ add, albums, checkmarkDone, createOutline, imageOutline });
 
 @Component({
   selector: 'app-series-page',
@@ -66,9 +67,11 @@ export class SeriesPage {
   isPickerOpen = false;
   /** Opened once the picker has finished dismissing; navigating first leaves it on screen. */
   private pendingListId: string | null = null;
+  private pendingEdit = false;
 
   openPicker(): void {
     this.pendingListId = null;
+    this.pendingEdit = false;
     this.isPickerOpen = true;
   }
 
@@ -79,14 +82,25 @@ export class SeriesPage {
   onPickerDidDismiss(): void {
     this.isPickerOpen = false;
     const listId = this.pendingListId;
+    const edit = this.pendingEdit;
     this.pendingListId = null;
+    this.pendingEdit = false;
     if (listId) {
-      void this.router.navigate(['/tabs/series', listId]);
+      void this.router.navigate(
+        ['/tabs/series', listId],
+        edit ? { queryParams: { [SERIES_EDIT_QUERY_PARAM]: '1' } } : {}
+      );
     }
   }
 
   onTracked(listId: string): void {
     this.pendingListId = listId;
+    this.isPickerOpen = false;
+  }
+
+  onCreated(listId: string): void {
+    this.pendingListId = listId;
+    this.pendingEdit = true;
     this.isPickerOpen = false;
   }
 
@@ -121,6 +135,9 @@ export class SeriesPage {
     if (playing) {
       return `Playing: ${playing.title}`;
     }
-    return overview.timeline.totalCount > 0 ? 'All caught up' : 'No released games yet';
+    if (overview.timeline.totalCount > 0) {
+      return 'All caught up';
+    }
+    return entries.length === 0 ? 'No games yet' : 'No released games yet';
   }
 }

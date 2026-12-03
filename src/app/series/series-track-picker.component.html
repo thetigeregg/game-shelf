@@ -40,6 +40,18 @@
     }
     @default {
       <ion-list lines="full">
+        <ion-item button detail="false" (click)="createCustomList()">
+          <ion-icon
+            slot="start"
+            name="create-outline"
+            color="primary"
+            aria-hidden="true"
+          ></ion-icon>
+          <ion-label>
+            <h2>Create Custom List</h2>
+            <p>Pick any games yourself instead of an IGDB series.</p>
+          </ion-label>
+        </ion-item>
         <ion-list-header>
           <ion-label>From your library</ion-label>
         </ion-list-header>

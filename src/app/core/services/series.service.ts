@@ -7,6 +7,7 @@ import type {
   SeriesGameVisibility,
   SeriesList,
   SeriesListGameOverride,
+  SeriesPlatform,
   SeriesTimelineStatus,
 } from '../models/series.models';
 import { generateOperationId } from '../data/outbox-entry.util';
@@ -197,9 +198,23 @@ export class SeriesService {
     }));
   }
 
-  /** Removes a game the user added; to drop a game IGDB lists, hide it instead. */
+  /**
+   * Removes a game the user added, with their other changes to it (shown or hidden, its place in
+   * their order), so adding it again starts fresh. For a game IGDB lists, hide it instead.
+   */
   removeAddedGame(id: string, igdbGameId: string): void {
-    this.updateGameOverride(id, igdbGameId, (override) => ({ ...override, added: null }));
+    const normalizedId = normalizeGameId(igdbGameId);
+    if (normalizedId === null) {
+      return;
+    }
+    this.updateList(id, (list) => {
+      const games = list.games.filter((override) => override.igdbGameId !== normalizedId);
+      const manualOrder = list.manualOrder?.filter((gameId) => gameId !== normalizedId) ?? null;
+      if (games.length === list.games.length && manualOrder?.length === list.manualOrder?.length) {
+        return list;
+      }
+      return { ...list, games, manualOrder };
+    });
   }
 
   /** Null clears the timeline's own status for the game. */
@@ -457,7 +472,32 @@ function normalizeSnapshot(value: unknown): SeriesGameSnapshot | null {
     coverUrl: typeof value['coverUrl'] === 'string' && value['coverUrl'] ? value['coverUrl'] : null,
     releaseDate: normalizeIsoDate(value['releaseDate']),
     gameType: typeof value['gameType'] === 'string' && value['gameType'] ? value['gameType'] : null,
+    platforms: normalizeSnapshotPlatforms(value['platforms']),
   };
+}
+
+function normalizeSnapshotPlatforms(value: unknown): SeriesPlatform[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const platforms: SeriesPlatform[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const name = normalizeName(entry['name']);
+    const rawId = entry['igdbId'];
+    const igdbId =
+      typeof rawId === 'number' && Number.isSafeInteger(rawId) && rawId > 0 ? rawId : null;
+    if (
+      name === null ||
+      platforms.some((known) => known.name === name && known.igdbId === igdbId)
+    ) {
+      continue;
+    }
+    platforms.push({ igdbId, name });
+  }
+  return platforms;
 }
 
 /** Any date Date.parse reads, stored as ISO so it sorts and compares like IGDB's dates. */

@@ -101,6 +101,7 @@ interface TimelineCandidate {
   edition: boolean;
   platforms: SeriesPlatform[];
   added: boolean;
+  inCatalog: boolean;
 }
 
 export function buildSeriesTimeline(params: {
@@ -128,6 +129,7 @@ export function buildSeriesTimeline(params: {
       edition: game.versionParentIgdbId !== null,
       platforms: game.platforms,
       added: Boolean(overrides.get(game.igdbGameId)?.added),
+      inCatalog: true,
     });
   }
   for (const override of list.games) {
@@ -140,8 +142,9 @@ export function buildSeriesTimeline(params: {
         category: categorizeSeriesGame(override.added.gameType),
         gameType: override.added.gameType,
         edition: false,
-        platforms: [],
+        platforms: override.added.platforms,
         added: true,
+        inCatalog: false,
       });
     }
   }
@@ -169,6 +172,7 @@ export function buildSeriesTimeline(params: {
       visible,
       hiddenBy: visible ? null : override?.visibility === 'hide' ? 'user' : 'rules',
       added: candidate.added,
+      inCatalog: candidate.inCatalog,
       status,
       statusSource:
         libraryStatus !== null ? 'library' : timelineStatus !== null ? 'timeline' : null,
@@ -213,12 +217,20 @@ function resolveVisibility(
   if (override?.visibility) {
     return override.visibility === 'show';
   }
+  return isSeriesGameVisibleByRules(list, candidate);
+}
+
+/** Whether the list's rules show a game when the user has not shown or hidden it themselves. */
+export function isSeriesGameVisibleByRules(
+  list: Pick<SeriesList, 'showRemakes' | 'showRemasters'>,
+  game: Pick<SeriesTimelineEntry, 'category' | 'added'>
+): boolean {
   // A game the user added by hand is shown whatever its type.
-  if (candidate.added) {
+  if (game.added) {
     return true;
   }
 
-  switch (candidate.category) {
+  switch (game.category) {
     case 'main':
       return true;
     case 'remake':

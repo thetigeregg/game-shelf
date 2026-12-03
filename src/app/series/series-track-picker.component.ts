@@ -11,6 +11,7 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AlertController,
   IonButton,
   IonButtons,
   IonContent,
@@ -76,10 +77,13 @@ type SearchState =
 export class SeriesTrackPickerComponent implements OnInit {
   /** The id of the list that was tracked. */
   @Output() readonly tracked = new EventEmitter<string>();
+  /** The id of a custom list just created; it opens in edit mode to add games. */
+  @Output() readonly created = new EventEmitter<string>();
   @Output() readonly dismissed = new EventEmitter<void>();
 
   private readonly seriesDataService = inject(SeriesDataService);
   private readonly seriesService = inject(SeriesService);
+  private readonly alertController = inject(AlertController);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
   private readonly query$ = new Subject<string>();
@@ -95,7 +99,8 @@ export class SeriesTrackPickerComponent implements OnInit {
       .pipe(
         map((query) => query.trim()),
         debounceTime(300),
-        distinctUntilChanged(),
+        // A repeat of the last query is dropped, except after an error, so it can be retried.
+        distinctUntilChanged((previous, next) => previous === next && this.search.kind !== 'error'),
         switchMap((query) => {
           if (query.length < 2) {
             return of<SearchState>({ kind: 'idle' });
@@ -136,6 +141,37 @@ export class SeriesTrackPickerComponent implements OnInit {
     if (list) {
       this.tracked.emit(list.id);
     }
+  }
+
+  async createCustomList(): Promise<void> {
+    const alert = await this.alertController.create({
+      header: 'Create Custom List',
+      message: 'Build a list from any games, in any order.',
+      inputs: [
+        {
+          name: 'name',
+          type: 'text',
+          placeholder: 'List name',
+          attributes: { maxlength: 120, autocapitalize: 'words' },
+        },
+      ],
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        {
+          text: 'Create',
+          handler: (data: { name?: string } | undefined) => {
+            const list = this.seriesService.createCustomList(data?.name ?? '');
+            if (!list) {
+              // Keep the alert open until it has a name.
+              return false;
+            }
+            this.created.emit(list.id);
+            return true;
+          },
+        },
+      ],
+    });
+    await alert.present();
   }
 
   async loadSuggestions(): Promise<void> {

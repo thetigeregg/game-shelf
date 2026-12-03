@@ -22,12 +22,12 @@
   padding-top: 8px;
 }
 
-// Same box as Collection and Wishlist rows; the cover keeps its aspect ratio.
+// Collection rows' cover size with 4px more room above and below; the cover keeps its aspect ratio.
 .entry-art {
   width: 64px;
   min-width: 64px;
-  height: 90px;
-  padding: 4px 0;
+  height: 98px;
+  padding: 8px 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -107,4 +107,21 @@
 
 .entry-hidden {
   opacity: 0.5;
+}
+
+// Edit mode starts right under the summary's border, with the Add Games row.
+.series-edit {
+  padding-top: 0;
+}
+
+.series-edit ion-reorder {
+  margin-inline-start: 4px;
+}
+
+// Hidden games in edit mode: dim the game, not its show button or drag handle.
+.edit-hidden {
+  .entry-art,
+  .entry-label {
+    opacity: 0.45;
+  }
 }

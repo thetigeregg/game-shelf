@@ -4504,3 +4504,7 @@
 ## v1.108.1 - 2026-12-06
 
 - e3dc77d3 fix(worker): fall back to IGDB name match when search misses (#731)
+
+## v1.108.2 - 2026-12-06
+
+- 600918d9 fix(series): show library status on edit-mode rows (#732)

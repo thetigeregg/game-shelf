@@ -891,7 +891,7 @@ test('name match also tries known accented spellings of unaccented words', async
   assert.equal(calls.igdb, 2);
   assert.equal(
     calls.igdbBodies[1].includes(
-      'where name ~ *"POKEMON Puzzle Collection"* | alternative_names.name ~ *"POKEMON Puzzle Collection"* | name ~ *"pokémon Puzzle Collection"*;'
+      'where name ~ *"POKEMON Puzzle Collection"* | alternative_names.name ~ *"POKEMON Puzzle Collection"* | name ~ *"pokémon Puzzle Collection"* | alternative_names.name ~ *"pokémon Puzzle Collection"*;'
     ),
     true
   );
@@ -909,7 +909,7 @@ test('name match swaps every known unaccented word in the query', async () => {
   );
 
   assert.equal(calls.igdb, 2);
-  assert.equal(calls.igdbBodies[1].includes('| name ~ *"pokémon café ReMix"*;'), true);
+  assert.equal(calls.igdbBodies[1].includes('| name ~ *"pokémon café ReMix"* |'), true);
 });
 
 test('name match adds no accented spelling when no known word is present', async () => {
@@ -933,42 +933,65 @@ test('name match adds no accented spelling when no known word is present', async
   );
 });
 
-test('puts name-match results ahead of search results that do not contain the query', async () => {
+test('skips the name-match fallback when search returns other games', async () => {
+  resetCaches();
+
+  const { stub, calls } = createFetchStub({
+    igdbBody: [{ id: 11133, name: 'Final Fantasy VII Remake', platforms: [] }],
+  });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/games/search?q=final%20fantasy%207%20remake'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (await response.json()).items.map((item) => item.igdbGameId),
+    ['11133']
+  );
+  assert.equal(calls.igdb, 1);
+});
+
+test('lists name-match games on the selected platform first', async () => {
   resetCaches();
 
   const { stub, calls } = createFetchStub({
     igdbResponses: [
+      { status: 200, body: [] },
+      { status: 200, body: [] },
       {
         status: 200,
         body: [
-          { id: 1, name: 'Pokémon Puzzle League', platforms: [] },
-          { id: 66027, name: 'Pokémon Puzzle Collection Vol. 2', platforms: [] },
-        ],
-      },
-      {
-        status: 200,
-        body: [
-          { id: 66027, name: 'Pokémon Puzzle Collection Vol. 2', platforms: [] },
-          { id: 66028, name: 'Pokémon Puzzle Collection', platforms: [] },
+          {
+            id: 1,
+            name: 'Mystery Dungeon',
+            platforms: [{ id: 6, name: 'PC (Microsoft Windows)' }],
+          },
+          {
+            id: 2,
+            name: 'Mystery Dungeon Deluxe',
+            platforms: [{ id: 130, name: 'Nintendo Switch' }],
+          },
         ],
       },
     ],
   });
 
   const response = await handleRequest(
-    new Request('https://worker.example/v1/games/search?q=puzzle%20collection%20volume'),
+    new Request('https://worker.example/v1/games/search?q=mystery%20dungeon&platformIgdbId=130'),
     env,
     stub
   );
 
   assert.equal(response.status, 200);
-  const payload = await response.json();
-  assert.equal(calls.igdb, 2);
-  // Name-match results first (deduplicated against search), then the rest of search.
   assert.deepEqual(
-    payload.items.map((item) => item.igdbGameId),
-    ['66027', '66028', '1']
+    (await response.json()).items.map((item) => item.igdbGameId),
+    ['2', '1']
   );
+  assert.equal(calls.igdb, 3);
+  assert.equal(calls.igdbBodies[2].includes('platforms ='), false);
 });
 
 test('skips the name-match fallback when a search result contains the query', async () => {
@@ -1006,12 +1029,12 @@ test('skips the name-match fallback for queries shorter than three characters', 
   assert.equal(calls.igdb, 1);
 });
 
-test('keeps search results when the name-match fallback fails', async () => {
+test('returns an empty list when the name-match fallback fails', async () => {
   resetCaches();
 
   const { stub, calls } = createFetchStub({
     igdbResponses: [
-      { status: 200, body: [{ id: 1, name: 'Unrelated Game', platforms: [] }] },
+      { status: 200, body: [] },
       { status: 500, body: { error: 'boom' } },
     ],
   });
@@ -1023,35 +1046,8 @@ test('keeps search results when the name-match fallback fails', async () => {
   );
 
   assert.equal(response.status, 200);
-  const payload = await response.json();
-  assert.deepEqual(
-    payload.items.map((item) => item.igdbGameId),
-    ['1']
-  );
+  assert.deepEqual((await response.json()).items, []);
   assert.equal(calls.igdb, 2);
-});
-
-test('keeps search results when the name-match fallback is rate limited', async () => {
-  resetCaches();
-
-  const { stub } = createFetchStub({
-    igdbResponses: [
-      { status: 200, body: [{ id: 1, name: 'Unrelated Game', platforms: [] }] },
-      { status: 429, body: { error: 'rate_limited' }, headers: { 'Retry-After': '5' } },
-    ],
-  });
-
-  const response = await handleRequest(
-    new Request('https://worker.example/v1/games/search?q=zelda'),
-    env,
-    stub
-  );
-
-  assert.equal(response.status, 200);
-  assert.deepEqual(
-    (await response.json()).items.map((item) => item.igdbGameId),
-    ['1']
-  );
 });
 
 test('returns 429 when search is empty and the name-match fallback is rate limited', async () => {

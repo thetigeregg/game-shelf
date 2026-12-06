@@ -1716,42 +1716,28 @@ async function searchIgdb(query, platformIgdbId, env, token, fetchImpl, nowMs) {
 
   const fallbackVariant =
     queryVariants[igdbSearchVariantCache.preferredVariantIndex] ?? queryVariants[0];
-  let nameMatches;
 
   try {
-    nameMatches = await searchIgdbByNameMatch(query, fallbackVariant.fields, {
+    return await searchIgdbByNameMatch(query, fallbackVariant.fields, {
       env,
       token,
       fetchImpl,
       nowMs,
       websiteTypeNames,
+      platformIgdbId: normalizedPlatformIgdbId,
     });
   } catch (error) {
-    if (error instanceof UpstreamRateLimitError && mergedResults.length === 0) {
+    // The route turns a rate limit into a 429 and starts the cooldown: the game may exist, so
+    // "try again" is more honest than an empty list.
+    if (error instanceof UpstreamRateLimitError) {
       throw error;
     }
 
     console.warn('[igdb] search_name_match_failed', {
       message: error instanceof Error ? error.message : String(error),
     });
-    return mergedResults;
+    return [];
   }
-
-  const combined = [];
-  const combinedIds = new Set();
-
-  [...nameMatches, ...mergedResults].forEach((result) => {
-    const resultId = String(result?.igdbGameId ?? result?.externalId ?? '').trim();
-
-    if (!resultId || combinedIds.has(resultId)) {
-      return;
-    }
-
-    combinedIds.add(resultId);
-    combined.push(result);
-  });
-
-  return combined;
 }
 
 /**
@@ -1793,32 +1779,33 @@ const IGDB_NAME_MATCH_RESULT_LIMIT = 25;
 
 /**
  * IGDB's `search` reads a separate full-text index that is missing some games entirely (e.g.
- * "Pokémon Super Mystery Dungeon" returns nothing even though the game exists). When no search
- * result's title contains the query, the game may be one of those, so a name match is worth
- * the extra request.
+ * "Pokémon Super Mystery Dungeon" returns nothing even though the game exists). Only an empty
+ * search tries a name match: typos, abbreviations and numbering differences ("ff7", "vii")
+ * still return something and should not cost a second request.
  */
 function shouldRunNameMatchFallback(query, results) {
-  const needle = normalizeTitleForMatch(query);
-
-  if (needle.length < IGDB_NAME_MATCH_MIN_QUERY_LENGTH) {
-    return false;
-  }
-
-  return !results.some((result) => normalizeTitleForMatch(result?.title).includes(needle));
+  return (
+    results.length === 0 && normalizeTitleForMatch(query).length >= IGDB_NAME_MATCH_MIN_QUERY_LENGTH
+  );
 }
 
 /**
  * Games whose name or alternative name contains the query, read from the game records rather
- * than the search index. Closest titles first.
+ * than the search index. Games on the selected platform first (unfiltered, like the search's
+ * own fallback when the platform has no match), then closest titles.
  */
 async function searchIgdbByNameMatch(query, fields, context) {
-  const escaped = escapeQuery(query);
-  const conditions = [`name ~ *"${escaped}"*`, `alternative_names.name ~ *"${escaped}"*`];
+  const spellings = [query];
   const accented = restoreKnownAccents(query);
 
   if (accented !== null) {
-    conditions.push(`name ~ *"${escapeQuery(accented)}"*`);
+    spellings.push(accented);
   }
+
+  const conditions = spellings.flatMap((spelling) => {
+    const escaped = escapeQuery(spelling);
+    return [`name ~ *"${escaped}"*`, `alternative_names.name ~ *"${escaped}"*`];
+  });
 
   const data = await postIgdbQuery(
     'games',
@@ -1834,14 +1821,23 @@ async function searchIgdbByNameMatch(query, fields, context) {
     context.nowMs
   );
 
+  const isOnSelectedPlatform = (result) =>
+    context.platformIgdbId !== null &&
+    Array.isArray(result?.platformOptions) &&
+    result.platformOptions.some((platform) => platform.id === context.platformIgdbId);
+
   return sortIgdbSearchResults(data)
     .map((entry) => normalizeIgdbGame(entry, { websiteTypeNames: context.websiteTypeNames }))
     .map((result, index) => ({
       result,
       index,
+      onPlatform: isOnSelectedPlatform(result) ? 1 : 0,
       score: getTitleSimilarityScore(query, result?.title),
     }))
-    .sort((left, right) => right.score - left.score || left.index - right.index)
+    .sort(
+      (left, right) =>
+        right.onPlatform - left.onPlatform || right.score - left.score || left.index - right.index
+    )
     .slice(0, IGDB_NAME_MATCH_RESULT_LIMIT)
     .map((entry) => entry.result);
 }

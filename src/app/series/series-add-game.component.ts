@@ -36,12 +36,14 @@ import {
   startWith,
   switchMap,
 } from 'rxjs/operators';
-import { environment } from '../../environments/environment';
 import type { GameCatalogResult } from '../core/models/game.models';
 import type { SeriesGameSnapshot } from '../core/models/series.models';
 import { SeriesService } from '../core/services/series.service';
-import { buildThumbImageUrl } from '../core/utils/image-url.utils';
-import { SeriesDataService } from './series-data.service';
+import {
+  SeriesDataService,
+  type SeriesLibrarySnapshot,
+  resolveSeriesEntryCoverUrl,
+} from './series-data.service';
 import { getSeriesGameTypeLabel } from './series-status-display';
 
 addIcons({ add });
@@ -81,6 +83,12 @@ export class SeriesAddGameComponent implements OnInit {
   @Input({ required: true }) listId = '';
   /** Games already in the list, hidden ones included. */
   @Input() existingGameIds: ReadonlySet<string> = new Set();
+  /** The user's library, so a game they own shows its library cover, as on the timeline. */
+  @Input() library: SeriesLibrarySnapshot = {
+    index: new Map(),
+    targets: new Map(),
+    identities: new Map(),
+  };
   @Output() readonly dismissed = new EventEmitter<void>();
 
   private readonly seriesDataService = inject(SeriesDataService);
@@ -125,9 +133,7 @@ export class SeriesAddGameComponent implements OnInit {
   }
 
   getCoverUrl(game: GameCatalogResult): string {
-    return (
-      buildThumbImageUrl(game.coverUrl, environment.gameApiBaseUrl) ?? 'assets/icon/placeholder.png'
-    );
+    return resolveSeriesEntryCoverUrl(game, this.library) ?? 'assets/icon/placeholder.png';
   }
 
   getDetailLabel(game: GameCatalogResult): string {

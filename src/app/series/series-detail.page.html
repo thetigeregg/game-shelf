@@ -110,6 +110,7 @@
           <app-series-add-game
             [listId]="overview.list.id"
             [existingGameIds]="getEntryIds(overview)"
+            [library]="vm.library"
             (dismissed)="closeAddGame()"
           ></app-series-add-game>
         </ng-template>

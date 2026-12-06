@@ -1103,6 +1103,40 @@ describe('Series pages', () => {
         buildSeriesGameSnapshot(game({ platformOptions: undefined, gameType: undefined }))
       ).toMatchObject({ gameType: null, platforms: [{ igdbId: null, name: 'PlayStation 2' }] });
     });
+
+    it('shows the library cover for games the user owns, through the image proxy', () => {
+      const component = create();
+      const libraryCover = 'https://cdn.thegamesdb.net/images/original/boxart/front/500-1.jpg';
+      component.library = {
+        index: new Map(),
+        identities: new Map(),
+        targets: new Map([
+          [
+            '500',
+            {
+              listType: 'wishlist',
+              platformIgdbId: 8,
+              coverUrl: libraryCover,
+              platforms: [{ igdbId: 8, name: 'PlayStation 2' }],
+            },
+          ],
+        ]),
+      };
+
+      const coverUrl = component.getCoverUrl(game());
+      expect(coverUrl).toContain('/v1/images/proxy?url=');
+      expect(decodeURIComponent(coverUrl)).toContain('/images/small/boxart/front/500-1.jpg');
+      expect(component.getCoverUrl(game({ igdbGameId: '501' }))).toContain('mgs3.jpg');
+      // The list keeps IGDB's cover; the timeline resolves the library cover when it shows it.
+      component.add(game());
+      expect(seriesServiceMock.addGame).toHaveBeenCalledWith(
+        'custom:x',
+        '500',
+        expect.objectContaining({
+          coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/mgs3.jpg',
+        })
+      );
+    });
   });
 
   describe('SeriesProgressComponent', () => {

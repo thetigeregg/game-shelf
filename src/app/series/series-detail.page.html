@@ -110,6 +110,7 @@
           <app-series-add-game
             [listId]="overview.list.id"
             [existingGameIds]="getEntryIds(overview)"
+            [library]="vm.library"
             (dismissed)="closeAddGame()"
           ></app-series-add-game>
         </ng-template>
@@ -139,6 +140,19 @@
         }
 
         @if (editing) {
+          <div class="series-edit-filter">
+            <ion-segment
+              [value]="editLibraryOnly ? 'library' : 'all'"
+              (ionChange)="onEditFilterChange($any($event).detail.value)"
+            >
+              <ion-segment-button value="all">
+                <ion-label>All games</ion-label>
+              </ion-segment-button>
+              <ion-segment-button value="library">
+                <ion-label>My library</ion-label>
+              </ion-segment-button>
+            </ion-segment>
+          </div>
           <ion-list lines="full" class="series-timeline series-edit">
             <ion-item button detail="false" (click)="openAddGame()">
               <ion-icon
@@ -150,7 +164,7 @@
               <ion-label color="primary">Add Games</ion-label>
             </ion-item>
             <ion-reorder-group [disabled]="false" (ionItemReorder)="onReorder(overview, $event)">
-              @for (entry of overview.timeline.entries; track entry.igdbGameId) {
+              @for (entry of getEditEntries(overview); track entry.igdbGameId) {
                 <ion-item [ngClass]="{ 'edit-hidden': !entry.visible }">
                   <div slot="start" class="entry-art">
                     <img
@@ -199,6 +213,14 @@
                   </ion-button>
                   <ion-reorder slot="end"></ion-reorder>
                 </ion-item>
+              } @empty {
+                @if (editLibraryOnly) {
+                  <ion-item lines="none">
+                    <ion-label color="medium" class="ion-text-wrap">
+                      None of this series' games are in your collection or wishlist.
+                    </ion-label>
+                  </ion-item>
+                }
               }
             </ion-reorder-group>
             @if (overview.list.manualOrder !== null) {

@@ -7,11 +7,21 @@
   </ion-toolbar>
   <ion-toolbar>
     <ion-searchbar
-      placeholder="Search games"
+      [placeholder]="source === 'library' ? 'Search your collection and wishlist' : 'Search IGDB'"
       [debounce]="0"
       (ionInput)="onQueryChange($any($event).detail.value)"
       (ionClear)="onQueryChange('')"
     ></ion-searchbar>
+  </ion-toolbar>
+  <ion-toolbar>
+    <ion-segment [value]="source" (ionChange)="onSourceChange($any($event).detail.value)">
+      <ion-segment-button value="igdb">
+        <ion-label>All games</ion-label>
+      </ion-segment-button>
+      <ion-segment-button value="library">
+        <ion-label>My library</ion-label>
+      </ion-segment-button>
+    </ion-segment>
   </ion-toolbar>
 </ion-header>
 
@@ -43,10 +53,16 @@
             </ion-item>
           } @empty {
             <ion-item lines="none">
-              <ion-label color="medium">No games match that search.</ion-label>
+              <ion-label color="medium">{{ getEmptyResultsLabel() }}</ion-label>
             </ion-item>
           }
         </ion-list>
+        @if (search.hiddenCount > 0) {
+          <p class="add-game-state">
+            Showing {{ search.items.length }} of {{ search.items.length + search.hiddenCount }}.
+            Search to narrow it down.
+          </p>
+        }
       }
     }
     @default {

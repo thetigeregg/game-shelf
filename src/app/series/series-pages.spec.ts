@@ -36,6 +36,8 @@ vi.mock('@ionic/angular', () => {
     IonReorder: {},
     IonReorderGroup: {},
     IonSearchbar: {},
+    IonSegment: {},
+    IonSegmentButton: {},
     IonSpinner: {},
     IonThumbnail: {},
     IonTitle: {},
@@ -67,8 +69,12 @@ import { SeriesDetailPage } from './series-detail.page';
 import { SeriesPage } from './series.page';
 import { SeriesProgressComponent } from './series-progress.component';
 import { SeriesTrackPickerComponent } from './series-track-picker.component';
-import { SeriesAddGameComponent, buildSeriesGameSnapshot } from './series-add-game.component';
-import type { GameCatalogResult } from '../core/models/game.models';
+import {
+  SERIES_ADD_GAME_SOURCE_STORAGE_KEY,
+  SeriesAddGameComponent,
+  buildSeriesGameSnapshot,
+} from './series-add-game.component';
+import type { GameCatalogResult, GameEntry } from '../core/models/game.models';
 
 const LIST: SeriesList = {
   id: 'igdb:44',
@@ -158,6 +164,7 @@ describe('Series pages', () => {
     watchOverviews: vi.fn().mockReturnValue(of([])),
     watchList: vi.fn().mockReturnValue(of(null)),
     library$: of(EMPTY_LIBRARY),
+    libraryGames$: of<GameEntry[]>([]),
     reloadCatalog: vi.fn(),
     getLibraryTarget: (library: SeriesLibrarySnapshot, id: string) =>
       library.targets.get(id) ?? null,
@@ -819,6 +826,71 @@ describe('Series pages', () => {
       expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', null);
     });
 
+    it('filters edit mode to library games, and reorders them within the whole timeline', () => {
+      const page = create();
+      const owned = { inCollection: true };
+      const ready = overview({
+        entries: [
+          entry({ igdbGameId: '1', ...owned }),
+          entry({ igdbGameId: '2' }),
+          entry({ igdbGameId: '3', inWishlist: true }),
+          entry({ igdbGameId: '4' }),
+          entry({ igdbGameId: '5', ...owned }),
+        ],
+      });
+      const complete = vi.fn();
+      const reorder = (from: number, to: number): void => {
+        page.onReorder(
+          ready,
+          new CustomEvent('ionItemReorder', { detail: { from, to, complete } })
+        );
+      };
+
+      expect(page.getEditEntries(ready)).toHaveLength(5);
+      page.onEditFilterChange('library');
+      expect(page.getEditEntries(ready).map((shown) => shown.igdbGameId)).toEqual(['1', '3', '5']);
+
+      // Down: 1 goes right after 3, the shown game now above it; unowned 2 and 4 stay put.
+      reorder(0, 1);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', [
+        '2',
+        '3',
+        '1',
+        '4',
+        '5',
+      ]);
+      // To the top: 5 goes right before 1, the first shown game.
+      reorder(2, 0);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', [
+        '5',
+        '1',
+        '2',
+        '3',
+        '4',
+      ]);
+      // Up but not to the top: 5 goes right after 1.
+      reorder(2, 1);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', [
+        '1',
+        '5',
+        '2',
+        '3',
+        '4',
+      ]);
+      // Indexes past the shown games are ignored.
+      reorder(0, 3);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenCalledTimes(3);
+      expect(complete).toHaveBeenCalledTimes(4);
+
+      // Leaving edit mode drops the filter.
+      page.setEditing(false);
+      expect(page.editLibraryOnly).toBe(false);
+      page.onEditFilterChange('library');
+      page.onEditFilterChange('all');
+      expect(page.getEditEntries(overview(null))).toEqual([]);
+      expect(page.getEditEntries(ready)).toHaveLength(5);
+    });
+
     it('renames an IGDB series, or goes back to the IGDB name', async () => {
       const page = create();
       page.openActions(new Event('click'));
@@ -1027,6 +1099,28 @@ describe('Series pages', () => {
       return component;
     }
 
+    afterEach(() => {
+      localStorage.removeItem(SERIES_ADD_GAME_SOURCE_STORAGE_KEY);
+    });
+
+    function libraryGame(overrides: Partial<GameEntry> = {}): GameEntry {
+      return {
+        igdbGameId: '500',
+        title: 'Metal Gear Solid 3',
+        coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/mgs3.jpg',
+        coverSource: 'igdb',
+        gameType: 'main_game',
+        platform: 'PlayStation 2',
+        platformIgdbId: 8,
+        releaseDate: '2004-11-17T00:00:00.000Z',
+        releaseYear: 2004,
+        listType: 'collection',
+        createdAt: '2024-01-01T00:00:00.000Z',
+        updatedAt: '2024-01-01T00:00:00.000Z',
+        ...overrides,
+      };
+    }
+
     function game(overrides: Partial<GameCatalogResult> = {}): GameCatalogResult {
       return {
         igdbGameId: '500',
@@ -1055,7 +1149,7 @@ describe('Series pages', () => {
       vi.advanceTimersByTime(300);
       expect(component.search).toEqual({ kind: 'loading' });
       results.next([game()]);
-      expect(component.search).toEqual({ kind: 'results', items: [game()] });
+      expect(component.search).toEqual({ kind: 'results', items: [game()], hiddenCount: 0 });
 
       component.onQueryChange('mgs4');
       vi.advanceTimersByTime(300);
@@ -1065,7 +1159,7 @@ describe('Series pages', () => {
       dataMock.searchGames.mockReturnValueOnce(of([]));
       component.onQueryChange('mgs4 ');
       vi.advanceTimersByTime(300);
-      expect(component.search).toEqual({ kind: 'results', items: [] });
+      expect(component.search).toEqual({ kind: 'results', items: [], hiddenCount: 0 });
 
       component.onQueryChange(null);
       vi.advanceTimersByTime(300);
@@ -1102,6 +1196,120 @@ describe('Series pages', () => {
       expect(
         buildSeriesGameSnapshot(game({ platformOptions: undefined, gameType: undefined }))
       ).toMatchObject({ gameType: null, platforms: [{ igdbId: null, name: 'PlayStation 2' }] });
+    });
+
+    it('searches the library instead of IGDB, and remembers the choice', () => {
+      vi.useFakeTimers();
+      const library = new Subject<GameEntry[]>();
+      dataMock.libraryGames$ = library;
+      const component = create();
+      component.existingGameIds = new Set(['600']);
+      component.ngOnInit();
+      expect(component.source).toBe('igdb');
+
+      component.onQueryChange('gear');
+      component.onSourceChange('library');
+      expect(localStorage.getItem(SERIES_ADD_GAME_SOURCE_STORAGE_KEY)).toBe('library');
+      library.next([
+        libraryGame(),
+        libraryGame({ platform: 'PlayStation 3', platformIgdbId: 9, listType: 'wishlist' }),
+        libraryGame({ igdbGameId: '600', title: 'Metal Gear Solid 4' }),
+        libraryGame({ igdbGameId: '700', title: 'Snake Eater', customTitle: 'Gear Solid' }),
+        libraryGame({ igdbGameId: '800', title: 'Zone of the Enders' }),
+      ]);
+
+      // No debounce, one row per game with every owned platform, games in the list left out.
+      expect(component.search).toMatchObject({ kind: 'results', hiddenCount: 0 });
+      const items = component.search.kind === 'results' ? component.search.items : [];
+      expect(items.map((item) => item.igdbGameId)).toEqual(['500', '700']);
+      expect(items[0].platformOptions).toEqual([
+        { id: 8, name: 'PlayStation 2' },
+        { id: 9, name: 'PlayStation 3' },
+      ]);
+      expect(dataMock.searchGames).not.toHaveBeenCalled();
+
+      // A game added meanwhile stays, marked "In list", through later searches.
+      component.existingGameIds = new Set(['600', '500']);
+      component.onQueryChange('gea');
+      expect(component.search.kind === 'results' && component.search.items[0]).toMatchObject({
+        igdbGameId: '500',
+      });
+      expect(component.isInList(game())).toBe(true);
+
+      // An empty query lists the whole library.
+      component.onQueryChange('');
+      expect(component.search.kind === 'results' && component.search.items).toHaveLength(3);
+      expect(component.getEmptyResultsLabel()).toBe('No collection or wishlist games left to add.');
+      component.onQueryChange('zzz');
+      expect(component.getEmptyResultsLabel()).toBe(
+        'No collection or wishlist games match that search.'
+      );
+
+      // A new modal opens on the source picked last; switching back searches IGDB again.
+      const reopened = create();
+      expect(reopened.source).toBe('library');
+      dataMock.searchGames.mockReturnValueOnce(of([game()]));
+      component.onSourceChange('library');
+      component.onSourceChange('nope');
+      component.onSourceChange('igdb');
+      expect(component.search).toEqual({ kind: 'idle' });
+      vi.advanceTimersByTime(300);
+      expect(dataMock.searchGames).toHaveBeenCalledWith('zzz');
+      expect(component.search).toEqual({ kind: 'results', items: [game()], hiddenCount: 0 });
+      expect(component.getEmptyResultsLabel()).toBe('No games match that search.');
+      dataMock.libraryGames$ = of([]);
+    });
+
+    it('marks games in the collection or wishlist, and only those', () => {
+      const component = create();
+      component.library = {
+        index: new Map([
+          ['500', { statuses: [], inCollection: true, inWishlist: true }],
+          ['501', { statuses: [], inCollection: false, inWishlist: true }],
+        ]),
+        targets: new Map(),
+        identities: new Map(),
+      };
+
+      expect(component.getDetailLabel(game())).toBe('2004 · In collection');
+      expect(component.getDetailLabel(game({ igdbGameId: '501', gameType: 'remake' }))).toBe(
+        '2004 · Remake · In wishlist'
+      );
+      expect(component.getDetailLabel(game({ igdbGameId: '502' }))).toBe('2004');
+    });
+
+    it('shows the library cover for games the user owns, through the image proxy', () => {
+      const component = create();
+      const libraryCover = 'https://cdn.thegamesdb.net/images/original/boxart/front/500-1.jpg';
+      component.library = {
+        index: new Map(),
+        identities: new Map(),
+        targets: new Map([
+          [
+            '500',
+            {
+              listType: 'wishlist',
+              platformIgdbId: 8,
+              coverUrl: libraryCover,
+              platforms: [{ igdbId: 8, name: 'PlayStation 2' }],
+            },
+          ],
+        ]),
+      };
+
+      const coverUrl = component.getCoverUrl(game());
+      expect(coverUrl).toContain('/v1/images/proxy?url=');
+      expect(decodeURIComponent(coverUrl)).toContain('/images/small/boxart/front/500-1.jpg');
+      expect(component.getCoverUrl(game({ igdbGameId: '501' }))).toContain('mgs3.jpg');
+      // The list keeps IGDB's cover; the timeline resolves the library cover when it shows it.
+      component.add(game());
+      expect(seriesServiceMock.addGame).toHaveBeenCalledWith(
+        'custom:x',
+        '500',
+        expect.objectContaining({
+          coverUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big/mgs3.jpg',
+        })
+      );
     });
   });
 

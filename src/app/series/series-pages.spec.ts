@@ -1104,6 +1104,24 @@ describe('Series pages', () => {
       ).toMatchObject({ gameType: null, platforms: [{ igdbId: null, name: 'PlayStation 2' }] });
     });
 
+    it('marks games in the collection or wishlist, and only those', () => {
+      const component = create();
+      component.library = {
+        index: new Map([
+          ['500', { statuses: [], inCollection: true, inWishlist: true }],
+          ['501', { statuses: [], inCollection: false, inWishlist: true }],
+        ]),
+        targets: new Map(),
+        identities: new Map(),
+      };
+
+      expect(component.getDetailLabel(game())).toBe('2004 · In collection');
+      expect(component.getDetailLabel(game({ igdbGameId: '501', gameType: 'remake' }))).toBe(
+        '2004 · Remake · In wishlist'
+      );
+      expect(component.getDetailLabel(game({ igdbGameId: '502' }))).toBe('2004');
+    });
+
     it('shows the library cover for games the user owns, through the image proxy', () => {
       const component = create();
       const libraryCover = 'https://cdn.thegamesdb.net/images/original/boxart/front/500-1.jpg';

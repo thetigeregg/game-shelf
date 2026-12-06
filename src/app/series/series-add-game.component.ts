@@ -44,7 +44,7 @@ import {
   type SeriesLibrarySnapshot,
   resolveSeriesEntryCoverUrl,
 } from './series-data.service';
-import { getSeriesGameTypeLabel } from './series-status-display';
+import { getSeriesEntryLibraryLabel, getSeriesGameTypeLabel } from './series-status-display';
 
 addIcons({ add });
 
@@ -137,9 +137,12 @@ export class SeriesAddGameComponent implements OnInit {
   }
 
   getDetailLabel(game: GameCatalogResult): string {
+    const libraryInfo = this.library.index.get(game.igdbGameId);
     const parts = [
       game.releaseYear !== null ? String(game.releaseYear) : 'TBA',
       getSeriesGameTypeLabel(game.gameType),
+      // Only owned games are marked: "Not in library" on every other result would be noise.
+      libraryInfo ? getSeriesEntryLibraryLabel(libraryInfo) : null,
     ];
     return parts.filter((part): part is string => part !== null).join(' · ');
   }

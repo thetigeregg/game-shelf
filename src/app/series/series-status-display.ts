@@ -33,7 +33,9 @@ export function getSeriesStatusTint(status: GameStatus): string {
   return `rgba(${String(red)}, ${String(green)}, ${String(blue)}, 0.14)`;
 }
 
-export function getSeriesEntryLibraryLabel(entry: SeriesTimelineEntry): string {
+export function getSeriesEntryLibraryLabel(
+  entry: Pick<SeriesTimelineEntry, 'inCollection' | 'inWishlist'>
+): string {
   if (entry.inCollection) {
     return 'In collection';
   }

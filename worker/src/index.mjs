@@ -1706,15 +1706,104 @@ async function searchIgdb(query, platformIgdbId, env, token, fetchImpl, nowMs) {
     }
   }
 
-  if (mergedResults.length > 0) {
+  if (!hadSuccessfulPayload) {
+    throw new Error('IGDB request failed');
+  }
+
+  if (!shouldRunNameMatchFallback(query, mergedResults)) {
     return mergedResults;
   }
 
-  if (hadSuccessfulPayload) {
-    return [];
+  const fallbackVariant =
+    queryVariants[igdbSearchVariantCache.preferredVariantIndex] ?? queryVariants[0];
+  let nameMatches;
+
+  try {
+    nameMatches = await searchIgdbByNameMatch(query, fallbackVariant.fields, {
+      env,
+      token,
+      fetchImpl,
+      nowMs,
+      websiteTypeNames,
+    });
+  } catch (error) {
+    if (error instanceof UpstreamRateLimitError && mergedResults.length === 0) {
+      throw error;
+    }
+
+    console.warn('[igdb] search_name_match_failed', {
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return mergedResults;
   }
 
-  throw new Error('IGDB request failed');
+  const combined = [];
+  const combinedIds = new Set();
+
+  [...nameMatches, ...mergedResults].forEach((result) => {
+    const resultId = String(result?.igdbGameId ?? result?.externalId ?? '').trim();
+
+    if (!resultId || combinedIds.has(resultId)) {
+      return;
+    }
+
+    combinedIds.add(resultId);
+    combined.push(result);
+  });
+
+  return combined;
+}
+
+const IGDB_NAME_MATCH_MIN_QUERY_LENGTH = 3;
+const IGDB_NAME_MATCH_FETCH_LIMIT = 50;
+const IGDB_NAME_MATCH_RESULT_LIMIT = 25;
+
+/**
+ * IGDB's `search` reads a separate full-text index that is missing some games entirely (e.g.
+ * "Pokémon Super Mystery Dungeon" returns nothing even though the game exists). When no search
+ * result's title contains the query, the game may be one of those, so a name match is worth
+ * the extra request.
+ */
+function shouldRunNameMatchFallback(query, results) {
+  const needle = normalizeTitleForMatch(query);
+
+  if (needle.length < IGDB_NAME_MATCH_MIN_QUERY_LENGTH) {
+    return false;
+  }
+
+  return !results.some((result) => normalizeTitleForMatch(result?.title).includes(needle));
+}
+
+/**
+ * Games whose name or alternative name contains the query, read from the game records rather
+ * than the search index. Closest titles first.
+ */
+async function searchIgdbByNameMatch(query, fields, context) {
+  const escaped = escapeQuery(query);
+  const data = await postIgdbQuery(
+    'games',
+    [
+      `fields ${fields};`,
+      `where name ~ *"${escaped}"* | alternative_names.name ~ *"${escaped}"*;`,
+      `limit ${String(IGDB_NAME_MATCH_FETCH_LIMIT)};`,
+    ].join(' '),
+    'games_search',
+    context.env,
+    context.token,
+    context.fetchImpl,
+    context.nowMs
+  );
+
+  return sortIgdbSearchResults(data)
+    .map((entry) => normalizeIgdbGame(entry, { websiteTypeNames: context.websiteTypeNames }))
+    .map((result, index) => ({
+      result,
+      index,
+      score: getTitleSimilarityScore(query, result?.title),
+    }))
+    .sort((left, right) => right.score - left.score || left.index - right.index)
+    .slice(0, IGDB_NAME_MATCH_RESULT_LIMIT)
+    .map((entry) => entry.result);
 }
 
 async function fetchIgdbById(gameId, env, token, fetchImpl, nowMs) {

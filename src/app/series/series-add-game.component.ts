@@ -21,13 +21,15 @@ import {
   IonList,
   IonNote,
   IonSearchbar,
+  IonSegment,
+  IonSegmentButton,
   IonSpinner,
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { add } from 'ionicons/icons';
-import { Subject, of } from 'rxjs';
+import { BehaviorSubject, type Observable, combineLatest, of } from 'rxjs';
 import {
   catchError,
   debounceTime,
@@ -39,22 +41,33 @@ import {
 import type { GameCatalogResult } from '../core/models/game.models';
 import type { SeriesGameSnapshot } from '../core/models/series.models';
 import { SeriesService } from '../core/services/series.service';
+import { PreferenceStorageService } from '../core/storage/preference-storage.service';
 import {
   SeriesDataService,
   type SeriesLibrarySnapshot,
   resolveSeriesEntryCoverUrl,
 } from './series-data.service';
+import { searchSeriesLibrary } from './series-library-search';
 import { getSeriesEntryLibraryLabel, getSeriesGameTypeLabel } from './series-status-display';
 
 addIcons({ add });
+
+/** Where the modal looks for games: all of IGDB, or the user's Collection and Wishlist. */
+export type SeriesAddGameSource = 'igdb' | 'library';
+
+export const SERIES_ADD_GAME_SOURCE_STORAGE_KEY = 'game-shelf:series-add-game-source';
 
 type SearchState =
   | { kind: 'idle' }
   | { kind: 'loading' }
   | { kind: 'error' }
-  | { kind: 'results'; items: GameCatalogResult[] };
+  /** `hiddenCount`: library matches left out past the result limit. */
+  | { kind: 'results'; items: GameCatalogResult[]; hiddenCount: number };
 
-/** Search IGDB games and add them to a series list; stays open so several can be added. */
+/**
+ * Search IGDB, or the user's library, for games to add to a series list; stays open so several
+ * can be added. The source picked last is remembered on the device.
+ */
 @Component({
   selector: 'app-series-add-game',
   templateUrl: './series-add-game.component.html',
@@ -70,6 +83,8 @@ type SearchState =
     IonButtons,
     IonButton,
     IonSearchbar,
+    IonSegment,
+    IonSegmentButton,
     IonContent,
     IonList,
     IonItem,
@@ -93,29 +108,26 @@ export class SeriesAddGameComponent implements OnInit {
 
   private readonly seriesDataService = inject(SeriesDataService);
   private readonly seriesService = inject(SeriesService);
+  private readonly preferenceStorage = inject(PreferenceStorageService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly query$ = new Subject<string>();
+  // Behavior subjects, so switching source searches the current query again.
+  private readonly query$ = new BehaviorSubject<string>('');
+  private readonly source$ = new BehaviorSubject<SeriesAddGameSource>(this.readStoredSource());
 
   search: SearchState = { kind: 'idle' };
 
+  get source(): SeriesAddGameSource {
+    return this.source$.value;
+  }
+
   ngOnInit(): void {
-    this.query$
+    const query$ = this.query$.pipe(map((query) => query.trim()));
+    this.source$
       .pipe(
-        map((query) => query.trim()),
-        debounceTime(300),
-        // A repeat of the last query is dropped, except after an error, so it can be retried.
-        distinctUntilChanged((previous, next) => previous === next && this.search.kind !== 'error'),
-        switchMap((query) => {
-          if (query.length < 2) {
-            return of<SearchState>({ kind: 'idle' });
-          }
-          return this.seriesDataService.searchGames(query).pipe(
-            map((items): SearchState => ({ kind: 'results', items })),
-            catchError(() => of<SearchState>({ kind: 'error' })),
-            startWith<SearchState>({ kind: 'loading' })
-          );
-        }),
+        switchMap((source) =>
+          source === 'library' ? this.searchLibrary(query$) : this.searchIgdb(query$)
+        ),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((state) => {
@@ -126,6 +138,28 @@ export class SeriesAddGameComponent implements OnInit {
 
   onQueryChange(value: string | null | undefined): void {
     this.query$.next(value ?? '');
+  }
+
+  onSourceChange(value: unknown): void {
+    if ((value !== 'igdb' && value !== 'library') || value === this.source) {
+      return;
+    }
+    this.search = { kind: 'idle' };
+    this.source$.next(value);
+    try {
+      this.preferenceStorage.setItem(SERIES_ADD_GAME_SOURCE_STORAGE_KEY, value);
+    } catch {
+      // Unavailable storage only means the choice isn't remembered.
+    }
+  }
+
+  getEmptyResultsLabel(): string {
+    if (this.source === 'igdb') {
+      return 'No games match that search.';
+    }
+    return this.query$.value.trim().length > 0
+      ? 'No collection or wishlist games match that search.'
+      : 'No collection or wishlist games left to add.';
   }
 
   isInList(game: GameCatalogResult): boolean {
@@ -145,6 +179,49 @@ export class SeriesAddGameComponent implements OnInit {
       libraryInfo ? getSeriesEntryLibraryLabel(libraryInfo) : null,
     ];
     return parts.filter((part): part is string => part !== null).join(' · ');
+  }
+
+  private searchIgdb(query$: Observable<string>): Observable<SearchState> {
+    return query$.pipe(
+      debounceTime(300),
+      // A repeat of the last query is dropped, except after an error, so it can be retried.
+      distinctUntilChanged((previous, next) => previous === next && this.search.kind !== 'error'),
+      switchMap((query) => {
+        if (query.length < 2) {
+          return of<SearchState>({ kind: 'idle' });
+        }
+        return this.seriesDataService.searchGames(query).pipe(
+          map((items): SearchState => ({ kind: 'results', items, hiddenCount: 0 })),
+          catchError(() => of<SearchState>({ kind: 'error' })),
+          startWith<SearchState>({ kind: 'loading' })
+        );
+      })
+    );
+  }
+
+  /**
+   * Local, so no debounce, and an empty query lists the whole library. Games already in the list
+   * are left out when the results are built; ones added meanwhile stay, marked "In list".
+   */
+  private searchLibrary(query$: Observable<string>): Observable<SearchState> {
+    return combineLatest([
+      query$.pipe(distinctUntilChanged()),
+      this.seriesDataService.libraryGames$,
+    ]).pipe(
+      map(([query, games]): SearchState => {
+        const { items, total } = searchSeriesLibrary(games, query, this.existingGameIds);
+        return { kind: 'results', items, hiddenCount: total - items.length };
+      })
+    );
+  }
+
+  private readStoredSource(): SeriesAddGameSource {
+    try {
+      const stored = this.preferenceStorage.getItem(SERIES_ADD_GAME_SOURCE_STORAGE_KEY);
+      return stored === 'library' ? 'library' : 'igdb';
+    } catch {
+      return 'igdb';
+    }
   }
 
   add(game: GameCatalogResult): void {

@@ -104,7 +104,8 @@ export class SeriesDataService {
   private readonly catalogCache = new Map<number, Observable<CatalogState>>();
   private readonly catalogReload$ = new BehaviorSubject<void>(undefined);
 
-  private readonly libraryGames$: Observable<GameEntry[]> = combineLatest([
+  /** Every Collection and Wishlist entry, one per platform. */
+  readonly libraryGames$: Observable<GameEntry[]> = combineLatest([
     this.gameShelfService.watchList('collection'),
     this.gameShelfService.watchList('wishlist'),
   ]).pipe(map(([collection, wishlist]) => [...collection, ...wishlist]));

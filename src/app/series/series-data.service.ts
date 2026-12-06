@@ -104,11 +104,14 @@ export class SeriesDataService {
   private readonly catalogCache = new Map<number, Observable<CatalogState>>();
   private readonly catalogReload$ = new BehaviorSubject<void>(undefined);
 
-  /** Every Collection and Wishlist entry, one per platform. */
+  /** Every Collection and Wishlist entry, one per platform; shared, so subscribers reuse one watch. */
   readonly libraryGames$: Observable<GameEntry[]> = combineLatest([
     this.gameShelfService.watchList('collection'),
     this.gameShelfService.watchList('wishlist'),
-  ]).pipe(map(([collection, wishlist]) => [...collection, ...wishlist]));
+  ]).pipe(
+    map(([collection, wishlist]) => [...collection, ...wishlist]),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
 
   readonly library$: Observable<SeriesLibrarySnapshot> = this.libraryGames$.pipe(
     map((games) => buildLibrarySnapshot(games)),

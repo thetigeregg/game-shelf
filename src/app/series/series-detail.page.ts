@@ -377,7 +377,6 @@ export class SeriesDetailPage {
     this.seriesService.removeAddedGame(overview.list.id, entry.igdbGameId);
   }
 
-  /** Edit mode lists every game, so the reorder indexes are positions in the whole timeline. */
   /**
    * `from` and `to` index the games shown, which the library filter can narrow. The moved game goes
    * right after the shown game now above it (before the one below, at the top), so the games the

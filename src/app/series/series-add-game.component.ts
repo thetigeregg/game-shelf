@@ -29,7 +29,7 @@ import {
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { add } from 'ionicons/icons';
-import { BehaviorSubject, type Observable, combineLatest, of } from 'rxjs';
+import { BehaviorSubject, type Observable, combineLatest, defer, of } from 'rxjs';
 import {
   catchError,
   debounceTime,
@@ -201,18 +201,22 @@ export class SeriesAddGameComponent implements OnInit {
 
   /**
    * Local, so no debounce, and an empty query lists the whole library. Games already in the list
-   * are left out when the results are built; ones added meanwhile stay, marked "In list".
+   * when the source is picked are left out; ones added meanwhile stay, marked "In list", through
+   * later searches and library changes.
    */
   private searchLibrary(query$: Observable<string>): Observable<SearchState> {
-    return combineLatest([
-      query$.pipe(distinctUntilChanged()),
-      this.seriesDataService.libraryGames$,
-    ]).pipe(
-      map(([query, games]): SearchState => {
-        const { items, total } = searchSeriesLibrary(games, query, this.existingGameIds);
-        return { kind: 'results', items, hiddenCount: total - items.length };
-      })
-    );
+    return defer(() => {
+      const excludedGameIds = this.existingGameIds;
+      return combineLatest([
+        query$.pipe(distinctUntilChanged()),
+        this.seriesDataService.libraryGames$,
+      ]).pipe(
+        map(([query, games]): SearchState => {
+          const { items, total } = searchSeriesLibrary(games, query, excludedGameIds);
+          return { kind: 'results', items, hiddenCount: total - items.length };
+        })
+      );
+    });
   }
 
   private readStoredSource(): SeriesAddGameSource {

@@ -1228,6 +1228,14 @@ describe('Series pages', () => {
       ]);
       expect(dataMock.searchGames).not.toHaveBeenCalled();
 
+      // A game added meanwhile stays, marked "In list", through later searches.
+      component.existingGameIds = new Set(['600', '500']);
+      component.onQueryChange('gea');
+      expect(component.search.kind === 'results' && component.search.items[0]).toMatchObject({
+        igdbGameId: '500',
+      });
+      expect(component.isInList(game())).toBe(true);
+
       // An empty query lists the whole library.
       component.onQueryChange('');
       expect(component.search.kind === 'results' && component.search.items).toHaveLength(3);

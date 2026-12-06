@@ -864,6 +864,75 @@ test('falls back to an IGDB name match when search misses a game, closest title 
   assert.equal(calls.igdbBodies[2].includes('limit 50;'), true);
 });
 
+test('name match also tries known accented spellings of unaccented words', async () => {
+  resetCaches();
+
+  const { stub, calls } = createFetchStub({
+    igdbResponses: [
+      { status: 200, body: [] },
+      {
+        status: 200,
+        body: [{ id: 66028, name: 'Pokémon Puzzle Collection', platforms: [] }],
+      },
+    ],
+  });
+
+  const response = await handleRequest(
+    new Request('https://worker.example/v1/games/search?q=POKEMON%20Puzzle%20Collection'),
+    env,
+    stub
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (await response.json()).items.map((item) => item.igdbGameId),
+    ['66028']
+  );
+  assert.equal(calls.igdb, 2);
+  assert.equal(
+    calls.igdbBodies[1].includes(
+      'where name ~ *"POKEMON Puzzle Collection"* | alternative_names.name ~ *"POKEMON Puzzle Collection"* | name ~ *"pokémon Puzzle Collection"*;'
+    ),
+    true
+  );
+});
+
+test('name match swaps every known unaccented word in the query', async () => {
+  resetCaches();
+
+  const { stub, calls } = createFetchStub({ igdbBody: [] });
+
+  await handleRequest(
+    new Request('https://worker.example/v1/games/search?q=Pokemon%20Cafe%20ReMix'),
+    env,
+    stub
+  );
+
+  assert.equal(calls.igdb, 2);
+  assert.equal(calls.igdbBodies[1].includes('| name ~ *"pokémon café ReMix"*;'), true);
+});
+
+test('name match adds no accented spelling when no known word is present', async () => {
+  resetCaches();
+
+  const { stub, calls } = createFetchStub({ igdbBody: [] });
+
+  // "pokemonlike" is not the word "pokemon", so nothing is swapped.
+  await handleRequest(
+    new Request('https://worker.example/v1/games/search?q=pokemonlike%20quest'),
+    env,
+    stub
+  );
+
+  assert.equal(calls.igdb, 2);
+  assert.equal(
+    calls.igdbBodies[1].includes(
+      'where name ~ *"pokemonlike quest"* | alternative_names.name ~ *"pokemonlike quest"*;'
+    ),
+    true
+  );
+});
+
 test('puts name-match results ahead of search results that do not contain the query', async () => {
   resetCaches();
 

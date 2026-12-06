@@ -1754,6 +1754,39 @@ async function searchIgdb(query, platformIgdbId, env, token, fetchImpl, nowMs) {
   return combined;
 }
 
+/**
+ * IGDB's `~` name match compares text as-is, so "pokemon" never matches "Pokémon". Words that
+ * game names spell with accents but people usually type without them, as typed (lowercase) →
+ * as named. The name match also tries the query with these words swapped in, alongside the
+ * query as typed, so an entry only ever adds matches. Picked from the accented words in
+ * library and cached IGDB titles (2026-12-06): Pokémon alone is in 100+ titles.
+ */
+const IGDB_NAME_MATCH_ACCENTED_SPELLINGS = new Map([
+  ['pokemon', 'pokémon'],
+  ['pokepark', 'poképark'],
+  ['pokken', 'pokkén'],
+  ['pinata', 'piñata'],
+  ['okami', 'ōkami'],
+  ['okamiden', 'ōkamiden'],
+  ['ragnarok', 'ragnarök'],
+  ['cafe', 'café'],
+  ['brutal', 'brütal'],
+  ['einhander', 'einhänder'],
+  ['chateau', 'château'],
+  ['seance', 'séance'],
+  ['schrodinger', 'schrödinger'],
+  ['marchen', 'märchen'],
+]);
+
+/** The query with known unaccented words swapped for their accented spelling, or null. */
+function restoreKnownAccents(query) {
+  const restored = String(query ?? '').replace(
+    /[\p{L}\p{N}]+/gu,
+    (word) => IGDB_NAME_MATCH_ACCENTED_SPELLINGS.get(word.toLowerCase()) ?? word
+  );
+  return restored === query ? null : restored;
+}
+
 const IGDB_NAME_MATCH_MIN_QUERY_LENGTH = 3;
 const IGDB_NAME_MATCH_FETCH_LIMIT = 50;
 const IGDB_NAME_MATCH_RESULT_LIMIT = 25;
@@ -1780,11 +1813,18 @@ function shouldRunNameMatchFallback(query, results) {
  */
 async function searchIgdbByNameMatch(query, fields, context) {
   const escaped = escapeQuery(query);
+  const conditions = [`name ~ *"${escaped}"*`, `alternative_names.name ~ *"${escaped}"*`];
+  const accented = restoreKnownAccents(query);
+
+  if (accented !== null) {
+    conditions.push(`name ~ *"${escapeQuery(accented)}"*`);
+  }
+
   const data = await postIgdbQuery(
     'games',
     [
       `fields ${fields};`,
-      `where name ~ *"${escaped}"* | alternative_names.name ~ *"${escaped}"*;`,
+      `where ${conditions.join(' | ')};`,
       `limit ${String(IGDB_NAME_MATCH_FETCH_LIMIT)};`,
     ].join(' '),
     'games_search',

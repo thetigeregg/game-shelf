@@ -179,14 +179,12 @@
                     @if (getPlatformLabel(entry, vm.library); as platformLabel) {
                       <p class="entry-platforms">{{ platformLabel }}</p>
                     }
-                    <p>
-                      {{ getYearLabel(entry) }}
-                      @if (getHiddenReason(entry); as hiddenReason) {
-                        · Hidden · {{ hiddenReason }}
-                      } @else if (entry.added) {
-                        · Added by you
-                      }
-                    </p>
+                    <p>{{ getYearLabel(entry) }} · {{ getLibraryLabel(entry) }}</p>
+                    @if (getHiddenReason(entry); as hiddenReason) {
+                      <p>Hidden · {{ hiddenReason }}</p>
+                    } @else if (entry.added) {
+                      <p>Added by you</p>
+                    }
                   </ion-label>
                   @if (entry.added && !entry.inCatalog) {
                     <ion-button

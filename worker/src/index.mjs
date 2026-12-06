@@ -1706,15 +1706,140 @@ async function searchIgdb(query, platformIgdbId, env, token, fetchImpl, nowMs) {
     }
   }
 
-  if (mergedResults.length > 0) {
+  if (!hadSuccessfulPayload) {
+    throw new Error('IGDB request failed');
+  }
+
+  if (!shouldRunNameMatchFallback(query, mergedResults)) {
     return mergedResults;
   }
 
-  if (hadSuccessfulPayload) {
+  const fallbackVariant =
+    queryVariants[igdbSearchVariantCache.preferredVariantIndex] ?? queryVariants[0];
+
+  try {
+    return await searchIgdbByNameMatch(query, fallbackVariant.fields, {
+      env,
+      token,
+      fetchImpl,
+      nowMs,
+      websiteTypeNames,
+      platformIgdbId: normalizedPlatformIgdbId,
+    });
+  } catch (error) {
+    // The route turns a rate limit into a 429 and starts the cooldown: the game may exist, so
+    // "try again" is more honest than an empty list.
+    if (error instanceof UpstreamRateLimitError) {
+      throw error;
+    }
+
+    console.warn('[igdb] search_name_match_failed', {
+      message: error instanceof Error ? error.message : String(error),
+    });
     return [];
   }
+}
 
-  throw new Error('IGDB request failed');
+/**
+ * IGDB's `~` name match compares text as-is, so "pokemon" never matches "Pokémon". Words that
+ * game names spell with accents but people usually type without them, as typed (lowercase) →
+ * as named. The name match also tries the query with these words swapped in, alongside the
+ * query as typed, so an entry only ever adds matches. Picked from the accented words in
+ * library and cached IGDB titles (2026-12-06): Pokémon alone is in 100+ titles.
+ */
+const IGDB_NAME_MATCH_ACCENTED_SPELLINGS = new Map([
+  ['pokemon', 'pokémon'],
+  ['pokepark', 'poképark'],
+  ['pokken', 'pokkén'],
+  ['pinata', 'piñata'],
+  ['okami', 'ōkami'],
+  ['okamiden', 'ōkamiden'],
+  ['ragnarok', 'ragnarök'],
+  ['cafe', 'café'],
+  ['brutal', 'brütal'],
+  ['einhander', 'einhänder'],
+  ['chateau', 'château'],
+  ['seance', 'séance'],
+  ['schrodinger', 'schrödinger'],
+  ['marchen', 'märchen'],
+]);
+
+/** The query with known unaccented words swapped for their accented spelling, or null. */
+function restoreKnownAccents(query) {
+  const restored = String(query ?? '').replace(
+    /[\p{L}\p{N}]+/gu,
+    (word) => IGDB_NAME_MATCH_ACCENTED_SPELLINGS.get(word.toLowerCase()) ?? word
+  );
+  return restored === query ? null : restored;
+}
+
+const IGDB_NAME_MATCH_MIN_QUERY_LENGTH = 3;
+const IGDB_NAME_MATCH_FETCH_LIMIT = 50;
+const IGDB_NAME_MATCH_RESULT_LIMIT = 25;
+
+/**
+ * IGDB's `search` reads a separate full-text index that is missing some games entirely (e.g.
+ * "Pokémon Super Mystery Dungeon" returns nothing even though the game exists). Only an empty
+ * search tries a name match: typos, abbreviations and numbering differences ("ff7", "vii")
+ * still return something and should not cost a second request.
+ */
+function shouldRunNameMatchFallback(query, results) {
+  return (
+    results.length === 0 && normalizeTitleForMatch(query).length >= IGDB_NAME_MATCH_MIN_QUERY_LENGTH
+  );
+}
+
+/**
+ * Games whose name or alternative name contains the query, read from the game records rather
+ * than the search index. Games on the selected platform first (unfiltered, like the search's
+ * own fallback when the platform has no match), then closest titles.
+ */
+async function searchIgdbByNameMatch(query, fields, context) {
+  const spellings = [query];
+  const accented = restoreKnownAccents(query);
+
+  if (accented !== null) {
+    spellings.push(accented);
+  }
+
+  const conditions = spellings.flatMap((spelling) => {
+    const escaped = escapeQuery(spelling);
+    return [`name ~ *"${escaped}"*`, `alternative_names.name ~ *"${escaped}"*`];
+  });
+
+  const data = await postIgdbQuery(
+    'games',
+    [
+      `fields ${fields};`,
+      `where ${conditions.join(' | ')};`,
+      `limit ${String(IGDB_NAME_MATCH_FETCH_LIMIT)};`,
+    ].join(' '),
+    'games_search',
+    context.env,
+    context.token,
+    context.fetchImpl,
+    context.nowMs
+  );
+
+  const isOnSelectedPlatform = (result) =>
+    context.platformIgdbId !== null &&
+    Array.isArray(result?.platformOptions) &&
+    result.platformOptions.some((platform) => platform.id === context.platformIgdbId);
+
+  return sortIgdbSearchResults(data)
+    .map((entry) => normalizeIgdbGame(entry, { websiteTypeNames: context.websiteTypeNames }))
+    .map((result, index) => ({
+      result,
+      index,
+      onPlatform: isOnSelectedPlatform(result) ? 1 : 0,
+      score: getTitleSimilarityScore(query, result?.title),
+    }))
+    .sort(
+      (left, right) =>
+        right.onPlatform - left.onPlatform || right.score - left.score || left.index - right.index
+    )
+    .slice(0, IGDB_NAME_MATCH_RESULT_LIMIT)
+    .map((entry) => entry.result);
 }
 
 async function fetchIgdbById(gameId, env, token, fetchImpl, nowMs) {

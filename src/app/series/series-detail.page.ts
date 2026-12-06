@@ -25,6 +25,8 @@ import {
   IonPopover,
   IonReorder,
   IonReorderGroup,
+  IonSegment,
+  IonSegmentButton,
   IonSpinner,
   IonTitle,
   IonToggle,
@@ -133,6 +135,8 @@ addIcons({
     IonModal,
     IonReorderGroup,
     IonReorder,
+    IonSegment,
+    IonSegmentButton,
     SeriesProgressComponent,
     SeriesAddGameComponent,
     SeriesGameDetailComponent,
@@ -159,6 +163,8 @@ export class SeriesDetailPage {
   actionsPopoverEvent: Event | undefined;
   /** Edit mode: every game shown, with hide/show, remove and reorder; changes save as made. */
   editing = this.route.snapshot.queryParamMap.get(SERIES_EDIT_QUERY_PARAM) === '1';
+  /** Edit mode, session-only: only the Collection and Wishlist games, to find them in a long list. */
+  editLibraryOnly = false;
   isAddGameOpen = false;
   /** The timeline game outside the library whose IGDB details are open. */
   detailEntry: SeriesTimelineEntry | null = null;
@@ -216,6 +222,17 @@ export class SeriesDetailPage {
   getVisibleEntries(overview: SeriesOverview): SeriesTimelineEntry[] {
     const entries = overview.timeline?.entries ?? [];
     return this.showHidden ? entries : entries.filter((entry) => entry.visible);
+  }
+
+  getEditEntries(overview: SeriesOverview): SeriesTimelineEntry[] {
+    const entries = overview.timeline?.entries ?? [];
+    return this.editLibraryOnly
+      ? entries.filter((entry) => entry.inCollection || entry.inWishlist)
+      : entries;
+  }
+
+  onEditFilterChange(value: unknown): void {
+    this.editLibraryOnly = value === 'library';
   }
 
   isCustomList(overview: SeriesOverview): boolean {
@@ -324,6 +341,7 @@ export class SeriesDetailPage {
 
   setEditing(editing: boolean): void {
     this.editing = editing;
+    this.editLibraryOnly = false;
     this.isActionsPopoverOpen = false;
     // A list opened with ?edit=1 would reopen in edit mode on reload or history navigation.
     if (!editing && this.route.snapshot.queryParamMap.has(SERIES_EDIT_QUERY_PARAM)) {
@@ -360,12 +378,22 @@ export class SeriesDetailPage {
   }
 
   /** Edit mode lists every game, so the reorder indexes are positions in the whole timeline. */
+  /**
+   * `from` and `to` index the games shown, which the library filter can narrow. The moved game goes
+   * right after the shown game now above it (before the one below, at the top), so the games the
+   * filter hides keep their order.
+   */
   onReorder(overview: SeriesOverview, event: CustomEvent): void {
     const detail = event.detail as { from: number; to: number; complete: () => void };
-    const ids = overview.timeline?.entries.map((entry) => entry.igdbGameId) ?? [];
-    if (detail.from !== detail.to && detail.from < ids.length && detail.to < ids.length) {
-      const [moved] = ids.splice(detail.from, 1);
-      ids.splice(detail.to, 0, moved);
+    const shownIds = this.getEditEntries(overview).map((entry) => entry.igdbGameId);
+    if (detail.from !== detail.to && detail.from < shownIds.length && detail.to < shownIds.length) {
+      const [moved] = shownIds.splice(detail.from, 1);
+      const ids = (overview.timeline?.entries ?? [])
+        .map((entry) => entry.igdbGameId)
+        .filter((id) => id !== moved);
+      const index =
+        detail.to > 0 ? ids.indexOf(shownIds[detail.to - 1]) + 1 : ids.indexOf(shownIds[0]);
+      ids.splice(index, 0, moved);
       this.seriesService.setManualOrder(overview.list.id, ids);
     }
     detail.complete();

@@ -826,6 +826,71 @@ describe('Series pages', () => {
       expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', null);
     });
 
+    it('filters edit mode to library games, and reorders them within the whole timeline', () => {
+      const page = create();
+      const owned = { inCollection: true };
+      const ready = overview({
+        entries: [
+          entry({ igdbGameId: '1', ...owned }),
+          entry({ igdbGameId: '2' }),
+          entry({ igdbGameId: '3', inWishlist: true }),
+          entry({ igdbGameId: '4' }),
+          entry({ igdbGameId: '5', ...owned }),
+        ],
+      });
+      const complete = vi.fn();
+      const reorder = (from: number, to: number): void => {
+        page.onReorder(
+          ready,
+          new CustomEvent('ionItemReorder', { detail: { from, to, complete } })
+        );
+      };
+
+      expect(page.getEditEntries(ready)).toHaveLength(5);
+      page.onEditFilterChange('library');
+      expect(page.getEditEntries(ready).map((shown) => shown.igdbGameId)).toEqual(['1', '3', '5']);
+
+      // Down: 1 goes right after 3, the shown game now above it; unowned 2 and 4 stay put.
+      reorder(0, 1);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', [
+        '2',
+        '3',
+        '1',
+        '4',
+        '5',
+      ]);
+      // To the top: 5 goes right before 1, the first shown game.
+      reorder(2, 0);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', [
+        '5',
+        '1',
+        '2',
+        '3',
+        '4',
+      ]);
+      // Up but not to the top: 5 goes right after 1.
+      reorder(2, 1);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenLastCalledWith('igdb:44', [
+        '1',
+        '5',
+        '2',
+        '3',
+        '4',
+      ]);
+      // Indexes past the shown games are ignored.
+      reorder(0, 3);
+      expect(seriesServiceMock.setManualOrder).toHaveBeenCalledTimes(3);
+      expect(complete).toHaveBeenCalledTimes(4);
+
+      // Leaving edit mode drops the filter.
+      page.setEditing(false);
+      expect(page.editLibraryOnly).toBe(false);
+      page.onEditFilterChange('library');
+      page.onEditFilterChange('all');
+      expect(page.getEditEntries(overview(null))).toEqual([]);
+      expect(page.getEditEntries(ready)).toHaveLength(5);
+    });
+
     it('renames an IGDB series, or goes back to the IGDB name', async () => {
       const page = create();
       page.openActions(new Event('click'));

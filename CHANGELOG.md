@@ -4500,3 +4500,7 @@
 ## v1.108.0 - 2026-12-06
 
 - c048b01e feat(series): library covers, labels and filters in Series (#727)
+
+## v1.108.1 - 2026-12-06
+
+- e3dc77d3 fix(worker): fall back to IGDB name match when search misses (#731)

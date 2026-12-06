@@ -4496,3 +4496,7 @@
 ## v1.107.0 - 2026-12-03
 
 - a8ace96f feat(ui): set custom game image from a URL in Customize (#726)
+
+## v1.108.0 - 2026-12-06
+
+- c048b01e feat(series): library covers, labels and filters in Series (#727)

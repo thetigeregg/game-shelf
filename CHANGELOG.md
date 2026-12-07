@@ -4516,3 +4516,7 @@
 ## v1.109.0 - 2026-12-07
 
 - 5c3da7d4 feat(series): add search, sort and hide completed to Series tab (#743)
+
+## v1.110.0 - 2026-12-07
+
+- f19f42f4 feat(series): add websites and videos to series game detail (#744)

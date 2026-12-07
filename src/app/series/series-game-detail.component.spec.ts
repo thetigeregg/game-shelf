@@ -147,14 +147,18 @@ describe('SeriesGameDetailComponent', () => {
 
     const urls = component.websiteItems.map((item) => item.url);
     expect(urls).toContain('https://store.steampowered.com/app/1');
-    expect(urls.some((url) => url.includes('google.com') && url.includes('Metal%20Gear%202'))).toBe(
-      true
-    );
+    // Compare parsed hosts, not substrings, so the check means what it says.
+    const googleSearch = urls
+      .map((url) => new URL(url))
+      .find((url) => url.hostname === 'www.google.com');
+    expect(googleSearch?.searchParams.get('q')).toContain('Metal Gear 2');
     expect(component.hasVideos).toBe(true);
 
     component.openWebsitesModal();
     expect(component.isWebsitesModalOpen).toBe(true);
-    const steam = component.websiteItems.find((item) => item.url.includes('steampowered'));
+    const steam = component.websiteItems.find(
+      (item) => item.url === 'https://store.steampowered.com/app/1'
+    );
     if (!steam) {
       throw new Error('missing Steam item');
     }

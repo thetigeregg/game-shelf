@@ -1,28 +1,22 @@
 @if (vm$ | async; as vm) {
   <ion-header [translucent]="true">
     <ion-toolbar>
-      <ion-buttons slot="start">
+      <ion-title>Series</ion-title>
+      <ion-buttons slot="end">
         @if (editing) {
           <ion-button strong (click)="setEditing(false)">Done</ion-button>
-        } @else if (vm.overviews.length > 0) {
-          <ion-button (click)="setEditing(true)">Edit</ion-button>
-        }
-      </ion-buttons>
-      <ion-title>Series</ion-title>
-      @if (!editing) {
-        <ion-buttons slot="end">
+        } @else {
           @if (vm.overviews.length > 0) {
-            <ion-button aria-label="Sort and filter series" (click)="openControls($event)">
-              <ion-icon slot="icon-only" name="filter"></ion-icon>
-            </ion-button>
+            <ion-button (click)="setEditing(true)">Edit</ion-button>
           }
           <ion-button aria-label="Track a series" (click)="openPicker()">
             <ion-icon slot="icon-only" name="add"></ion-icon>
           </ion-button>
-        </ion-buttons>
-      }
+        }
+      </ion-buttons>
     </ion-toolbar>
     @if (!editing && vm.overviews.length > 0) {
+      <!-- Sort and filter sit with search: all three decide which series show, and in what order. -->
       <ion-toolbar>
         <ion-searchbar
           placeholder="Search series"
@@ -31,6 +25,11 @@
           (ionInput)="onSearchChange($any($event).detail.value)"
           (ionClear)="onSearchChange('')"
         ></ion-searchbar>
+        <ion-buttons slot="end">
+          <ion-button aria-label="Sort and filter series" (click)="openControls($event)">
+            <ion-icon slot="icon-only" name="filter"></ion-icon>
+          </ion-button>
+        </ion-buttons>
       </ion-toolbar>
     }
   </ion-header>

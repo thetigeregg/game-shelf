@@ -112,6 +112,7 @@ import { GameListFilteringEngine, GameGroupSection, GroupedGamesView } from './g
 import { BulkActionResult, runBulkActionWithRetry } from './game-list-bulk-actions';
 import { IgdbProxyService } from '../../core/api/igdb-proxy.service';
 import { environment } from '../../../environments/environment';
+import { buildThumbImageUrl } from '../../core/utils/image-url.utils';
 import { resolveEmulatorJsBiosRelativePath } from '../../core/utils/emulatorjs-bios-path';
 import {
   buildEmulatorJsBiosUrl,
@@ -3998,6 +3999,17 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     return this.getFallbackCoverUrl(displayCoverUrl, 'thumb');
+  }
+
+  /**
+   * More Like This tiles are wider than rows, so TheGamesDB covers use its medium art there:
+   * the row-size art (150px wide) looks blurry at tile size.
+   */
+  getSimilarTileCoverUrl(game: GameEntry): string {
+    return (
+      buildThumbImageUrl(this.getDisplayCoverUrl(game), environment.gameApiBaseUrl, 'tile') ??
+      'assets/icon/placeholder.png'
+    );
   }
 
   getDetailCoverUrl(game: GameEntry): string {

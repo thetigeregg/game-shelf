@@ -67,10 +67,17 @@ export function isTheGamesDbCdnUrl(sourceUrl: string): boolean {
   return parsed !== null && parsed.hostname.toLowerCase() === THE_GAMES_DB_HOST;
 }
 
-/** Picks the size to render in rows and tiles: small box art from TheGamesDB, retina from IGDB. */
-export function toThumbSourceUrl(normalizedUrl: string): string {
+/**
+ * Picks the size to render in rows and tiles: retina from IGDB, and from TheGamesDB small box
+ * art (150px wide) for rows, or medium (720px) for wider tiles like More Like This, where small
+ * art looks blurry.
+ */
+export function toThumbSourceUrl(normalizedUrl: string, size: 'row' | 'tile' = 'row'): string {
   if (normalizedUrl.includes('cdn.thegamesdb.net/images/')) {
-    return normalizedUrl.replace(/\/images\/(?:original|large|medium)\//, '/images/small/');
+    return normalizedUrl.replace(
+      /\/images\/(?:original|large|medium|small)\//,
+      size === 'tile' ? '/images/medium/' : '/images/small/'
+    );
   }
 
   return withIgdbRetinaVariant(normalizedUrl);
@@ -82,7 +89,8 @@ export function toThumbSourceUrl(normalizedUrl: string): string {
  */
 export function buildThumbImageUrl(
   source: string | null | undefined,
-  apiBaseUrl: string
+  apiBaseUrl: string,
+  size: 'row' | 'tile' = 'row'
 ): string | null {
   // Uploaded covers can be 1 MB data URLs and rows ask on every change detection, so skip
   // anything that scans the whole string.
@@ -96,7 +104,7 @@ export function buildThumbImageUrl(
     return null;
   }
 
-  const thumbUrl = toThumbSourceUrl(normalized);
+  const thumbUrl = toThumbSourceUrl(normalized, size);
 
   return isTheGamesDbCdnUrl(thumbUrl) ? buildProxyImageUrl(thumbUrl, apiBaseUrl) : thumbUrl;
 }

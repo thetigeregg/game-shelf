@@ -78,6 +78,24 @@ describe('image-url utils', () => {
     }
   });
 
+  it('uses medium TheGamesDB box art for tiles, and IGDB retina as for rows', () => {
+    const api = 'https://api.example.com';
+    const medium = 'https://cdn.thegamesdb.net/images/medium/boxart/front/1-1.jpg';
+
+    for (const size of ['original', 'large', 'medium', 'small']) {
+      expect(
+        buildThumbImageUrl(
+          `https://cdn.thegamesdb.net/images/${size}/boxart/front/1-1.jpg`,
+          api,
+          'tile'
+        )
+      ).toBe(`${api}/v1/images/proxy?url=${encodeURIComponent(medium)}`);
+    }
+    expect(
+      buildThumbImageUrl('https://images.igdb.com/igdb/image/upload/t_cover_big/a.jpg', api, 'tile')
+    ).toBe('https://images.igdb.com/igdb/image/upload/t_cover_big_2x/a.jpg');
+  });
+
   it('keeps other thumbs direct and rejects unusable sources', () => {
     const api = 'https://api.example.com';
 

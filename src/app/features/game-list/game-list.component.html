@@ -596,7 +596,7 @@
                 ) {
                   <app-similar-game-tile
                     [title]="getGameDisplayTitle(similarGame.game)"
-                    [coverUrl]="getRowCoverUrl(similarGame.game)"
+                    [coverUrl]="getSimilarTileCoverUrl(similarGame.game)"
                     [releaseYear]="similarGame.game.releaseYear"
                     [platform]="getSimilarGamePlatformLabel(similarGame)"
                     (tileClick)="onGameRowClick(similarGame.game, true)"

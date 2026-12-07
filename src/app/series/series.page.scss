@@ -63,3 +63,17 @@
     color: var(--ion-color-medium);
   }
 }
+
+// A small section label, like iOS menus use, instead of Ionic's page-size list header.
+.controls-header {
+  min-height: 0;
+
+  ion-label {
+    margin: 14px 0 2px;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--ion-color-medium);
+  }
+}

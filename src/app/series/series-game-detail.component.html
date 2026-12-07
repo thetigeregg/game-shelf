@@ -29,5 +29,49 @@
       [isAddToLibraryLoading]="isAdding"
       (addToLibrary)="addToLibrary()"
     ></app-game-detail-content>
+
+    <!-- Discover's shortcuts; notes, manual and ROM only apply to library games. -->
+    <ion-fab
+      slot="fixed"
+      vertical="bottom"
+      horizontal="end"
+      class="detail-shortcuts-fab"
+      #detailShortcutsFab
+    >
+      <ion-fab-button size="small" aria-label="Open web shortcuts">
+        <ion-icon name="globe" aria-hidden="true"></ion-icon>
+      </ion-fab-button>
+      <ion-fab-list side="top">
+        <ion-fab-button
+          color="royal"
+          aria-label="Open websites"
+          (click)="openWebsitesModal(); void detailShortcutsFab.close()"
+        >
+          <ion-icon name="link" aria-hidden="true"></ion-icon>
+        </ion-fab-button>
+        @if (hasVideos) {
+          <ion-fab-button
+            color="ocean"
+            aria-label="Open game videos"
+            (click)="openVideosModal(); void detailShortcutsFab.close()"
+          >
+            <ion-icon name="film" aria-hidden="true"></ion-icon>
+          </ion-fab-button>
+        }
+      </ion-fab-list>
+    </ion-fab>
   }
 </ion-content>
+
+<app-detail-videos-modal
+  [isOpen]="isVideosModalOpen"
+  [videos]="videos"
+  (dismiss)="closeVideosModal()"
+></app-detail-videos-modal>
+
+<app-detail-websites-modal
+  [isOpen]="isWebsitesModalOpen"
+  [items]="websiteItems"
+  (dismiss)="closeWebsitesModal()"
+  (websiteSelect)="openWebsite($event)"
+></app-detail-websites-modal>

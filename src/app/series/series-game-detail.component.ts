@@ -15,18 +15,38 @@ import {
   IonButton,
   IonButtons,
   IonContent,
+  IonFab,
+  IonFabButton,
+  IonFabList,
   IonHeader,
+  IonIcon,
   IonSpinner,
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
+import { addIcons } from 'ionicons';
+import { film, globe, link } from 'ionicons/icons';
 import { firstValueFrom } from 'rxjs';
-import type { GameCatalogResult, ListType } from '../core/models/game.models';
+import type { GameCatalogResult, GameVideo, ListType } from '../core/models/game.models';
+import { openExternalUrl } from '../core/utils/open-external-url';
+import { isValidYouTubeVideoId } from '../core/utils/youtube-video.util';
+import { DetailVideosModalComponent } from '../features/game-detail/detail-videos-modal.component';
+import { DetailWebsitesModalComponent } from '../features/game-detail/detail-websites-modal.component';
+import {
+  buildDetailWebsiteModalItems,
+  buildDetailWebsiteSearchUrl,
+  type DetailWebsiteModalItem,
+} from '../features/game-detail/detail-websites-modal.utils';
 import { GameDetailContentComponent } from '../features/game-detail/game-detail-content.component';
 import { AddToLibraryWorkflowService } from '../features/game-search/add-to-library-workflow.service';
 import { SeriesDataService } from './series-data.service';
 
-/** IGDB's details for a timeline game outside the library, with Add to Library. */
+addIcons({ film, globe, link });
+
+/**
+ * IGDB's details for a timeline game outside the library, with Add to Library and Discover's
+ * Websites and Videos shortcuts.
+ */
 @Component({
   selector: 'app-series-game-detail',
   templateUrl: './series-game-detail.component.html',
@@ -42,7 +62,13 @@ import { SeriesDataService } from './series-data.service';
     IonButton,
     IonContent,
     IonSpinner,
+    IonIcon,
+    IonFab,
+    IonFabButton,
+    IonFabList,
     GameDetailContentComponent,
+    DetailWebsitesModalComponent,
+    DetailVideosModalComponent,
   ],
 })
 export class SeriesGameDetailComponent implements OnInit {
@@ -62,6 +88,14 @@ export class SeriesGameDetailComponent implements OnInit {
   error = false;
   isInLibrary = false;
   isAdding = false;
+  websiteItems: DetailWebsiteModalItem[] = [];
+  videos: GameVideo[] = [];
+  isWebsitesModalOpen = false;
+  isVideosModalOpen = false;
+
+  get hasVideos(): boolean {
+    return this.videos.some((video) => isValidYouTubeVideoId(video.videoId));
+  }
 
   ngOnInit(): void {
     this.seriesDataService.library$
@@ -78,13 +112,44 @@ export class SeriesGameDetailComponent implements OnInit {
     this.error = false;
     this.changeDetector.markForCheck();
     try {
-      this.game = await firstValueFrom(this.seriesDataService.getGame(this.igdbGameId));
+      const game = await firstValueFrom(this.seriesDataService.getGame(this.igdbGameId));
+      this.game = game;
+      this.websiteItems = buildDetailWebsiteModalItems({
+        websites: game.websites,
+        buildSearchUrl: (provider) => buildDetailWebsiteSearchUrl(game.title, provider),
+      });
+      this.videos = Array.isArray(game.videos) ? game.videos : [];
     } catch {
       this.error = true;
     } finally {
       this.loading = false;
       this.changeDetector.markForCheck();
     }
+  }
+
+  openWebsitesModal(): void {
+    if (this.websiteItems.length > 0) {
+      this.isWebsitesModalOpen = true;
+    }
+  }
+
+  closeWebsitesModal(): void {
+    this.isWebsitesModalOpen = false;
+  }
+
+  openWebsite(item: DetailWebsiteModalItem): void {
+    this.closeWebsitesModal();
+    openExternalUrl(item.url);
+  }
+
+  openVideosModal(): void {
+    if (this.hasVideos) {
+      this.isVideosModalOpen = true;
+    }
+  }
+
+  closeVideosModal(): void {
+    this.isVideosModalOpen = false;
   }
 
   async addToLibrary(): Promise<void> {

@@ -152,6 +152,28 @@ describe('game-list review actions', () => {
     expect(tab.getDetailActionsPopoverId()).not.toBe(series.getDetailActionsPopoverId());
   });
 
+  it('gives More Like This tiles medium TheGamesDB art and custom covers as they are', () => {
+    const page = Object.create(GameListComponent.prototype) as GameListComponent;
+    const medium = 'https://cdn.thegamesdb.net/images/medium/boxart/front/7-1.jpg';
+
+    expect(
+      page.getSimilarTileCoverUrl(
+        createGame({ coverUrl: 'https://cdn.thegamesdb.net/images/large/boxart/front/7-1.jpg' })
+      )
+    ).toBe(`/v1/images/proxy?url=${encodeURIComponent(medium)}`);
+    expect(
+      page.getSimilarTileCoverUrl(
+        createGame({
+          coverUrl: 'https://cdn.thegamesdb.net/images/large/boxart/front/7-1.jpg',
+          customCoverUrl: 'data:image/png;base64,AAA',
+        })
+      )
+    ).toBe('data:image/png;base64,AAA');
+    expect(page.getSimilarTileCoverUrl(createGame({ coverUrl: null }))).toBe(
+      'assets/icon/placeholder.png'
+    );
+  });
+
   it('formats row release dates using the configured display preference', () => {
     const page = Object.create(GameListComponent.prototype) as GameListComponent & {
       rowReleaseDateDisplay: 'year' | 'monthYear' | 'fullDate';

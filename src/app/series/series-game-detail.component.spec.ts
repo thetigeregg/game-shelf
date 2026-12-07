@@ -12,12 +12,26 @@ vi.mock('@ionic/angular', () => {
     IonButton: {},
     IonButtons: {},
     IonContent: {},
+    IonFab: {},
+    IonFabButton: {},
+    IonFabList: {},
     IonHeader: {},
+    IonIcon: {},
     IonSpinner: {},
     IonTitle: {},
     IonToolbar: {},
   };
 });
+
+vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
+vi.mock('../core/utils/open-external-url', () => ({ openExternalUrl: vi.fn() }));
+// The websites and videos modals are covered by their own specs.
+vi.mock('../features/game-detail/detail-videos-modal.component', () => ({
+  DetailVideosModalComponent: {},
+}));
+vi.mock('../features/game-detail/detail-websites-modal.component', () => ({
+  DetailWebsitesModalComponent: {},
+}));
 
 // Game detail's own component tree is covered by its specs.
 vi.mock('../features/game-detail/game-detail-content.component', () => ({
@@ -31,6 +45,7 @@ vi.mock('../features/game-search/add-to-library-workflow.service', () => ({
 
 import { AlertController } from '@ionic/angular';
 import type { GameCatalogResult } from '../core/models/game.models';
+import { openExternalUrl } from '../core/utils/open-external-url';
 import { AddToLibraryWorkflowService } from '../features/game-search/add-to-library-workflow.service';
 import { SeriesDataService, type SeriesLibrarySnapshot } from './series-data.service';
 import { SeriesGameDetailComponent } from './series-game-detail.component';
@@ -105,6 +120,68 @@ describe('SeriesGameDetailComponent', () => {
 
     library$.next(librarySnapshot(['2']));
     expect(component.isInLibrary).toBe(true);
+  });
+
+  it("offers the game's websites and search links, and its YouTube videos", async () => {
+    dataMock.getGame.mockReturnValue(
+      of({
+        ...GAME,
+        websites: [
+          {
+            provider: 'steam',
+            providerLabel: 'Steam',
+            url: 'https://store.steampowered.com/app/1',
+            typeId: 13,
+            typeName: 'Steam',
+            trusted: true,
+          },
+        ],
+        videos: [
+          { id: 1, name: 'Bad', videoId: 'nope', url: 'https://example.com' },
+          { id: 2, name: 'Trailer', videoId: 'dQw4w9WgXcQ', url: 'https://youtu.be/dQw4w9WgXcQ' },
+        ],
+      } as GameCatalogResult)
+    );
+    const component = create();
+    await Promise.resolve();
+
+    const urls = component.websiteItems.map((item) => item.url);
+    expect(urls).toContain('https://store.steampowered.com/app/1');
+    // Compare parsed hosts, not substrings, so the check means what it says.
+    const googleSearch = urls
+      .map((url) => new URL(url))
+      .find((url) => url.hostname === 'www.google.com');
+    expect(googleSearch?.searchParams.get('q')).toContain('Metal Gear 2');
+    expect(component.hasVideos).toBe(true);
+
+    component.openWebsitesModal();
+    expect(component.isWebsitesModalOpen).toBe(true);
+    const steam = component.websiteItems.find(
+      (item) => item.url === 'https://store.steampowered.com/app/1'
+    );
+    if (!steam) {
+      throw new Error('missing Steam item');
+    }
+    component.openWebsite(steam);
+    expect(component.isWebsitesModalOpen).toBe(false);
+    expect(openExternalUrl).toHaveBeenCalledWith('https://store.steampowered.com/app/1');
+
+    component.openVideosModal();
+    expect(component.isVideosModalOpen).toBe(true);
+    component.closeVideosModal();
+    expect(component.isVideosModalOpen).toBe(false);
+  });
+
+  it('opens no videos without a playable one, and no websites without any', async () => {
+    const component = create();
+    await Promise.resolve();
+    expect(component.hasVideos).toBe(false);
+    component.openVideosModal();
+    expect(component.isVideosModalOpen).toBe(false);
+
+    component.websiteItems = [];
+    component.openWebsitesModal();
+    expect(component.isWebsitesModalOpen).toBe(false);
   });
 
   it('shows an error when the details fail to load, and loads again', async () => {

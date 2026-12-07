@@ -3315,6 +3315,11 @@ describe('GameShelfService', () => {
 
     repository.exists.mockResolvedValue(current);
     repository.upsertFromCatalog.mockResolvedValue(upserted);
+    repository.setGameTimestamps.mockResolvedValue({
+      ...upserted,
+      createdAt: current.createdAt,
+      enteredCollectionAt: current.enteredCollectionAt,
+    });
     repository.setGameStatus.mockResolvedValue({ ...upserted, status: 'playing' });
     repository.setGameRating.mockResolvedValue({ ...upserted, status: 'playing', rating: 4 });
     repository.setGameTags.mockResolvedValue({
@@ -3407,6 +3412,63 @@ describe('GameShelfService', () => {
 
     expect(repository.remove).not.toHaveBeenCalled();
     expect(repository.setGameTimestamps).not.toHaveBeenCalled();
+  });
+
+  it('restores a null collection date when the rematched entry had none', async () => {
+    const current: GameEntry = {
+      id: 10,
+      igdbGameId: '123',
+      title: 'Old Entry',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      tagIds: [],
+      releaseDate: null,
+      releaseYear: null,
+      status: null,
+      rating: null,
+      listType: 'collection',
+      createdAt: '2025-03-01T00:00:00.000Z',
+      updatedAt: '2025-03-01T00:00:00.000Z',
+    };
+    const upserted: GameEntry = {
+      ...current,
+      id: 11,
+      igdbGameId: '456',
+      createdAt: '2026-12-07T00:00:00.000Z',
+      enteredCollectionAt: '2026-12-07T00:00:00.000Z',
+    };
+
+    repository.exists.mockResolvedValue(current);
+    repository.upsertFromCatalog.mockResolvedValue(upserted);
+    repository.setGameTimestamps.mockResolvedValue({
+      ...upserted,
+      createdAt: current.createdAt,
+      enteredCollectionAt: null,
+    });
+    repository.listTags.mockResolvedValue([]);
+    searchApi.lookupCompletionTimes.mockReturnValue(of(null));
+
+    const result = await service.rematchGame('123', 130, {
+      igdbGameId: '456',
+      title: 'New Entry',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platforms: ['Nintendo Switch'],
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      releaseDate: null,
+      releaseYear: null,
+    });
+
+    expect(repository.setGameTimestamps).toHaveBeenCalledWith('456', 130, {
+      createdAt: '2025-03-01T00:00:00.000Z',
+      enteredCollectionAt: null,
+    });
+    // The restored dates are what the caller gets back.
+    expect(result.createdAt).toBe('2025-03-01T00:00:00.000Z');
+    expect(result.enteredCollectionAt).toBeNull();
   });
 
   it('throws when rematching a missing game entry', async () => {

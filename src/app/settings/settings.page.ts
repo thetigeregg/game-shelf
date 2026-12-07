@@ -142,6 +142,7 @@ import {
   RecommendationIgnoreService,
 } from '../core/services/recommendation-ignore.service';
 import {
+  SERIES_LIST_ORDER_STORAGE_KEY,
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
   SeriesService,
@@ -3525,14 +3526,17 @@ export class SettingsPage {
 
       if (
         row.key === SERIES_LISTS_STORAGE_KEY ||
-        row.key === SERIES_TIMELINE_STATUSES_STORAGE_KEY
+        row.key === SERIES_TIMELINE_STATUSES_STORAGE_KEY ||
+        row.key === SERIES_LIST_ORDER_STORAGE_KEY
       ) {
         // The generic write above stored the raw value; keep only what normalizes, then sync it.
         this.seriesService.refreshFromStorage();
         const normalizedValue =
           row.key === SERIES_LISTS_STORAGE_KEY
             ? this.seriesService.getSerializedListsValue()
-            : this.seriesService.getSerializedStatusesValue();
+            : row.key === SERIES_TIMELINE_STATUSES_STORAGE_KEY
+              ? this.seriesService.getSerializedStatusesValue()
+              : this.seriesService.getSerializedListOrderValue();
 
         if (typeof normalizedValue === 'string') {
           try {

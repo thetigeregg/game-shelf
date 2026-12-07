@@ -1,19 +1,64 @@
+<!-- The title and Add button show at once; the rest waits for the lists and library to load. -->
 <ion-header [translucent]="true">
   <ion-toolbar>
     <ion-title>Series</ion-title>
     <ion-buttons slot="end">
-      <ion-button aria-label="Track a series" (click)="openPicker()">
-        <ion-icon slot="icon-only" name="add"></ion-icon>
-      </ion-button>
+      @if (editing) {
+        <ion-button strong (click)="setEditing(false)">Done</ion-button>
+      } @else {
+        @if ((vm$ | async)?.overviews?.length) {
+          <ion-button (click)="setEditing(true)">Edit</ion-button>
+        }
+        <ion-button aria-label="Track a series" (click)="openPicker()">
+          <ion-icon slot="icon-only" name="add"></ion-icon>
+        </ion-button>
+      }
     </ion-buttons>
   </ion-toolbar>
+  @if (!editing && (vm$ | async)?.overviews?.length) {
+    <!-- Sort and filter sit with search: all three decide which series show, and in what order. -->
+    <ion-toolbar>
+      <ion-searchbar
+        placeholder="Search series"
+        [debounce]="0"
+        [value]="searchQuery"
+        (ionInput)="onSearchChange($any($event).detail.value)"
+        (ionClear)="onSearchChange('')"
+      ></ion-searchbar>
+      <ion-buttons slot="end">
+        <ion-button aria-label="Sort and filter series" (click)="openControls($event)">
+          <ion-icon slot="icon-only" name="filter"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  }
 </ion-header>
 
 <ion-content [fullscreen]="true">
   @if (vm$ | async; as vm) {
-    @if (vm.overviews.length > 0) {
+    @if (vm.overviews.length > 0 && editing) {
       <ion-list lines="full">
-        @for (overview of vm.overviews; track overview.list.id) {
+        <ion-reorder-group [disabled]="false" (ionItemReorder)="onReorder(vm.editOrder, $event)">
+          @for (overview of vm.editOrder; track overview.list.id) {
+            <ion-item>
+              <div slot="start" class="series-cover">
+                @if (getCoverUrl(overview, vm.library); as coverUrl) {
+                  <img [src]="coverUrl" alt="" loading="lazy" decoding="async" />
+                } @else {
+                  <ion-icon name="albums" aria-hidden="true"></ion-icon>
+                }
+              </div>
+              <ion-label class="series-label">
+                <h2 class="series-name">{{ overview.name }}</h2>
+              </ion-label>
+              <ion-reorder slot="end"></ion-reorder>
+            </ion-item>
+          }
+        </ion-reorder-group>
+      </ion-list>
+    } @else if (vm.overviews.length > 0) {
+      <ion-list lines="full">
+        @for (overview of vm.shown; track overview.list.id) {
           <ion-item button detail="true" [routerLink]="['/tabs/series', overview.list.id]">
             <div slot="start" class="series-cover">
               @if (getCoverUrl(overview, vm.library); as coverUrl) {
@@ -41,6 +86,21 @@
               }
             </ion-label>
           </ion-item>
+        } @empty {
+          @if (vm.searchQuery.trim().length > 0) {
+            <ion-item lines="none">
+              <ion-label color="medium">No series match that search.</ion-label>
+            </ion-item>
+          } @else {
+            <ion-item lines="none">
+              <ion-label color="medium" class="ion-text-wrap">
+                All your series are completed.
+              </ion-label>
+              <ion-button slot="end" fill="clear" (click)="onHideCompletedChange(false)">
+                Show Completed
+              </ion-button>
+            </ion-item>
+          }
         }
       </ion-list>
     } @else {
@@ -54,6 +114,46 @@
         </ion-button>
       </div>
     }
+
+    <ion-popover
+      class="series-actions-popover"
+      [isOpen]="isControlsPopoverOpen"
+      [event]="controlsPopoverEvent"
+      [arrow]="false"
+      side="bottom"
+      alignment="end"
+      (didDismiss)="closeControls()"
+    >
+      <ng-template>
+        <ion-content>
+          <ion-list lines="none">
+            <ion-list-header class="controls-header">
+              <ion-label>Sort by</ion-label>
+            </ion-list-header>
+            <ion-radio-group
+              [value]="vm.preferences.sort"
+              (ionChange)="onSortChange($any($event).detail.value)"
+            >
+              @for (option of sortOptions; track option.value) {
+                <ion-item [lines]="$last ? 'full' : 'none'">
+                  <ion-radio [value]="option.value" justify="space-between">
+                    {{ option.label }}
+                  </ion-radio>
+                </ion-item>
+              }
+            </ion-radio-group>
+            <ion-item>
+              <ion-toggle
+                [checked]="vm.preferences.hideCompleted"
+                (ionChange)="onHideCompletedChange($any($event).detail.checked)"
+              >
+                Hide completed
+              </ion-toggle>
+            </ion-item>
+          </ion-list>
+        </ion-content>
+      </ng-template>
+    </ion-popover>
   }
 
   <ion-modal [isOpen]="isPickerOpen" (didDismiss)="onPickerDidDismiss()">

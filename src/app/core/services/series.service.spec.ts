@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import {
+  SERIES_LIST_ORDER_STORAGE_KEY,
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
   SeriesService,
@@ -42,7 +43,99 @@ describe('SeriesService', () => {
   beforeEach(() => {
     localStorage.removeItem(SERIES_LISTS_STORAGE_KEY);
     localStorage.removeItem(SERIES_TIMELINE_STATUSES_STORAGE_KEY);
+    localStorage.removeItem(SERIES_LIST_ORDER_STORAGE_KEY);
     vi.clearAllMocks();
+  });
+
+  it('saves and syncs the custom list order, dropping unknown and duplicate ids', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 1, name: 'Zelda' });
+    service.trackIgdbSeries({ igdbCollectionId: 2, name: 'Metroid' });
+    vi.clearAllMocks();
+    const emitted: Array<readonly string[] | null> = [];
+    service.listOrder$.subscribe((order) => emitted.push(order));
+
+    service.setListOrder(['igdb:2', 'igdb:404', ' igdb:1 ', 'igdb:2', '']);
+
+    expect(emitted).toEqual([null, ['igdb:2', 'igdb:1']]);
+    const stored = localStorage.getItem(SERIES_LIST_ORDER_STORAGE_KEY);
+    expect(JSON.parse(stored ?? 'null')).toEqual({ version: 1, ids: ['igdb:2', 'igdb:1'] });
+    expect(service.getSerializedListOrderValue()).toBe(stored);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: SERIES_LIST_ORDER_STORAGE_KEY, value: stored },
+    });
+
+    // No known list left in the order: the setting is removed everywhere.
+    service.setListOrder(['igdb:404']);
+    expect(emitted.at(-1)).toBeNull();
+    expect(localStorage.getItem(SERIES_LIST_ORDER_STORAGE_KEY)).toBeNull();
+    expect(service.getSerializedListOrderValue()).toBeNull();
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenLastCalledWith({
+      entityType: 'setting',
+      operation: 'delete',
+      payload: { key: SERIES_LIST_ORDER_STORAGE_KEY },
+    });
+  });
+
+  it('drops a deleted list from the custom order', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 1, name: 'Zelda' });
+    service.trackIgdbSeries({ igdbCollectionId: 2, name: 'Metroid' });
+    service.setListOrder(['igdb:1', 'igdb:2']);
+    const emitted: Array<readonly string[] | null> = [];
+    service.listOrder$.subscribe((order) => emitted.push(order));
+
+    service.deleteList('igdb:1');
+    // A list missing from the order leaves it as it is.
+    service.deleteList('igdb:404');
+
+    expect(emitted).toEqual([['igdb:1', 'igdb:2'], ['igdb:2']]);
+    // Tracked again, the series goes at the end rather than back to the top.
+    service.trackIgdbSeries({ igdbCollectionId: 1, name: 'Zelda' });
+    expect(service.getSerializedListOrderValue()).toBe(
+      JSON.stringify({ version: 1, ids: ['igdb:2'] })
+    );
+  });
+
+  it('keeps a stored list without a tracked date in a stable place', () => {
+    localStorage.setItem(
+      SERIES_LISTS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        lists: [
+          {
+            id: 'igdb:1',
+            igdbCollectionId: 1,
+            igdbName: 'Zelda',
+            updatedAt: '2026-05-01T00:00:00.000Z',
+          },
+          { id: 'igdb:2', igdbCollectionId: 2, igdbName: 'Metroid' },
+        ],
+      })
+    );
+    const service = configure();
+
+    expect(service.getList('igdb:1')?.createdAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(service.getList('igdb:2')?.createdAt).toBe('1970-01-01T00:00:00.000Z');
+  });
+
+  it('reloads the custom list order on sync and ignores malformed values', () => {
+    const service = configure();
+    const emitted: Array<readonly string[] | null> = [];
+    service.listOrder$.subscribe((order) => emitted.push(order));
+
+    localStorage.setItem(
+      SERIES_LIST_ORDER_STORAGE_KEY,
+      JSON.stringify({ version: 1, ids: ['custom:a', 7, 'igdb:3'] })
+    );
+    changed$.next();
+    localStorage.setItem(SERIES_LIST_ORDER_STORAGE_KEY, JSON.stringify({ version: 1, ids: 'x' }));
+    changed$.next();
+
+    // Stored ids are kept as-is: lists can arrive from sync after their order does.
+    expect(emitted).toEqual([null, ['custom:a', 'igdb:3'], null]);
   });
 
   it('tracks an IGDB series once, with remakes and remasters hidden, and syncs it', () => {

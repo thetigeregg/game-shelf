@@ -23,9 +23,15 @@ import { SyncEventsService } from './sync-events.service';
  */
 export const SERIES_LISTS_STORAGE_KEY = 'game-shelf:series-lists';
 export const SERIES_TIMELINE_STATUSES_STORAGE_KEY = 'game-shelf:series-timeline-statuses';
+/**
+ * The user's custom order of lists on the Series tab. Its own key rather than a field on each
+ * list: older app versions drop list fields they don't know when they save the lists.
+ */
+export const SERIES_LIST_ORDER_STORAGE_KEY = 'game-shelf:series-list-order';
 
 const SERIES_LISTS_PAYLOAD_VERSION = 1;
 const SERIES_TIMELINE_STATUSES_PAYLOAD_VERSION = 1;
+const SERIES_LIST_ORDER_PAYLOAD_VERSION = 1;
 // A Record so the build fails when a GameStatus is added here but not listed: an unlisted
 // status would be dropped from stored timeline statuses on the next read.
 const GAME_STATUS_LOOKUP: Record<GameStatus, true> = {
@@ -85,10 +91,15 @@ export class SeriesService {
   private readonly statusesSubject = new BehaviorSubject<ReadonlyMap<string, SeriesTimelineStatus>>(
     this.readStatusesFromStorage()
   );
+  private readonly listOrderSubject = new BehaviorSubject<readonly string[] | null>(
+    this.readListOrderFromStorage()
+  );
 
   /** Lists sorted by display name. */
   readonly lists$ = this.listsSubject.asObservable();
   readonly timelineStatuses$ = this.statusesSubject.asObservable();
+  /** List ids in the user's custom order, or null until they set one. */
+  readonly listOrder$ = this.listOrderSubject.asObservable();
 
   constructor() {
     this.syncEvents.changed$.pipe(takeUntilDestroyed()).subscribe(() => {
@@ -99,6 +110,7 @@ export class SeriesService {
   refreshFromStorage(): void {
     this.listsSubject.next(this.readListsFromStorage());
     this.statusesSubject.next(this.readStatusesFromStorage());
+    this.listOrderSubject.next(this.readListOrderFromStorage());
   }
 
   listLists(): SeriesList[] {
@@ -182,6 +194,11 @@ export class SeriesService {
     const next = this.listsSubject.value.filter((list) => list.id !== id);
     if (next.length !== this.listsSubject.value.length) {
       this.persistLists(next);
+    }
+    // IGDB list ids repeat, so a series tracked again would come back at its old place.
+    const order = this.listOrderSubject.value;
+    if (order?.includes(id)) {
+      this.setListOrder(order.filter((orderedId) => orderedId !== id));
     }
   }
 
@@ -287,6 +304,18 @@ export class SeriesService {
     return serializeStatuses(this.statusesSubject.value);
   }
 
+  getSerializedListOrderValue(): string | null {
+    return serializeListOrder(this.listOrderSubject.value);
+  }
+
+  /** Saves the custom order of lists; ids of lists that no longer exist are dropped. */
+  setListOrder(ids: readonly string[]): void {
+    const existing = new Set(this.listsSubject.value.map((list) => list.id));
+    const normalized = normalizeListOrder(ids)?.filter((id) => existing.has(id)) ?? [];
+    this.writeSetting(SERIES_LIST_ORDER_STORAGE_KEY, serializeListOrder(normalized));
+    this.listOrderSubject.next(normalized.length > 0 ? normalized : null);
+  }
+
   private updateList(id: string, update: (list: SeriesList) => SeriesList): void {
     const index = this.listsSubject.value.findIndex((list) => list.id === id);
     if (index === -1) {
@@ -376,6 +405,14 @@ export class SeriesService {
     return normalizeStatuses(payload?.['statuses']);
   }
 
+  private readListOrderFromStorage(): string[] | null {
+    const payload = this.readPayload(
+      SERIES_LIST_ORDER_STORAGE_KEY,
+      SERIES_LIST_ORDER_PAYLOAD_VERSION
+    );
+    return normalizeListOrder(payload?.['ids']);
+  }
+
   private readPayload(key: string, version: number): Record<string, unknown> | null {
     try {
       const raw = this.preferenceStorage.getItem(key);
@@ -392,6 +429,27 @@ export class SeriesService {
       return null;
     }
   }
+}
+
+/** Unique, non-empty string ids; null when there are none. */
+function normalizeListOrder(value: unknown): string[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const ids = new Set<string>();
+  for (const id of value) {
+    if (typeof id === 'string' && id.trim().length > 0) {
+      ids.add(id.trim());
+    }
+  }
+  return ids.size > 0 ? [...ids] : null;
+}
+
+function serializeListOrder(ids: readonly string[] | null): string | null {
+  if (!ids || ids.length === 0) {
+    return null;
+  }
+  return JSON.stringify({ version: SERIES_LIST_ORDER_PAYLOAD_VERSION, ids });
 }
 
 function serializeLists(lists: SeriesList[]): string | null {
@@ -468,7 +526,13 @@ function normalizeList(value: unknown): SeriesList | null {
     manualOrder: normalizeGameIdList(value['manualOrder']),
     games: normalizeOverrides(value['games']),
     seenGameIds: hasCollectionId ? normalizeGameIdList(value['seenGameIds']) : null,
-    createdAt: typeof value['createdAt'] === 'string' ? value['createdAt'] : now,
+    // Stable when missing, so Recently tracked doesn't move the list on every read.
+    createdAt:
+      typeof value['createdAt'] === 'string'
+        ? value['createdAt']
+        : typeof value['updatedAt'] === 'string'
+          ? value['updatedAt']
+          : new Date(0).toISOString(),
     updatedAt: typeof value['updatedAt'] === 'string' ? value['updatedAt'] : now,
   };
 }

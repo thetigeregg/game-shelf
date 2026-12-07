@@ -395,16 +395,18 @@ describe('Series pages', () => {
         expect(page.isControlsPopoverOpen).toBe(false);
       });
 
-      it('switches to the custom order in edit mode and saves reordered lists', async () => {
+      it('saves reordered lists and switches to the custom order on the first drag', async () => {
         listOrder$.next(['igdb:3']);
         const page = create();
         page.onSearchChange('zelda');
         page.onHideCompletedChange(true);
+        page.onSortChange('progress');
 
         page.setEditing(true);
         expect(page.editing).toBe(true);
         let vm = await latestVm(page);
-        expect(vm.preferences.sort).toBe('custom');
+        // Opening Edit alone keeps the chosen sort.
+        expect(vm.preferences.sort).toBe('progress');
         // Edit mode lists every series, ignoring search and Hide completed.
         expect(vm.editOrder.map((item) => item.name)).toEqual(['Persona', 'Metroid', 'Zelda']);
 
@@ -417,6 +419,7 @@ describe('Series pages', () => {
         );
         expect(seriesServiceMock.setListOrder).toHaveBeenCalledWith(['igdb:1', 'igdb:3', 'igdb:2']);
         expect(complete).toHaveBeenCalledTimes(1);
+        expect((await latestVm(page)).preferences.sort).toBe('custom');
 
         // A drop in place, or past the end, saves nothing.
         vm = await latestVm(page);
@@ -439,6 +442,29 @@ describe('Series pages', () => {
         vm = await latestVm(page);
         expect(page.editing).toBe(false);
         expect(vm.shown.map((item) => item.name)).toEqual(['Zelda']);
+      });
+
+      it('keeps the sort when Edit closes without a drag', async () => {
+        const page = create();
+        page.onSortChange('gamesLeft');
+        page.setEditing(true);
+        page.setEditing(false);
+
+        expect((await latestVm(page)).preferences.sort).toBe('gamesLeft');
+      });
+
+      it('leaves edit mode once the last series is gone', () => {
+        const overviews$ = new BehaviorSubject<SeriesOverview[]>([zelda]);
+        dataMock.watchOverviews.mockReturnValue(overviews$);
+        const page = create();
+        const subscription = page.vm$.subscribe();
+        page.setEditing(true);
+
+        overviews$.next([]);
+
+        expect(page.editing).toBe(false);
+        expect(changeDetectorMock.markForCheck).toHaveBeenCalled();
+        subscription.unsubscribe();
       });
 
       it('keeps the default choice when storage fails', async () => {

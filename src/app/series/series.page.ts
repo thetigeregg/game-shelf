@@ -27,7 +27,7 @@ import {
 import { addIcons } from 'ionicons';
 import { add, albums, checkmarkDone, createOutline, filter, imageOutline } from 'ionicons/icons';
 import { BehaviorSubject, combineLatest } from 'rxjs';
-import { map, shareReplay } from 'rxjs/operators';
+import { map, shareReplay, tap } from 'rxjs/operators';
 import { SeriesService } from '../core/services/series.service';
 import { PreferenceStorageService } from '../core/storage/preference-storage.service';
 import {
@@ -120,6 +120,14 @@ export class SeriesPage {
       /** Edit mode lists every series, in the custom order. */
       editOrder: applySeriesCustomOrder(overviews, listOrder),
     })),
+    // Edit mode ends with the last series (e.g. untracked on another device), so a later
+    // series doesn't open in it.
+    tap((vm) => {
+      if (vm.overviews.length === 0 && this.editing) {
+        this.editing = false;
+        this.changeDetector.markForCheck();
+      }
+    }),
     shareReplay({ bufferSize: 1, refCount: true })
   );
   editing = false;
@@ -158,13 +166,9 @@ export class SeriesPage {
     this.updatePreferences({ hideCompleted });
   }
 
-  /** Editing sets the custom order, so the list switches to it; otherwise dragging seems to do nothing. */
   setEditing(editing: boolean): void {
     this.editing = editing;
     this.isControlsPopoverOpen = false;
-    if (editing && this.preferencesSubject.value.sort !== 'custom') {
-      this.updatePreferences({ sort: 'custom' });
-    }
     this.changeDetector.markForCheck();
   }
 
@@ -175,6 +179,11 @@ export class SeriesPage {
       const [moved] = ids.splice(detail.from, 1);
       ids.splice(detail.to, 0, moved);
       this.seriesService.setListOrder(ids);
+      // Dragging sets the custom order, so the list switches to it; otherwise the drag seems
+      // to do nothing. Opening Edit alone keeps the current sort.
+      if (this.preferencesSubject.value.sort !== 'custom') {
+        this.updatePreferences({ sort: 'custom' });
+      }
     }
     detail.complete();
   }

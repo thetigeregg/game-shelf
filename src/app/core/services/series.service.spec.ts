@@ -79,6 +79,48 @@ describe('SeriesService', () => {
     });
   });
 
+  it('drops a deleted list from the custom order', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 1, name: 'Zelda' });
+    service.trackIgdbSeries({ igdbCollectionId: 2, name: 'Metroid' });
+    service.setListOrder(['igdb:1', 'igdb:2']);
+    const emitted: Array<readonly string[] | null> = [];
+    service.listOrder$.subscribe((order) => emitted.push(order));
+
+    service.deleteList('igdb:1');
+    // A list missing from the order leaves it as it is.
+    service.deleteList('igdb:404');
+
+    expect(emitted).toEqual([['igdb:1', 'igdb:2'], ['igdb:2']]);
+    // Tracked again, the series goes at the end rather than back to the top.
+    service.trackIgdbSeries({ igdbCollectionId: 1, name: 'Zelda' });
+    expect(service.getSerializedListOrderValue()).toBe(
+      JSON.stringify({ version: 1, ids: ['igdb:2'] })
+    );
+  });
+
+  it('keeps a stored list without a tracked date in a stable place', () => {
+    localStorage.setItem(
+      SERIES_LISTS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        lists: [
+          {
+            id: 'igdb:1',
+            igdbCollectionId: 1,
+            igdbName: 'Zelda',
+            updatedAt: '2026-05-01T00:00:00.000Z',
+          },
+          { id: 'igdb:2', igdbCollectionId: 2, igdbName: 'Metroid' },
+        ],
+      })
+    );
+    const service = configure();
+
+    expect(service.getList('igdb:1')?.createdAt).toBe('2026-05-01T00:00:00.000Z');
+    expect(service.getList('igdb:2')?.createdAt).toBe('1970-01-01T00:00:00.000Z');
+  });
+
   it('reloads the custom list order on sync and ignores malformed values', () => {
     const service = configure();
     const emitted: Array<readonly string[] | null> = [];

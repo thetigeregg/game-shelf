@@ -1,40 +1,41 @@
-@if (vm$ | async; as vm) {
-  <ion-header [translucent]="true">
-    <ion-toolbar>
-      <ion-title>Series</ion-title>
-      <ion-buttons slot="end">
-        @if (editing) {
-          <ion-button strong (click)="setEditing(false)">Done</ion-button>
-        } @else {
-          @if (vm.overviews.length > 0) {
-            <ion-button (click)="setEditing(true)">Edit</ion-button>
-          }
-          <ion-button aria-label="Track a series" (click)="openPicker()">
-            <ion-icon slot="icon-only" name="add"></ion-icon>
-          </ion-button>
+<!-- The title and Add button show at once; the rest waits for the lists and library to load. -->
+<ion-header [translucent]="true">
+  <ion-toolbar>
+    <ion-title>Series</ion-title>
+    <ion-buttons slot="end">
+      @if (editing) {
+        <ion-button strong (click)="setEditing(false)">Done</ion-button>
+      } @else {
+        @if ((vm$ | async)?.overviews?.length) {
+          <ion-button (click)="setEditing(true)">Edit</ion-button>
         }
+        <ion-button aria-label="Track a series" (click)="openPicker()">
+          <ion-icon slot="icon-only" name="add"></ion-icon>
+        </ion-button>
+      }
+    </ion-buttons>
+  </ion-toolbar>
+  @if (!editing && (vm$ | async)?.overviews?.length) {
+    <!-- Sort and filter sit with search: all three decide which series show, and in what order. -->
+    <ion-toolbar>
+      <ion-searchbar
+        placeholder="Search series"
+        [debounce]="0"
+        [value]="searchQuery"
+        (ionInput)="onSearchChange($any($event).detail.value)"
+        (ionClear)="onSearchChange('')"
+      ></ion-searchbar>
+      <ion-buttons slot="end">
+        <ion-button aria-label="Sort and filter series" (click)="openControls($event)">
+          <ion-icon slot="icon-only" name="filter"></ion-icon>
+        </ion-button>
       </ion-buttons>
     </ion-toolbar>
-    @if (!editing && vm.overviews.length > 0) {
-      <!-- Sort and filter sit with search: all three decide which series show, and in what order. -->
-      <ion-toolbar>
-        <ion-searchbar
-          placeholder="Search series"
-          [debounce]="0"
-          [value]="searchQuery"
-          (ionInput)="onSearchChange($any($event).detail.value)"
-          (ionClear)="onSearchChange('')"
-        ></ion-searchbar>
-        <ion-buttons slot="end">
-          <ion-button aria-label="Sort and filter series" (click)="openControls($event)">
-            <ion-icon slot="icon-only" name="filter"></ion-icon>
-          </ion-button>
-        </ion-buttons>
-      </ion-toolbar>
-    }
-  </ion-header>
+  }
+</ion-header>
 
-  <ion-content [fullscreen]="true">
+<ion-content [fullscreen]="true">
+  @if (vm$ | async; as vm) {
     @if (vm.overviews.length > 0 && editing) {
       <ion-list lines="full">
         <ion-reorder-group [disabled]="false" (ionItemReorder)="onReorder(vm.editOrder, $event)">
@@ -153,15 +154,15 @@
         </ion-content>
       </ng-template>
     </ion-popover>
+  }
 
-    <ion-modal [isOpen]="isPickerOpen" (didDismiss)="onPickerDidDismiss()">
-      <ng-template>
-        <app-series-track-picker
-          (tracked)="onTracked($event)"
-          (created)="onCreated($event)"
-          (dismissed)="closePicker()"
-        ></app-series-track-picker>
-      </ng-template>
-    </ion-modal>
-  </ion-content>
-}
+  <ion-modal [isOpen]="isPickerOpen" (didDismiss)="onPickerDidDismiss()">
+    <ng-template>
+      <app-series-track-picker
+        (tracked)="onTracked($event)"
+        (created)="onCreated($event)"
+        (dismissed)="closePicker()"
+      ></app-series-track-picker>
+    </ng-template>
+  </ion-modal>
+</ion-content>

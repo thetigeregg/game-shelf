@@ -195,6 +195,11 @@ export class SeriesService {
     if (next.length !== this.listsSubject.value.length) {
       this.persistLists(next);
     }
+    // IGDB list ids repeat, so a series tracked again would come back at its old place.
+    const order = this.listOrderSubject.value;
+    if (order?.includes(id)) {
+      this.setListOrder(order.filter((orderedId) => orderedId !== id));
+    }
   }
 
   updateListSettings(
@@ -521,7 +526,13 @@ function normalizeList(value: unknown): SeriesList | null {
     manualOrder: normalizeGameIdList(value['manualOrder']),
     games: normalizeOverrides(value['games']),
     seenGameIds: hasCollectionId ? normalizeGameIdList(value['seenGameIds']) : null,
-    createdAt: typeof value['createdAt'] === 'string' ? value['createdAt'] : now,
+    // Stable when missing, so Recently tracked doesn't move the list on every read.
+    createdAt:
+      typeof value['createdAt'] === 'string'
+        ? value['createdAt']
+        : typeof value['updatedAt'] === 'string'
+          ? value['updatedAt']
+          : new Date(0).toISOString(),
     updatedAt: typeof value['updatedAt'] === 'string' ? value['updatedAt'] : now,
   };
 }

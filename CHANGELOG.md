@@ -4512,3 +4512,7 @@
 ## v1.108.3 - 2026-12-07
 
 - 667868b1 fix(library): keep Date added when rematching a game (#742)
+
+## v1.109.0 - 2026-12-07
+
+- 5c3da7d4 feat(series): add search, sort and hide completed to Series tab (#743)

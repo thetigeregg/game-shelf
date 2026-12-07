@@ -4508,3 +4508,7 @@
 ## v1.108.2 - 2026-12-06
 
 - 600918d9 fix(series): show library status on edit-mode rows (#732)
+
+## v1.108.3 - 2026-12-07
+
+- 667868b1 fix(library): keep Date added when rematching a game (#742)

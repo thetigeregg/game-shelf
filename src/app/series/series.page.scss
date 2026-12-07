@@ -63,3 +63,23 @@
     color: var(--ion-color-medium);
   }
 }
+
+// Same badge as Collection's filters button.
+.controls-button {
+  position: relative;
+}
+
+.controls-active-count {
+  position: absolute;
+  top: -1px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  line-height: 1;
+  padding: 0 4px;
+}

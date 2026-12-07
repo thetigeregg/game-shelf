@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import {
+  SERIES_LIST_ORDER_STORAGE_KEY,
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
   SeriesService,
@@ -42,7 +43,57 @@ describe('SeriesService', () => {
   beforeEach(() => {
     localStorage.removeItem(SERIES_LISTS_STORAGE_KEY);
     localStorage.removeItem(SERIES_TIMELINE_STATUSES_STORAGE_KEY);
+    localStorage.removeItem(SERIES_LIST_ORDER_STORAGE_KEY);
     vi.clearAllMocks();
+  });
+
+  it('saves and syncs the custom list order, dropping unknown and duplicate ids', () => {
+    const service = configure();
+    service.trackIgdbSeries({ igdbCollectionId: 1, name: 'Zelda' });
+    service.trackIgdbSeries({ igdbCollectionId: 2, name: 'Metroid' });
+    vi.clearAllMocks();
+    const emitted: Array<readonly string[] | null> = [];
+    service.listOrder$.subscribe((order) => emitted.push(order));
+
+    service.setListOrder(['igdb:2', 'igdb:404', ' igdb:1 ', 'igdb:2', '']);
+
+    expect(emitted).toEqual([null, ['igdb:2', 'igdb:1']]);
+    const stored = localStorage.getItem(SERIES_LIST_ORDER_STORAGE_KEY);
+    expect(JSON.parse(stored ?? 'null')).toEqual({ version: 1, ids: ['igdb:2', 'igdb:1'] });
+    expect(service.getSerializedListOrderValue()).toBe(stored);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: SERIES_LIST_ORDER_STORAGE_KEY, value: stored },
+    });
+
+    // No known list left in the order: the setting is removed everywhere.
+    service.setListOrder(['igdb:404']);
+    expect(emitted.at(-1)).toBeNull();
+    expect(localStorage.getItem(SERIES_LIST_ORDER_STORAGE_KEY)).toBeNull();
+    expect(service.getSerializedListOrderValue()).toBeNull();
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenLastCalledWith({
+      entityType: 'setting',
+      operation: 'delete',
+      payload: { key: SERIES_LIST_ORDER_STORAGE_KEY },
+    });
+  });
+
+  it('reloads the custom list order on sync and ignores malformed values', () => {
+    const service = configure();
+    const emitted: Array<readonly string[] | null> = [];
+    service.listOrder$.subscribe((order) => emitted.push(order));
+
+    localStorage.setItem(
+      SERIES_LIST_ORDER_STORAGE_KEY,
+      JSON.stringify({ version: 1, ids: ['custom:a', 7, 'igdb:3'] })
+    );
+    changed$.next();
+    localStorage.setItem(SERIES_LIST_ORDER_STORAGE_KEY, JSON.stringify({ version: 1, ids: 'x' }));
+    changed$.next();
+
+    // Stored ids are kept as-is: lists can arrive from sync after their order does.
+    expect(emitted).toEqual([null, ['custom:a', 'igdb:3'], null]);
   });
 
   it('tracks an IGDB series once, with remakes and remasters hidden, and syncs it', () => {

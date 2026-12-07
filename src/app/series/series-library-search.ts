@@ -92,7 +92,8 @@ function toCatalogResult(entries: readonly SeriesLibrarySearchGame[]): GameCatal
   };
 }
 
-function normalizeForSearch(value: string | null | undefined): string {
+/** Lowercase, accents and extra spaces removed, for "contains" matching. */
+export function normalizeForSearch(value: string | null | undefined): string {
   return (value ?? '')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')

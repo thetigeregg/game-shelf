@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ChangeDetectorRef } from '@angular/core';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
-import { Subject, firstValueFrom, of, throwError } from 'rxjs';
+import { BehaviorSubject, Subject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@ionic/angular', () => {
@@ -33,6 +33,8 @@ vi.mock('@ionic/angular', () => {
     IonNote: {},
     IonPopover: {},
     IonProgressBar: {},
+    IonRadio: {},
+    IonRadioGroup: {},
     IonReorder: {},
     IonReorderGroup: {},
     IonSearchbar: {},
@@ -60,6 +62,7 @@ import { GameShelfService } from '../core/services/game-shelf.service';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
 import { PlatformOrderService } from '../core/services/platform-order.service';
 import { SeriesService } from '../core/services/series.service';
+import { PreferenceStorageService } from '../core/storage/preference-storage.service';
 import {
   SeriesDataService,
   type SeriesLibrarySnapshot,
@@ -69,6 +72,7 @@ import { SeriesDetailPage } from './series-detail.page';
 import { SeriesPage } from './series.page';
 import { SeriesProgressComponent } from './series-progress.component';
 import { SeriesTrackPickerComponent } from './series-track-picker.component';
+import { SERIES_LIST_PREFERENCES_STORAGE_KEY } from './series-list-controls';
 import {
   SERIES_ADD_GAME_SOURCE_STORAGE_KEY,
   SeriesAddGameComponent,
@@ -139,7 +143,12 @@ describe('Series pages', () => {
   const toastControllerMock = {
     create: vi.fn(() => Promise.resolve({ present: vi.fn().mockResolvedValue(undefined) })),
   };
+  const listOrder$ = new BehaviorSubject<readonly string[] | null>(null);
   const seriesServiceMock = {
+    listOrder$,
+    setListOrder: vi.fn((ids: readonly string[]) => {
+      listOrder$.next(ids);
+    }),
     setTimelineStatus: vi.fn(),
     deleteList: vi.fn(),
     trackIgdbSeries: vi.fn(),
@@ -246,6 +255,8 @@ describe('Series pages', () => {
 
   afterEach(() => {
     changeDetectorMock.detectChanges.mockReset();
+    listOrder$.next(null);
+    localStorage.removeItem(SERIES_LIST_PREFERENCES_STORAGE_KEY);
     queryParams = {};
     TestBed.resetTestingModule();
     vi.clearAllMocks();
@@ -317,6 +328,133 @@ describe('Series pages', () => {
           EMPTY_LIBRARY
         )
       ).toBeNull();
+    });
+
+    describe('search, sort and filter', () => {
+      function named(id: string, name: string, total: number, finished: number) {
+        return overview(
+          { totalCount: total, finishedCount: finished },
+          { list: { ...LIST, id, customName: name }, name }
+        );
+      }
+      const zelda = named('igdb:1', 'Zelda', 4, 1);
+      const metroid = named('igdb:2', 'Metroid', 2, 2);
+      const persona = named('igdb:3', 'Persona', 4, 3);
+
+      async function latestVm(page: SeriesPage) {
+        return firstValueFrom(page.vm$);
+      }
+
+      beforeEach(() => {
+        // The service gives lists in name order.
+        dataMock.watchOverviews.mockReturnValue(of([metroid, persona, zelda]));
+      });
+
+      it('searches by name and hides completed series, saving the choice per device', async () => {
+        const page = create();
+        page.onSearchChange('ZEL');
+        expect(page.searchQuery).toBe('ZEL');
+        expect((await latestVm(page)).shown.map((item) => item.name)).toEqual(['Zelda']);
+
+        page.onSearchChange(null);
+        page.onHideCompletedChange(true);
+        expect((await latestVm(page)).shown.map((item) => item.name)).toEqual(['Persona', 'Zelda']);
+        expect(JSON.parse(localStorage.getItem(SERIES_LIST_PREFERENCES_STORAGE_KEY) ?? '')).toEqual(
+          { sort: 'name', hideCompleted: true }
+        );
+
+        // A new visit reads the saved choice.
+        expect((await latestVm(create())).preferences.hideCompleted).toBe(true);
+      });
+
+      it('sorts by the chosen option and ignores unknown ones', async () => {
+        const page = create();
+        page.onSortChange('progress');
+        expect((await latestVm(page)).shown.map((item) => item.name)).toEqual([
+          'Persona',
+          'Zelda',
+          'Metroid',
+        ]);
+
+        page.onSortChange('rating');
+        expect((await latestVm(page)).preferences.sort).toBe('progress');
+      });
+
+      it('opens the sort and filter popover, and closes it on dismiss or edit', () => {
+        const page = create();
+        const event = new Event('click');
+        page.openControls(event);
+        expect(page.isControlsPopoverOpen).toBe(true);
+        expect(page.controlsPopoverEvent).toBe(event);
+
+        page.closeControls();
+        expect(page.isControlsPopoverOpen).toBe(false);
+
+        page.openControls(event);
+        page.setEditing(true);
+        expect(page.isControlsPopoverOpen).toBe(false);
+      });
+
+      it('switches to the custom order in edit mode and saves reordered lists', async () => {
+        listOrder$.next(['igdb:3']);
+        const page = create();
+        page.onSearchChange('zelda');
+        page.onHideCompletedChange(true);
+
+        page.setEditing(true);
+        expect(page.editing).toBe(true);
+        let vm = await latestVm(page);
+        expect(vm.preferences.sort).toBe('custom');
+        // Edit mode lists every series, ignoring search and Hide completed.
+        expect(vm.editOrder.map((item) => item.name)).toEqual(['Persona', 'Metroid', 'Zelda']);
+
+        const complete = vi.fn();
+        page.onReorder(
+          vm.editOrder,
+          new CustomEvent('ionItemReorder', {
+            detail: { from: 2, to: 0, complete },
+          })
+        );
+        expect(seriesServiceMock.setListOrder).toHaveBeenCalledWith(['igdb:1', 'igdb:3', 'igdb:2']);
+        expect(complete).toHaveBeenCalledTimes(1);
+
+        // A drop in place, or past the end, saves nothing.
+        vm = await latestVm(page);
+        page.onReorder(
+          vm.editOrder,
+          new CustomEvent('ionItemReorder', {
+            detail: { from: 1, to: 1, complete },
+          })
+        );
+        page.onReorder(
+          vm.editOrder,
+          new CustomEvent('ionItemReorder', {
+            detail: { from: 0, to: 5, complete },
+          })
+        );
+        expect(seriesServiceMock.setListOrder).toHaveBeenCalledTimes(1);
+        expect(complete).toHaveBeenCalledTimes(3);
+
+        page.setEditing(false);
+        vm = await latestVm(page);
+        expect(page.editing).toBe(false);
+        expect(vm.shown.map((item) => item.name)).toEqual(['Zelda']);
+      });
+
+      it('keeps the default choice when storage fails', async () => {
+        const storage = TestBed.inject(PreferenceStorageService);
+        vi.spyOn(storage, 'getItem').mockImplementation(() => {
+          throw new Error('blocked');
+        });
+        vi.spyOn(storage, 'setItem').mockImplementation(() => {
+          throw new Error('blocked');
+        });
+
+        const page = create();
+        expect((await latestVm(page)).preferences).toEqual({ sort: 'name', hideCompleted: false });
+        page.onSortChange('gamesLeft');
+        expect((await latestVm(page)).preferences.sort).toBe('gamesLeft');
+      });
     });
 
     it('opens a tracked series only after the picker has closed', () => {

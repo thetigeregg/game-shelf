@@ -3283,6 +3283,7 @@ describe('GameShelfService', () => {
       rating: 4,
       notes: 'remember to try hard mode',
       listType: 'collection',
+      enteredCollectionAt: '2026-02-01T00:00:00.000Z',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
@@ -3354,6 +3355,10 @@ describe('GameShelfService', () => {
       'collection'
     );
     expect(repository.remove).toHaveBeenCalledWith('123', 130);
+    expect(repository.setGameTimestamps).toHaveBeenCalledWith('456', 130, {
+      createdAt: '2026-01-01T00:00:00.000Z',
+      enteredCollectionAt: '2026-02-01T00:00:00.000Z',
+    });
     expect(repository.setGameStatus).toHaveBeenCalledWith('456', 130, 'playing');
     expect(repository.setGameRating).toHaveBeenCalledWith('456', 130, 4);
     expect(repository.setGameTags).toHaveBeenCalledWith('456', 130, [1, 2]);
@@ -3401,6 +3406,7 @@ describe('GameShelfService', () => {
     await service.rematchGame('123', 130, replacement);
 
     expect(repository.remove).not.toHaveBeenCalled();
+    expect(repository.setGameTimestamps).not.toHaveBeenCalled();
   });
 
   it('throws when rematching a missing game entry', async () => {

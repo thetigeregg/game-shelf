@@ -626,11 +626,26 @@ export class GameShelfService {
       current.igdbGameId !== normalizedGameId ||
       current.platformIgdbId !== normalizedPlatformIgdbId;
 
+    let withDates = updated;
+
     if (replacementIsDifferentIdentity) {
       await this.repository.remove(current.igdbGameId, current.platformIgdbId);
+
+      // The replacement row is new, so carry over the original "Date added".
+      const next = await this.repository.setGameTimestamps(
+        updated.igdbGameId,
+        updated.platformIgdbId,
+        {
+          createdAt: current.createdAt,
+          enteredCollectionAt: current.enteredCollectionAt ?? null,
+        }
+      );
+      if (next) {
+        withDates = next;
+      }
     }
 
-    let withStatus = updated;
+    let withStatus = withDates;
     let withRating = withStatus;
     let withPriority = withRating;
     let withTags = withPriority;

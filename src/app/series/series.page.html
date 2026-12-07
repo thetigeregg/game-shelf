@@ -1,29 +1,26 @@
 @if (vm$ | async; as vm) {
   <ion-header [translucent]="true">
     <ion-toolbar>
-      <ion-title>Series</ion-title>
-      <ion-buttons slot="end">
+      <ion-buttons slot="start">
         @if (editing) {
           <ion-button strong (click)="setEditing(false)">Done</ion-button>
-        } @else {
+        } @else if (vm.overviews.length > 0) {
+          <ion-button (click)="setEditing(true)">Edit</ion-button>
+        }
+      </ion-buttons>
+      <ion-title>Series</ion-title>
+      @if (!editing) {
+        <ion-buttons slot="end">
           @if (vm.overviews.length > 0) {
-            <ion-button (click)="setEditing(true)">Edit</ion-button>
-            <ion-button
-              class="controls-button"
-              aria-label="Sort and filter series"
-              (click)="openControls($event)"
-            >
+            <ion-button aria-label="Sort and filter series" (click)="openControls($event)">
               <ion-icon slot="icon-only" name="filter"></ion-icon>
-              @if (vm.preferences.hideCompleted) {
-                <ion-badge color="danger" class="controls-active-count">1</ion-badge>
-              }
             </ion-button>
           }
           <ion-button aria-label="Track a series" (click)="openPicker()">
             <ion-icon slot="icon-only" name="add"></ion-icon>
           </ion-button>
-        }
-      </ion-buttons>
+        </ion-buttons>
+      }
     </ion-toolbar>
     @if (!editing && vm.overviews.length > 0) {
       <ion-toolbar>

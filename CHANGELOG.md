@@ -4532,3 +4532,7 @@
 ## v1.112.1 - 2026-12-08
 
 - bec6032b build(ios): upgrade to Capacitor 9 (#747)
+
+## v1.112.2 - 2026-12-08
+
+- f30f979e fix(launchbox): skip migrations in the LaunchBox CLI (#748)

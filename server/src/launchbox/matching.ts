@@ -162,8 +162,9 @@ export function compactMatchTitle(normalized: string): string {
   return (
     ` ${normalized} `
       .replace(/ wo /g, ' o ')
-      // normalizeRomTitle drops a lone "e" (a region code), so drop the "he" particle as well.
-      .replace(/ he /g, ' ')
+      // normalizeRomTitle drops a lone "e" (a region code), so drop the "he" particle as well,
+      // but only between words: a leading "He" ("He-Man") is the English pronoun.
+      .replace(/(?<=\S) he (?=\S)/g, ' ')
       .replace(/ ha /g, ' wa ')
       .replace(/ou/g, 'o')
       .replace(/oo/g, 'o')
@@ -373,7 +374,8 @@ function findClaims(
       }
     }
   }
-  if (claims.size > 0) {
+  // A lone-X/V clash leaves only a review claim: still look for a real edition match.
+  if ([...claims.values()].some((claim) => claim.tier !== 'review')) {
     return [...claims.values()];
   }
 

@@ -144,7 +144,10 @@ const DEFAULT_STAT_CONCURRENCY = 16;
 const UPSERT_BATCH_SIZE = 1000;
 const TIER_ORDER: LaunchboxMatchTier[] = ['exact', 'romanization', 'strong', 'review'];
 /** Serializes snapshot writes between the worker job and a manual CLI scan. */
-const SCAN_ADVISORY_LOCK_KEY = 827_301_455;
+export const LAUNCHBOX_SCAN_LOCK_KEY = 827_301_455;
+
+/** Pool or a client inside a transaction. */
+type Queryable = Pick<PoolClient, 'query'>;
 
 /** Platform XML files, minus Syncthing temp and conflict files and other hidden files. */
 export function isLaunchboxPlatformXmlFile(fileName: string): boolean {
@@ -190,7 +193,6 @@ export async function runLaunchboxScan(
     await assertMappedRootsAvailable(options.pathMappings);
 
     const scanned = await classifyAndCheckEntries(entries, options);
-    const { games, candidates, gameSummary } = await matchSnapshot(pool, scanned);
 
     const unknownPlatformNames = [
       ...new Set(
@@ -201,25 +203,30 @@ export async function runLaunchboxScan(
     ].sort();
     const lastSourceChangeAt = new Date(Math.max(...files.map((file) => file.mtimeMs)));
 
-    const removedEntryCount = await withScanTransaction(pool, async (client) => {
-      await upsertEntries(client, scanned, now);
-      const removed = await markRemovedEntries(
-        client,
-        scanned.map((entry) => entry.id),
-        now
-      );
-      await replaceAutomaticMatches(client, candidates, now);
-      await writeSuccessState(client, {
-        now,
-        fingerprint,
-        lastSourceChangeAt,
-        fileCount: files.length,
-        activeEntryCount: scanned.length,
-        matchedGameCount: gameSummary.matchedGameCount,
-        unknownPlatformNames,
-      });
-      return removed;
-    });
+    // Decisions are read under the lock, so one made during a scan is never overwritten.
+    const { removedEntryCount, games, gameSummary } = await withScanTransaction(
+      pool,
+      async (client) => {
+        const { games, candidates, gameSummary } = await matchSnapshot(client, scanned);
+        await upsertEntries(client, scanned, now);
+        const removed = await markRemovedEntries(
+          client,
+          scanned.map((entry) => entry.id),
+          now
+        );
+        await replaceAutomaticMatches(client, candidates, now);
+        await writeSuccessState(client, {
+          now,
+          fingerprint,
+          lastSourceChangeAt,
+          fileCount: files.length,
+          activeEntryCount: scanned.length,
+          matchedGameCount: gameSummary.matchedGameCount,
+          unknownPlatformNames,
+        });
+        return { removedEntryCount: removed, games, gameSummary };
+      }
+    );
 
     return {
       status: 'success',
@@ -246,7 +253,7 @@ export async function runLaunchboxScan(
 }
 
 /** Matches snapshot entries against the Collection, honoring manual decisions. */
-async function matchSnapshot(pool: Pool, entries: readonly SnapshotEntry[]) {
+async function matchSnapshot(pool: Queryable, entries: readonly SnapshotEntry[]) {
   const games = await loadCollectionGames(pool);
   const decisions = await loadManualDecisions(pool);
   const candidates = matchLaunchboxEntries(
@@ -293,17 +300,20 @@ async function rematchStoredSnapshot(
   now: Date,
   startedAt: number
 ): Promise<LaunchboxScanSummary> {
-  const entries = await loadStoredEntries(pool);
-  const { games, candidates, gameSummary } = await matchSnapshot(pool, entries);
-  const stored = await loadStoredAutomaticMatches(pool);
-  const matchesChanged = !sameMatchSet(stored, candidates);
-
-  await withScanTransaction(pool, async (client) => {
-    if (matchesChanged) {
-      await replaceAutomaticMatches(client, candidates, now);
+  const { entries, games, gameSummary, matchesChanged } = await withScanTransaction(
+    pool,
+    async (client) => {
+      const entries = await loadStoredEntries(client);
+      const { games, candidates, gameSummary } = await matchSnapshot(client, entries);
+      const stored = await loadStoredAutomaticMatches(client);
+      const matchesChanged = !sameMatchSet(stored, candidates);
+      if (matchesChanged) {
+        await replaceAutomaticMatches(client, candidates, now);
+      }
+      await writeSkippedState(client, now, gameSummary.matchedGameCount);
+      return { entries, games, gameSummary, matchesChanged };
     }
-    await writeSkippedState(client, now, gameSummary.matchedGameCount);
-  });
+  );
 
   return {
     status: 'skipped',
@@ -579,7 +589,7 @@ async function loadSourceState(pool: Pool): Promise<SourceStateRow | null> {
   return result.rows[0] ?? null;
 }
 
-async function loadCollectionGames(pool: Pool): Promise<MatchableGame[]> {
+async function loadCollectionGames(pool: Queryable): Promise<MatchableGame[]> {
   const result = await pool.query<CollectionGameRow>(
     `SELECT igdb_game_id, platform_igdb_id,
             payload->>'title' AS title,
@@ -600,7 +610,7 @@ async function loadCollectionGames(pool: Pool): Promise<MatchableGame[]> {
   });
 }
 
-async function loadStoredEntries(pool: Pool): Promise<SnapshotEntry[]> {
+async function loadStoredEntries(pool: Queryable): Promise<SnapshotEntry[]> {
   const result = await pool.query<StoredEntryRow>(
     `SELECT launchbox_game_id, title, alternate_names, platform_igdb_ids, application_path,
             path_kind, file_exists
@@ -617,7 +627,7 @@ async function loadStoredEntries(pool: Pool): Promise<SnapshotEntry[]> {
   }));
 }
 
-async function loadStoredAutomaticMatches(pool: Pool): Promise<StoredMatchRow[]> {
+async function loadStoredAutomaticMatches(pool: Queryable): Promise<StoredMatchRow[]> {
   const result = await pool.query<StoredMatchRow>(
     `SELECT igdb_game_id, platform_igdb_id, launchbox_game_id, state, tier, score,
             matched_via, matched_name
@@ -626,7 +636,7 @@ async function loadStoredAutomaticMatches(pool: Pool): Promise<StoredMatchRow[]>
   return result.rows;
 }
 
-async function loadManualDecisions(pool: Pool): Promise<ManualDecisions> {
+async function loadManualDecisions(pool: Queryable): Promise<ManualDecisions> {
   const result = await pool.query<DecisionRow>(
     `SELECT igdb_game_id, platform_igdb_id, launchbox_game_id, state
      FROM launchbox_matches WHERE state IN ('confirmed', 'rejected')`
@@ -667,7 +677,7 @@ async function withScanTransaction<T>(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock($1)', [SCAN_ADVISORY_LOCK_KEY]);
+    await client.query('SELECT pg_advisory_xact_lock($1)', [LAUNCHBOX_SCAN_LOCK_KEY]);
     const result = await work(client);
     await client.query('COMMIT');
     return result;

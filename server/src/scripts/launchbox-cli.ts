@@ -173,7 +173,8 @@ async function runList(pool: Pool, flags: Flags): Promise<void> {
 
 function readPair(flags: Flags): LaunchboxMatchPair {
   const igdbGameId = flags['game'] ?? '';
-  const platformIgdbId = parsePositiveInt(flags['platform'], 0);
+  const platform = flags['platform'] ?? '';
+  const platformIgdbId = /^\d+$/.test(platform) ? Number.parseInt(platform, 10) : 0;
   const launchboxGameId = flags['entry'] ?? '';
   if (!/^\d+$/.test(igdbGameId) || platformIgdbId === 0 || !launchboxGameId) {
     throw new Error(
@@ -189,9 +190,9 @@ async function runDecision(
   decision: 'confirmed' | 'rejected'
 ): Promise<void> {
   const pair = readPair(flags);
-  await setLaunchboxMatchDecision(pool, pair, decision);
+  const target = await setLaunchboxMatchDecision(pool, pair, decision);
   console.log(
-    `Marked ${decision}. Counts update on the next scan (run \`scan\` to update them now).`
+    `Marked ${decision}: "${target.gameTitle}" ↔ "${target.entryTitle}" (${target.entryPlatformName}). Counts update on the next scan (run \`scan\` to update them now).`
   );
 }
 
@@ -214,7 +215,10 @@ async function runMatches(pool: Pool, flags: Flags): Promise<void> {
     `
     SELECT m.platform_igdb_id, m.state, m.tier, m.score, m.matched_via,
            e.title AS launchbox_title, e.platform_name AS launchbox_platform,
-           e.removed_at IS NOT NULL AS entry_removed, m.launchbox_game_id
+           CASE WHEN e.launchbox_game_id IS NULL THEN 'missing'
+                WHEN e.removed_at IS NOT NULL THEN 'removed'
+                ELSE 'active' END AS entry_status,
+           m.launchbox_game_id
     FROM launchbox_matches m
     LEFT JOIN launchbox_entries e ON e.launchbox_game_id = m.launchbox_game_id
     WHERE m.igdb_game_id = $1 AND ($2 = 0 OR m.platform_igdb_id = $2)

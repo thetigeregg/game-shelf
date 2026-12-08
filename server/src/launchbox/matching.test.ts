@@ -51,6 +51,7 @@ void test('compactMatchTitle ignores romanization differences', () => {
   assert.equal(compact('Kondo ha Puzzle'), compact('Kondo wa Puzzle'));
   assert.equal(compact('DJMax Portable'), compact('DJ Max Portable'));
   assert.equal(compact('Shaman King: Asu he no Ishi'), compact('Shaman King: Asu e no Ishi'));
+  assert.notEqual(compact('He-Man: Power of Grayskull'), compact('Man: Power of Grayskull'));
 });
 
 void test('exact matches work across same-platform groups but not across separate platforms', () => {
@@ -256,5 +257,16 @@ void test('a game with an automatic match gets no extra suggestions', () => {
       ['eba', 'a', 'exact'],
       ['ouendan', 'b', 'exact'],
     ]
+  );
+});
+
+void test('a lone-X review claim does not hide a real edition match', () => {
+  const results = matchLaunchboxEntries(
+    [game('ffx', 8, 'Final Fantasy X')],
+    [entry('ff10', [8], 'Final Fantasy 10'), entry('ffxi', [8], 'Final Fantasy X International')]
+  );
+  assert.deepEqual(
+    results.map((r) => [r.launchboxGameId, r.tier]),
+    [['ffxi', 'strong']]
   );
 });

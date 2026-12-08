@@ -62,6 +62,12 @@ export function buildNgServeArgs(context, proxyPath) {
   ];
 }
 
+export function buildDevServerUrl(lanHost, frontendPort) {
+  // IPv6 literals must be bracketed in a URL; cap run validates --url with new URL().
+  const host = lanHost.includes(':') && !lanHost.startsWith('[') ? `[${lanHost}]` : lanHost;
+  return `http://${host}:${String(frontendPort)}`;
+}
+
 export function buildCapLiveReloadArgs({
   env = process.env,
   frontendPort,
@@ -73,7 +79,7 @@ export function buildCapLiveReloadArgs({
     env,
     // Capacitor 9 replaced --live-reload/--host/--port with a single --url.
     // ng serve runs without TLS, so the dev server URL is plain http.
-    extraArgs: ['--url', `http://${lanHost}:${String(frontendPort)}`, ...extraArgs],
+    extraArgs: ['--url', buildDevServerUrl(lanHost, frontendPort), ...extraArgs],
   });
 }
 

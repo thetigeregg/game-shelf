@@ -7,6 +7,7 @@ import test from 'node:test';
 import {
   appendShellArgs,
   buildCapLiveReloadArgs,
+  buildDevServerUrl,
   buildCapRunArgs,
   buildNgServeArgs,
   describeRunIosFailure,
@@ -400,6 +401,13 @@ test('buildCapLiveReloadArgs prefers IOS_TARGET_ID over IOS_TARGET_NAME', () => 
   assert.ok(args.includes('--target'));
   assert.ok(args.includes('00008110-ABCDEF'));
   assert.equal(args.includes('--target-name'), false);
+});
+
+test('buildDevServerUrl brackets IPv6 hosts and leaves IPv4 hosts alone', () => {
+  assert.equal(buildDevServerUrl('192.168.0.21', 14146), 'http://192.168.0.21:14146');
+  assert.equal(buildDevServerUrl('fe80::1', 14146), 'http://[fe80::1]:14146');
+  assert.equal(buildDevServerUrl('[fe80::1]', 14146), 'http://[fe80::1]:14146');
+  assert.doesNotThrow(() => new URL(buildDevServerUrl('fe80::1', 14146)));
 });
 
 test('buildCapLiveReloadArgs forwards extra cap run args', () => {

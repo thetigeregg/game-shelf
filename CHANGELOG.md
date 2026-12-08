@@ -4524,3 +4524,7 @@
 ## v1.111.0 - 2026-12-08
 
 - 28819ed3 feat(launchbox): scan LaunchBox library and match to Collection (#745)
+
+## v1.112.0 - 2026-12-08
+
+- 57778894 feat(launchbox): match editions and add review decisions CLI (#746)

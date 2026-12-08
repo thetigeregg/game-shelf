@@ -68,6 +68,27 @@ void test('createPool destroys client when migration unlock fails', async () => 
   }
 });
 
+void test('createPool skips migrations when migrate is false', async () => {
+  const originalConnectDescriptor = Object.getOwnPropertyDescriptor(Pool.prototype, 'connect');
+  let connectCalls = 0;
+  Pool.prototype.connect = function connect(): Promise<never> {
+    connectCalls += 1;
+    return Promise.reject(new Error('should_not_connect'));
+  };
+
+  try {
+    const pool = await createPool('postgres://example:example@localhost:5432/example', {
+      migrate: false,
+    });
+    assert.equal(connectCalls, 0);
+    await pool.end();
+  } finally {
+    if (originalConnectDescriptor) {
+      Object.defineProperty(Pool.prototype, 'connect', originalConnectDescriptor);
+    }
+  }
+});
+
 void test('recommendation migrations are present and idempotent runner executes all statements', async () => {
   const recommendationSql = MIGRATIONS.join('\n');
 

@@ -1317,7 +1317,18 @@ export function isMigrationUnlockError(error: unknown): error is MigrationUnlock
   return error instanceof MigrationUnlockError;
 }
 
-export async function createPool(databaseUrl: string): Promise<Pool> {
+export interface CreatePoolOptions {
+  /**
+   * Run schema migrations before returning (default true). One-off scripts that run beside the
+   * API and worker, which migrate on startup, pass false: migrating waits on their locks.
+   */
+  migrate?: boolean;
+}
+
+export async function createPool(
+  databaseUrl: string,
+  options: CreatePoolOptions = {}
+): Promise<Pool> {
   const pool = new Pool({
     connectionString: databaseUrl,
     max: 12,
@@ -1330,6 +1341,10 @@ export async function createPool(databaseUrl: string): Promise<Pool> {
       code: (error as { code?: unknown }).code ?? null,
     });
   });
+
+  if (options.migrate === false) {
+    return pool;
+  }
 
   const client = await pool.connect();
   let shouldDestroyClient = false;

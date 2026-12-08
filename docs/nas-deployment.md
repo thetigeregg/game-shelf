@@ -323,6 +323,7 @@ LaunchBox library (game copies):
 - After an intentional large removal in LaunchBox, the entry-drop guard keeps failing every scan until you run `npm run launchbox:report -- scan --force` once.
 - Check results with `npm run launchbox:report -- <summary | scan [--force] | list --view=<unmatched|review|launchboxOnly|fileMissing> | matches --game=<id>>` from `server/` (inside the container: `docker exec gameshelf-worker-general npm run launchbox:report -- summary`).
 - Confirm, reject, or undo a match with `npm run launchbox:report -- <confirm|reject|clear> --game=<igdbGameId> --platform=<igdbId> --entry=<launchboxGameId>` (ids come from `list --view=review` or `matches`).
+- The CLI skips schema migrations and relies on the worker having run them at startup, so run it only against a deployed, started stack.
 
 ROM files:
 

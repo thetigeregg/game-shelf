@@ -34,12 +34,12 @@ A copy from any source satisfies validation. A Vita game that isn't set up in Vi
 - **Copy**: evidence that a playable copy of a game exists in one place.
 - **Location**: where a copy lives, e.g. "PS Vita", "Nintendo 3DS", "PS5", or LaunchBox.
 - **Origin**: copies are either
-  - **automatic**: written by the server from a source scan (LaunchBox now, possibly PSN later), never edited by hand
+  - **automatic**: written by the server from a source scan (LaunchBox), never edited by hand
   - **manual**: added by the user on any device (real hardware, console libraries, anything without an automatic source)
 
 ### What counts as having a copy
 
-A game has a copy when it has at least one manual copy, or at least one automatic copy whose status is not `fileMissing`. Specifically:
+A game has a copy when it has at least one manual copy, or at least one automatic copy whose status is not `fileMissing`, unless its platform is manual-only (see below). Specifically:
 
 | Copy                                                 | Counts? |
 | ---------------------------------------------------- | ------- |
@@ -49,6 +49,18 @@ A game has a copy when it has at least one manual copy, or at least one automati
 | LaunchBox entry in a PC emulator (can't be verified) | Yes     |
 | LaunchBox entry marked hidden in LaunchBox           | Yes     |
 | LaunchBox entry whose NAS file is missing            | No      |
+| Any automatic copy on a manual-only platform         | No      |
+
+### Manual-only platforms
+
+For some platforms only one copy is the source of truth. For example, a Vita game counts as owned only if it's on the real PS Vita, not because it's set up in Vita3k. For these platforms, automatic copies are turned off:
+
+- A synced setting, `copyManualOnlyPlatformIgdbIds`, lists the platforms. Initial value: PS Vita (46), Nintendo 3DS (37), PSP (38), and Nintendo DS (20).
+- It applies to whole platform groups, so turning off 3DS also covers New 3DS, and DS also covers DSi.
+- Games on these platforms count as owned only through manual copies.
+- The LaunchBox scan still matches them and still writes `sourceCopies`. The game page shows those copies dimmed as "not counted", so turning a platform back on needs no rescan.
+- These platforms are left out of the LaunchBox validation lists (file missing, LaunchBox only, review), where they would only be noise.
+- The setting is edited in Settings next to copy locations. The client uses it to derive "has a copy", and the server reads it from the settings table for the validation lists.
 
 ## Payload fields
 
@@ -61,14 +73,13 @@ copies?: GameCopy[] | null;
 interface GameCopy {
   locationId: string; // id from the copy-locations setting
   addedAt: string; // ISO timestamp
-  note?: string | null; // e.g. "cartridge", "digital", "memory card"
 }
 
 /** Automatic copies. Server-owned: written only by source scans. */
 sourceCopies?: SourceCopy[] | null;
 
 interface SourceCopy {
-  source: 'launchbox'; // later possibly 'psn'
+  source: 'launchbox';
   kind: 'nas' | 'pc' | 'store';
   label: string; // display text, e.g. "LaunchBox", "Steam", "Vita3k"
   status: 'present' | 'installed' | 'owned' | 'unverified' | 'fileMissing';
@@ -94,7 +105,8 @@ interface CopyLocation {
 
 - `platformIgdbIds` limits which locations the UI offers for a game. For example, a PSP game offers "PS Vita" and "PSP" but not "Nintendo 3DS".
 - Deleting a location leaves copies that point at it. The UI shows them as "Unknown location" so nothing disappears silently.
-- Starting list: PS Vita, PSP, Nintendo 3DS, Nintendo DS, PS5 (PSN library). The user can edit it.
+- Starting list: PS Vita, PSP, Nintendo 3DS, Nintendo DS, PS5. The user can edit it.
+- Physical and digital copies are not distinguished.
 
 ## App
 
@@ -104,7 +116,7 @@ interface CopyLocation {
 - **Game list filter:** "Has a copy", "No known copy", and a filter per location (manual locations plus LaunchBox, storefronts, and PC emulators). Modeled on the compatibility filter in `game-list-filtering.ts`.
 - **Bulk actions:** in multi-select, "Add copy at…" and "Remove copy at…", reusing the bulk-tag modal pattern. This is the practical way to mark a whole Vita or 3DS library at once.
 - **Settings:**
-  - manage copy locations
+  - manage copy locations and manual-only platforms
   - open the validation and review page, structured like `/admin/discovery-matches`: source health and staleness, the validation lists, and LaunchBox match review
 - The feature is hidden behind a runtime feature flag until the server side is verified.
 
@@ -112,7 +124,7 @@ interface CopyLocation {
 
 | List                   | Contents                                                                 |
 | ---------------------- | ------------------------------------------------------------------------ |
-| No known copy          | Collection games without any manual copy or counting automatic copy      |
+| No known copy          | Collection games without any counting copy (manual-only rules applied)   |
 | LaunchBox file missing | Collection games whose only LaunchBox entries point at missing NAS files |
 | LaunchBox only         | LaunchBox entries not matched to any Game Shelf game                     |
 | Review                 | Suggested LaunchBox matches awaiting confirmation                        |
@@ -353,19 +365,12 @@ A CLI in `server/src/scripts/`, modeled on `compat-match-cli.ts`, prints the sam
 
 The scan is skipped entirely when the directory is not configured. Parsing needs an XML parser dependency (for example `fast-xml-parser`) in the server workspace.
 
-## Possible future sources
-
-These would add `SourceCopy` items with a new `source` value. Each needs research before it's committed to.
-
-- **PSN library:** unofficial PlayStation Network endpoints (authenticated with a manually supplied account token) can list purchased games and trophy titles. Open points: the API is unofficial and can break, tokens expire and must be renewed by hand, the purchase list may only cover PS4/PS5, and trophy titles show games played rather than owned.
-- **Handheld title lists:** homebrew tools on a Vita or 3DS can export installed titles. Digital titles only, it's a manual export, and it's niche, so manual copies come first.
-
 ## Phases
 
 1. **LaunchBox ingestion and matching (server)**: tables, `launchbox_scan` job and monitor, parser, platform resolution, shared alias groups, matcher, file checks, safety guard, CLI report, compose mount and env. Verify match rates in production with the CLI. No payload patching yet.
-2. **Copies on the game**: the `copies` and `sourceCopies` payload fields, the server-owned sync guard, `sourceCopies` patching from LaunchBox, the copy-locations setting, and the game detail "Copies" section with manual add and remove.
+2. **Copies on the game**: the `copies` and `sourceCopies` payload fields, the server-owned sync guard, `sourceCopies` patching from LaunchBox, the copy-locations and manual-only-platforms settings, and the game detail "Copies" section with manual add and remove.
 3. **Finding gaps**: game list filters, bulk add and remove copy, and the validation and review page with confirm, reject, and manual match.
-4. **Later, optional**: PSN source research, LaunchBox play count and play time, an "add to Game Shelf" flow for LaunchBox-only entries, and surfacing the `Broken` flag as an emulation note.
+4. **Later, optional**: LaunchBox play count and play time, an "add to Game Shelf" flow for LaunchBox-only entries, and surfacing the `Broken` flag as an emulation note.
 
 ## Prototype results (2026-12-06)
 
@@ -390,10 +395,9 @@ LaunchBox data sizes: the whole `Data` folder is about 21 MB, and a full parse t
 - Game Boy and Game Boy Color are separate platforms. So are TurboGrafx-16 and TurboGrafx-CD.
 - Storefront games count as copies whether installed or only owned.
 - Hidden LaunchBox entries count as copies.
+- PS Vita, 3DS, PSP, and DS are manual-only platforms: only a copy on the real hardware counts.
+- Physical and digital copies are not distinguished.
+- No other automatic sources (such as PSN) are planned.
+- The existing `Steam` tag is not migrated. It will be deleted by hand once this ships.
 - Game Shelf has a single user, so there's no special handling for people without LaunchBox beyond turning the source off.
 - Docs, comments, examples, and fixtures never contain real hosts, share names, or machine paths. Use placeholders such as `\\<nas-host>\<share>`.
-
-## Open questions
-
-- Should the existing `Steam` tag be migrated to manual copies, or left alone because LaunchBox already reports Steam ownership?
-- Should a manual copy record physical vs. digital as a structured field, or is the free-text `note` enough?

@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  compactMatchTitle,
+  launchboxMatchPairKey,
+  matchLaunchboxEntries,
+  normalizeMatchTitle,
+  type MatchableEntry,
+  type MatchableGame,
+} from './matching.js';
+
+function game(
+  igdbGameId: string,
+  platformIgdbId: number,
+  title: string,
+  extra: Partial<MatchableGame> = {}
+): MatchableGame {
+  return {
+    igdbGameId,
+    platformIgdbId,
+    title,
+    customTitle: null,
+    customPlatformIgdbId: null,
+    ...extra,
+  };
+}
+
+function entry(
+  id: string,
+  platformIgdbIds: number[],
+  title: string,
+  extra: Partial<MatchableEntry> = {}
+): MatchableEntry {
+  return { id, platformIgdbIds, title, alternateNames: [], applicationPath: '', ...extra };
+}
+
+void test('normalizeMatchTitle folds roman numerals, ampersands, and apostrophes', () => {
+  assert.equal(
+    normalizeMatchTitle('Shin Megami Tensei IV'),
+    normalizeMatchTitle('Shin Megami Tensei 4')
+  );
+  assert.equal(normalizeMatchTitle('Sonic & Knuckles'), 'sonic and knuckles');
+  assert.equal(normalizeMatchTitle("Bonk's Adventure"), 'bonks adventure');
+});
+
+void test('compactMatchTitle ignores romanization differences', () => {
+  const compact = (title: string) => compactMatchTitle(normalizeMatchTitle(title));
+  assert.equal(compact('Bushi Seiryuu-den'), compact('Bushi Seiryuuden'));
+  assert.equal(compact('Kami wo Tsugu Shoujo'), compact('Kami o Tsugu Shōjo'));
+  assert.equal(compact('Kondo ha Puzzle'), compact('Kondo wa Puzzle'));
+  assert.equal(compact('DJMax Portable'), compact('DJ Max Portable'));
+});
+
+void test('exact matches work across same-platform groups but not across separate platforms', () => {
+  const results = matchLaunchboxEntries(
+    [
+      game('1', 58, 'Gokujou Parodius'), // Super Famicom game
+      game('2', 22, 'Wario Land II'), // Game Boy Color game
+    ],
+    [entry('a', [19], 'Gokujou Parodius'), entry('b', [33], 'Wario Land II')]
+  );
+
+  assert.deepEqual(
+    results.map((r) => [r.igdbGameId, r.launchboxGameId, r.tier]),
+    [['1', 'a', 'exact']]
+  );
+});
+
+void test('every exact duplicate entry is matched, using the custom title and platform too', () => {
+  const results = matchLaunchboxEntries(
+    [game('1', 79, 'Original Title', { customTitle: 'Metal Slug', customPlatformIgdbId: 80 })],
+    [
+      entry('usa', [79], 'Metal Slug'),
+      entry('jp', [80], 'Other', { alternateNames: ['Metal Slug'] }),
+    ]
+  );
+
+  assert.deepEqual(results.map((r) => [r.launchboxGameId, r.tier, r.matchedVia]).sort(), [
+    ['jp', 'exact', 'alternateName'],
+    ['usa', 'exact', 'title'],
+  ]);
+});
+
+void test('romanization variants auto-match', () => {
+  const [result] = matchLaunchboxEntries(
+    [game('1', 33, 'Dragon Ball Z: Goku Gekitou-den')],
+    [entry('a', [33], 'Dragon Ball Z: Gokuu Gekitouden')]
+  );
+  assert.equal(result.tier, 'romanization');
+});
+
+void test('sequel numbers must agree for a fuzzy match', () => {
+  const results = matchLaunchboxEntries(
+    [game('1', 12, 'Castlevania: Lords of Shadow 2'), game('2', 12, 'Dead Rising 2')],
+    [
+      entry('a', [12], 'Castlevania: Lords of Shadow'),
+      entry('b', [12], 'Dead Rising'),
+      entry('c', [12], 'Dead Rising 2: Off the Record'),
+    ]
+  );
+
+  assert.deepEqual(
+    results.map((r) => [r.igdbGameId, r.launchboxGameId, r.tier]),
+    [['2', 'c', 'review']]
+  );
+});
+
+void test('a strong fuzzy match auto-matches and a subtitle prefix is only suggested', () => {
+  const results = matchLaunchboxEntries(
+    [game('1', 32, 'Cotton 2: Magical Night Dreams'), game('2', 7, 'Ehrgeiz')],
+    [
+      entry('a', [32], 'Magical Night Dreams: Cotton 2'),
+      entry('b', [7], 'Ehrgeiz: God Bless the Ring'),
+    ]
+  );
+
+  assert.deepEqual(
+    results.map((r) => [r.igdbGameId, r.tier]),
+    [
+      ['1', 'strong'],
+      ['2', 'review'],
+    ]
+  );
+  assert.equal(results[1].score, 0.6);
+});
+
+void test('file names are a fallback name source, URIs are not', () => {
+  const results = matchLaunchboxEntries(
+    [game('1', 4, 'Glover'), game('2', 6, 'rungameid')],
+    [
+      entry('a', [4], 'Wrongly Scraped', {
+        applicationPath: '\\\\nas-host\\share\\roms\\n64__pid-4\\Glover (USA).z64',
+      }),
+      entry('b', [6], 'Half-Life 2', { applicationPath: 'steam://rungameid' }),
+    ]
+  );
+
+  assert.deepEqual(
+    results.map((r) => [r.igdbGameId, r.launchboxGameId, r.matchedVia]),
+    [['1', 'a', 'fileName']]
+  );
+});
+
+void test('when games compete for one entry, the better claim keeps it and the other is demoted', () => {
+  const results = matchLaunchboxEntries(
+    [game('dkl1', 33, 'Donkey Kong Land'), game('dkl2', 33, 'Donkey Kong Land 2')],
+    [entry('a', [33], 'Donkey Kong Land 2', { alternateNames: ['Donkey Kong Land'] })]
+  );
+
+  assert.deepEqual(results.map((r) => [r.igdbGameId, r.tier, r.matchedVia]).sort(), [
+    ['dkl1', 'review', 'alternateName'],
+    ['dkl2', 'exact', 'title'],
+  ]);
+});
+
+void test('equal claims on one entry all keep their tier', () => {
+  const results = matchLaunchboxEntries(
+    [game('1', 46, 'Collection'), game('2', 46, 'Collection', { customTitle: null })],
+    [entry('a', [46], 'Collection')]
+  );
+  assert.deepEqual(
+    results.map((r) => r.tier),
+    ['exact', 'exact']
+  );
+});
+
+void test('rejected pairs are never suggested again', () => {
+  const games = [game('1', 8, 'Ico')];
+  const entries = [entry('a', [8], 'Ico')];
+
+  assert.equal(matchLaunchboxEntries(games, entries).length, 1);
+  assert.deepEqual(
+    matchLaunchboxEntries(games, entries, {
+      rejectedPairs: new Set([launchboxMatchPairKey('1', 8, 'a')]),
+    }),
+    []
+  );
+});
+
+void test('games on platforms without LaunchBox entries and weak matches stay unmatched', () => {
+  assert.deepEqual(
+    matchLaunchboxEntries(
+      [game('1', 167, 'Astro Bot'), game('2', 8, 'Ico')],
+      [entry('a', [8], 'Shadow of the Colossus')]
+    ),
+    []
+  );
+});

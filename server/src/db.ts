@@ -1236,6 +1236,69 @@ export const MIGRATIONS: string[] = [
       )
     );
   `,
+  // LaunchBox library snapshot, read from the synced Data/Platforms XML (docs/game-copies.md).
+  `
+  CREATE TABLE IF NOT EXISTS launchbox_entries (
+    launchbox_game_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    alternate_names TEXT[] NOT NULL DEFAULT '{}',
+    platform_name TEXT NOT NULL,
+    platform_igdb_ids INTEGER[] NOT NULL DEFAULT '{}',
+    application_path TEXT NOT NULL,
+    path_kind TEXT NOT NULL CHECK (path_kind IN ('nas', 'unmapped', 'store', 'pc', 'empty')),
+    file_exists BOOLEAN,
+    file_checked_at TIMESTAMPTZ,
+    installation_state TEXT,
+    source TEXT,
+    hidden BOOLEAN NOT NULL DEFAULT FALSE,
+    broken BOOLEAN NOT NULL DEFAULT FALSE,
+    launchbox_db_id INTEGER,
+    play_count INTEGER,
+    play_time_seconds INTEGER,
+    last_played_at TIMESTAMPTZ,
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    removed_at TIMESTAMPTZ
+  );
+  `,
+  // No foreign key on launchbox_game_id: manual decisions outlive removed entries.
+  `
+  CREATE TABLE IF NOT EXISTS launchbox_matches (
+    igdb_game_id TEXT NOT NULL,
+    platform_igdb_id INTEGER NOT NULL,
+    launchbox_game_id TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('auto', 'suggested', 'confirmed', 'rejected')),
+    tier TEXT NOT NULL CHECK (tier IN ('exact', 'romanization', 'strong', 'review', 'manual')),
+    score NUMERIC,
+    matched_via TEXT CHECK (matched_via IN ('title', 'alternateName', 'fileName', 'manual')),
+    matched_name TEXT,
+    matched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (igdb_game_id, platform_igdb_id, launchbox_game_id),
+    FOREIGN KEY (igdb_game_id, platform_igdb_id)
+      REFERENCES games(igdb_game_id, platform_igdb_id)
+      ON DELETE CASCADE
+  );
+  `,
+  `
+  CREATE INDEX IF NOT EXISTS launchbox_matches_entry_idx
+  ON launchbox_matches (launchbox_game_id);
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS launchbox_source_state (
+    id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    last_scan_at TIMESTAMPTZ,
+    last_scan_status TEXT CHECK (last_scan_status IN ('success', 'skipped', 'error')),
+    last_scan_error TEXT,
+    last_full_scan_at TIMESTAMPTZ,
+    files_fingerprint TEXT,
+    last_source_change_at TIMESTAMPTZ,
+    file_count INTEGER,
+    active_entry_count INTEGER,
+    matched_game_count INTEGER,
+    unknown_platform_names TEXT[] NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  `,
 ];
 
 export class MigrationUnlockError extends Error {

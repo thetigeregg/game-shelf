@@ -359,6 +359,7 @@ Scope note:
 - `MANUALS_DIR` (used by API and worker; default `/data/manuals` in Docker)
 - `ROMS_CATALOG_JOB_CONCURRENCY` (consumed by `worker-general`; default `1`)
 - `ROMS_DIR` (used by API and worker; default `/data/roms` in Docker)
+- `LAUNCHBOX_SCAN_ENABLED`, `LAUNCHBOX_PLATFORMS_DIR`, `LAUNCHBOX_PATH_MAP`, `LAUNCHBOX_SCAN_INTERVAL_MINUTES`, `LAUNCHBOX_MAX_ENTRY_DROP_RATIO`, `LAUNCHBOX_STALE_AFTER_DAYS` (consumed by `worker-general`; see `docs/game-copies.md`)
 
 Stale recovery behavior:
 

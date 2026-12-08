@@ -169,7 +169,7 @@ Unknown elements are ignored, so new LaunchBox fields don't break parsing.
 This follows the emulation-compatibility pattern (`server/src/emulation-compat/`): a background job ingests an external source and matches it to `games` rows. It records results in its own tables, then patches the game payload.
 
 ```
-Syncthing copy (NAS) ──ro mount──> worker: launchbox_scan job
+Syncthing copy (NAS) ──ro mount──> worker-general: launchbox_scan job
                                      ├─ parse XML → launchbox_entries (snapshot)
                                      ├─ check files → launchbox_entries.file_exists
                                      ├─ match → launchbox_matches
@@ -179,10 +179,10 @@ Syncthing copy (NAS) ──ro mount──> worker: launchbox_scan job
 
 ### Scheduling and change detection
 
-- A new background job type, `launchbox_scan`, with concurrency 1. A monitor enqueues it on an interval (`LAUNCHBOX_SCAN_INTERVAL_MINUTES`, default 15).
+- A background job type, `launchbox_scan`, with concurrency 1. When `LAUNCHBOX_SCAN_ENABLED` is on, `worker-general` enqueues it at startup and then every `LAUNCHBOX_SCAN_INTERVAL_MINUTES` (default 15), deduplicated so only one scan is pending.
 - The job builds a fingerprint of `Platforms/*.xml` (name, size, mtime). Syncthing artifacts are ignored: `*.sync-conflict-*`, `.syncthing.*.tmp`, `~syncthing~*`.
 - If the fingerprint is unchanged, the job skips parsing and matching. File-existence checks still run once a day, because ROM files can disappear without the XML changing.
-- Admins can force a full rescan from the API.
+- A full rescan can be forced with `npm run launchbox:report -- scan --force`, and later from the API.
 
 ### Snapshot semantics
 
@@ -199,6 +199,7 @@ A broken mount must not wipe every game's LaunchBox copies. The job aborts, keep
 - no platform XML files are found
 - any XML file fails to parse (Syncthing renames files atomically, so a half-written file indicates a real problem)
 - the active entry count drops by more than `LAUNCHBOX_MAX_ENTRY_DROP_RATIO` (default 0.5) compared with the last successful snapshot
+- a mapped folder from `LAUNCHBOX_PATH_MAP` is missing or empty (otherwise an unmounted ROM share would mark every NAS game as a missing file)
 
 ### Staleness
 
@@ -269,12 +270,14 @@ Each matched LaunchBox entry becomes one `SourceCopy` on the game:
 | `ApplicationPath`                                                          | `kind`  | `status`                                                     | `label`                         |
 | -------------------------------------------------------------------------- | ------- | ------------------------------------------------------------ | ------------------------------- |
 | Starts with a mapped NAS prefix                                            | `nas`   | `present` or `fileMissing` (`fs.stat`)                       | "LaunchBox"                     |
+| Network path (`\\host\share\…`) with no mapping                            | `nas`   | `unverified`                                                 | "LaunchBox"                     |
 | URI scheme (`steam://`, `com.epicgames.launcher://`, `amazon-games://`, …) | `store` | `installed` if `InstallationState = Installed`, else `owned` | `Source` (e.g. "Steam")         |
 | Relative or a local drive (PC emulators such as Vita3k, Xenia, Azahar)     | `pc`    | `unverified`                                                 | Emulator folder name, else "PC" |
 | Empty                                                                      | `pc`    | `unverified`                                                 | "PC"                            |
 
-- `fs.stat` handles both files and directories (e.g. PS3 game folders).
-- Prefix mapping comes from `LAUNCHBOX_PATH_MAP`, a `;`-separated list of `windowsPrefix=containerPath` pairs, e.g. `\\<nas-host>\<share>\roms=/data/roms`. Matching is case-insensitive, and backslashes become forward slashes. The ROM share is already mounted read-only at `/data/roms`, so most games need no new mount.
+- `fs.stat` handles both files and directories (e.g. PS3 game folders). A failed check other than "not found" (permissions, I/O) leaves the status unknown rather than `fileMissing`.
+- Prefix mapping comes from `LAUNCHBOX_PATH_MAP`, a `;`-separated list of `windowsPrefix=containerPath` pairs, e.g. `//<nas-host>/<share>/roms=/data/roms` (forward or back slashes). Matching is case-insensitive and stops at folder boundaries, and a path that escapes the mapped folder with `..` counts as unmapped. The ROM share is already mounted read-only at `/data/roms`, so most games need no new mount.
+- In `launchbox_entries.path_kind`, an unmapped network path is stored as `unmapped` (for example a second share that isn't mounted), so it's never reported as a missing file.
 - Identical copies on one game (same kind, label, and status) are collapsed into one.
 - Unmatched games get `sourceCopies` without LaunchBox items. `applyGamePayloadPatch` skips unchanged payloads, so after the first run (about 2,200 events) only real changes produce sync traffic.
 
@@ -288,7 +291,7 @@ CREATE TABLE IF NOT EXISTS launchbox_entries (
   platform_name TEXT NOT NULL,
   platform_igdb_ids INTEGER[] NOT NULL,        -- resolved, before grouping
   application_path TEXT NOT NULL,
-  path_kind TEXT NOT NULL CHECK (path_kind IN ('nas', 'store', 'pc', 'empty')),
+  path_kind TEXT NOT NULL CHECK (path_kind IN ('nas', 'unmapped', 'store', 'pc', 'empty')),
   file_exists BOOLEAN,                         -- NULL unless path_kind = 'nas'
   file_checked_at TIMESTAMPTZ,
   installation_state TEXT,
@@ -324,8 +327,10 @@ CREATE TABLE IF NOT EXISTS launchbox_source_state (
   last_scan_at TIMESTAMPTZ,
   last_scan_status TEXT CHECK (last_scan_status IN ('success', 'skipped', 'error')),
   last_scan_error TEXT,
+  last_full_scan_at TIMESTAMPTZ,
   files_fingerprint TEXT,
   last_source_change_at TIMESTAMPTZ,
+  file_count INTEGER,
   active_entry_count INTEGER,
   matched_game_count INTEGER,
   unknown_platform_names TEXT[] NOT NULL DEFAULT '{}',
@@ -350,20 +355,21 @@ All endpoints use the existing mutating-request authorization (bearer token or d
 | `DELETE` | `/v1/admin/launchbox/matches`                                                 | Remove a manual decision                             |
 | `POST`   | `/v1/admin/launchbox/scan`                                                    | Enqueue a forced `launchbox_scan` job                |
 
-A CLI in `server/src/scripts/`, modeled on `compat-match-cli.ts`, prints the same summary and lists for checking match quality in production before any UI exists.
+`npm run launchbox:report -- <summary | scan [--force] | list --view=<unmatched|review|launchboxOnly|fileMissing> [--platform=<igdbId>] [--limit=<n>]>` (`server/src/scripts/launchbox-cli.ts`) prints the summary and lists for checking match quality in production before any UI exists.
 
 ### Configuration
 
-| Variable                          | Default                     | Purpose                                                      |
-| --------------------------------- | --------------------------- | ------------------------------------------------------------ |
-| `LAUNCHBOX_PLATFORMS_HOST_DIR`    | unset (source off)          | Host path of the synced `Data/Platforms` directory (compose) |
-| `LAUNCHBOX_PLATFORMS_DIR`         | `/data/launchbox/platforms` | Container path                                               |
-| `LAUNCHBOX_PATH_MAP`              | unset                       | Windows prefix → container path pairs                        |
-| `LAUNCHBOX_SCAN_INTERVAL_MINUTES` | `15`                        | Scan interval                                                |
-| `LAUNCHBOX_MAX_ENTRY_DROP_RATIO`  | `0.5`                       | Safety guard threshold                                       |
-| `LAUNCHBOX_STALE_AFTER_DAYS`      | `7`                         | Staleness warning                                            |
+| Variable                          | Default                               | Purpose                                                      |
+| --------------------------------- | ------------------------------------- | ------------------------------------------------------------ |
+| `LAUNCHBOX_SCAN_ENABLED`          | `false`                               | Turns the scan on                                            |
+| `LAUNCHBOX_PLATFORMS_HOST_DIR`    | `<NAS_DATA_ROOT>/launchbox/platforms` | Host path of the synced `Data/Platforms` directory (compose) |
+| `LAUNCHBOX_PLATFORMS_DIR`         | `/data/launchbox/platforms`           | Container path                                               |
+| `LAUNCHBOX_PATH_MAP`              | unset                                 | Windows prefix → container path pairs                        |
+| `LAUNCHBOX_SCAN_INTERVAL_MINUTES` | `15`                                  | Scan interval                                                |
+| `LAUNCHBOX_MAX_ENTRY_DROP_RATIO`  | `0.5`                                 | Safety guard threshold                                       |
+| `LAUNCHBOX_STALE_AFTER_DAYS`      | `7`                                   | Staleness warning                                            |
 
-The scan is skipped entirely when the directory is not configured. Parsing needs an XML parser dependency (for example `fast-xml-parser`) in the server workspace.
+The scan doesn't run unless `LAUNCHBOX_SCAN_ENABLED` is on. XML is parsed with `fast-xml-parser` in the server workspace.
 
 ## Phases
 

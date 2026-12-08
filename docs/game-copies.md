@@ -1,0 +1,399 @@
+# Game Copies (Design)
+
+Status: design proposal, not yet implemented.
+
+## Goal
+
+For every Collection game, answer one question: **do I have a copy of this game somewhere?**
+
+A copy can live in many places:
+
+- **LaunchBox** on the gaming PC, which is the biggest single source:
+  - emulated games whose files are on the NAS
+  - games in PC emulators (Vita3k, Xenia, Azahar, …)
+  - storefront libraries imported into LaunchBox (Steam, GOG, Epic, Amazon, EA, Ubisoft)
+- **Real hardware**: games on a PS Vita, 3DS, DS, or PSP (cartridges, UMDs, memory cards, internal storage).
+- **Console libraries**: digital purchases such as the PSN library on a PS5.
+
+Game Shelf uses the answer to:
+
+- show where a game's copies are on the game detail page
+- filter the game list by "has a copy", "no known copy", or a specific location
+- list Collection games with no known copy (the backup-validation view), plus LaunchBox-specific problems: missing files, entries not in Game Shelf, and matches to review
+
+A copy from any source satisfies validation. A Vita game that isn't set up in Vita3k but is on the real Vita counts as owned.
+
+### Non-goals
+
+- Writing to LaunchBox, devices, or stores. Every automatic source is read-only.
+- Launching games from Game Shelf.
+- Syncing ratings, completion, or other user data back to any source.
+
+## Concepts
+
+- **Copy**: evidence that a playable copy of a game exists in one place.
+- **Location**: where a copy lives, e.g. "PS Vita", "Nintendo 3DS", "PS5", or LaunchBox.
+- **Origin**: copies are either
+  - **automatic**: written by the server from a source scan (LaunchBox now, possibly PSN later), never edited by hand
+  - **manual**: added by the user on any device (real hardware, console libraries, anything without an automatic source)
+
+### What counts as having a copy
+
+A game has a copy when it has at least one manual copy, or at least one automatic copy whose status is not `fileMissing`. Specifically:
+
+| Copy                                                 | Counts? |
+| ---------------------------------------------------- | ------- |
+| Manual copy at any location                          | Yes     |
+| LaunchBox entry with its file found on the NAS       | Yes     |
+| LaunchBox storefront entry, installed or only owned  | Yes     |
+| LaunchBox entry in a PC emulator (can't be verified) | Yes     |
+| LaunchBox entry marked hidden in LaunchBox           | Yes     |
+| LaunchBox entry whose NAS file is missing            | No      |
+
+## Payload fields
+
+Copies live on the game payload, so they sync to every device and the filters work offline.
+
+```ts
+/** Manual copies. Client-owned: edited on any device and synced like tags. */
+copies?: GameCopy[] | null;
+
+interface GameCopy {
+  locationId: string; // id from the copy-locations setting
+  addedAt: string; // ISO timestamp
+  note?: string | null; // e.g. "cartridge", "digital", "memory card"
+}
+
+/** Automatic copies. Server-owned: written only by source scans. */
+sourceCopies?: SourceCopy[] | null;
+
+interface SourceCopy {
+  source: 'launchbox'; // later possibly 'psn'
+  kind: 'nas' | 'pc' | 'store';
+  label: string; // display text, e.g. "LaunchBox", "Steam", "Vita3k"
+  status: 'present' | 'installed' | 'owned' | 'unverified' | 'fileMissing';
+}
+```
+
+- "Has a copy" is derived on the client from these two fields. It isn't stored.
+- `sourceCopies` is written through `applyGamePayloadPatch`, which also writes the `sync_events` row.
+- **Server-owned guard:** the sync upsert in `server/src/sync.ts` must always keep the server's `sourceCopies` and ignore the value a client sends. Otherwise a device pushing a stale payload would overwrite or clear it. This is stricter than the existing `compatStatus` rule, which keeps the server value only when the client sends `null`.
+
+### Copy locations
+
+Manual locations are a small user-managed list, stored as one synced setting (`copyLocations`):
+
+```ts
+interface CopyLocation {
+  id: string; // stable slug, e.g. "ps-vita"
+  name: string; // "PS Vita"
+  kind: 'hardware' | 'consoleLibrary' | 'other';
+  platformIgdbIds: number[]; // platforms this location can hold, e.g. PS Vita: Vita, PSP, PS1
+}
+```
+
+- `platformIgdbIds` limits which locations the UI offers for a game. For example, a PSP game offers "PS Vita" and "PSP" but not "Nintendo 3DS".
+- Deleting a location leaves copies that point at it. The UI shows them as "Unknown location" so nothing disappears silently.
+- Starting list: PS Vita, PSP, Nintendo 3DS, Nintendo DS, PS5 (PSN library). The user can edit it.
+
+## App
+
+- **Game detail, "Copies" section:**
+  - Automatic copies are shown read-only with their status, e.g. "LaunchBox · file found", "Steam · owned", "Vita3k · on PC".
+  - Manual copies are shown as chips, with add and remove actions limited to locations that fit the game's platform.
+- **Game list filter:** "Has a copy", "No known copy", and a filter per location (manual locations plus LaunchBox, storefronts, and PC emulators). Modeled on the compatibility filter in `game-list-filtering.ts`.
+- **Bulk actions:** in multi-select, "Add copy at…" and "Remove copy at…", reusing the bulk-tag modal pattern. This is the practical way to mark a whole Vita or 3DS library at once.
+- **Settings:**
+  - manage copy locations
+  - open the validation and review page, structured like `/admin/discovery-matches`: source health and staleness, the validation lists, and LaunchBox match review
+- The feature is hidden behind a runtime feature flag until the server side is verified.
+
+### Validation lists
+
+| List                   | Contents                                                                 |
+| ---------------------- | ------------------------------------------------------------------------ |
+| No known copy          | Collection games without any manual copy or counting automatic copy      |
+| LaunchBox file missing | Collection games whose only LaunchBox entries point at missing NAS files |
+| LaunchBox only         | LaunchBox entries not matched to any Game Shelf game                     |
+| Review                 | Suggested LaunchBox matches awaiting confirmation                        |
+
+The Wishlist is excluded from validation.
+
+## Source: LaunchBox
+
+LaunchBox runs on a Windows PC and has no web API. Its library lives in local XML files:
+
+- `LaunchBox/Data/Platforms/<Platform>.xml`: one file per platform. Each holds `<Game>` and `<AlternateName>` elements, plus elements the integration ignores (additional apps, saves, custom fields).
+
+The LaunchBox folder is backed up to the NAS with Syncthing. Game Shelf reads that synced copy through a **read-only bind mount of the `Data/Platforms` directory only**:
+
+```yaml
+- ${LAUNCHBOX_PLATFORMS_HOST_DIR}:/data/launchbox/platforms:ro
+```
+
+- Mount the directory, not individual files. Syncthing replaces a file by writing a temp file and renaming it, so a single-file bind mount keeps pointing at the old inode.
+- Mounting only `Platforms` keeps `Data/GamesDbAccount.json`, settings, and other unrelated data out of the containers.
+- `Platforms.xml` is not needed: every `<Game>` carries its platform name.
+
+### Fields used
+
+| XML element                                             | Use                                                                                                             |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `ID`                                                    | Stable LaunchBox game id (GUID). Key for entries and manual matches.                                            |
+| `Title`                                                 | Primary match name (LaunchBox database title, not the file name).                                               |
+| `AlternateName/Name` (joined on `AlternateName/GameID`) | Secondary match names (regional and Japanese titles).                                                           |
+| `Platform`                                              | LaunchBox platform name, resolved to IGDB platform ids.                                                         |
+| `ApplicationPath`                                       | File-existence check, `__pid-N` platform hint, file-name match fallback.                                        |
+| `InstallationState`                                     | `Installed`, `NotInstalled`, `Unknown`, `NeedsUpdating`: used for storefront games.                             |
+| `Source`                                                | Storefront name for imported games (Steam, GOG, Amazon Games, …). Used as the copy label.                       |
+| `Hide`                                                  | Stored for the review UI. Hidden entries still count as copies.                                                 |
+| `Broken`                                                | Stored only. Set manually by the user to mean "emulator runs this poorly". It is **not** a missing-file signal. |
+| `PlayCount`, `PlayTime`, `LastPlayedDate`               | Stored for a possible later phase (not displayed in v1).                                                        |
+
+Unknown elements are ignored, so new LaunchBox fields don't break parsing.
+
+### Pipeline
+
+This follows the emulation-compatibility pattern (`server/src/emulation-compat/`): a background job ingests an external source and matches it to `games` rows. It records results in its own tables, then patches the game payload.
+
+```
+Syncthing copy (NAS) ──ro mount──> worker: launchbox_scan job
+                                     ├─ parse XML → launchbox_entries (snapshot)
+                                     ├─ check files → launchbox_entries.file_exists
+                                     ├─ match → launchbox_matches
+                                     ├─ build copies → games.payload.sourceCopies (+ sync_events)
+                                     └─ launchbox_source_state (health, counts)
+```
+
+### Scheduling and change detection
+
+- A new background job type, `launchbox_scan`, with concurrency 1. A monitor enqueues it on an interval (`LAUNCHBOX_SCAN_INTERVAL_MINUTES`, default 15).
+- The job builds a fingerprint of `Platforms/*.xml` (name, size, mtime). Syncthing artifacts are ignored: `*.sync-conflict-*`, `.syncthing.*.tmp`, `~syncthing~*`.
+- If the fingerprint is unchanged, the job skips parsing and matching. File-existence checks still run once a day, because ROM files can disappear without the XML changing.
+- Admins can force a full rescan from the API.
+
+### Snapshot semantics
+
+Each successful scan is a full snapshot:
+
+- Entries in the snapshot are upserted.
+- Entries missing from the snapshot get `removed_at` set. They are soft-deleted so a manual match survives an entry briefly disappearing, for example during a LaunchBox re-import.
+
+### Safety guard
+
+A broken mount must not wipe every game's LaunchBox copies. The job aborts, keeps the previous snapshot, and records the error in `launchbox_source_state` when:
+
+- the directory is missing or unreadable
+- no platform XML files are found
+- any XML file fails to parse (Syncthing renames files atomically, so a half-written file indicates a real problem)
+- the active entry count drops by more than `LAUNCHBOX_MAX_ENTRY_DROP_RATIO` (default 0.5) compared with the last successful snapshot
+
+### Staleness
+
+`launchbox_source_state.last_source_change_at` records the newest XML mtime. The validation page shows it and warns when it is older than `LAUNCHBOX_STALE_AFTER_DAYS` (default 7), since a stalled Syncthing folder would otherwise go unnoticed.
+
+### Platform resolution
+
+Each LaunchBox entry resolves to a set of IGDB platform ids:
+
+1. A `__pid-N` segment in `ApplicationPath` (the existing ROM-folder convention parsed by `parsePlatformIdFromFolderName` in `server/src/roms.ts`).
+2. A static table mapping LaunchBox platform names to IGDB ids, e.g. `Sony Playstation 2 → 8`, `SNK Neo Geo MVS → 79`, `Windows → 6`, `Sega CD 32X → [78, 30]`.
+
+Unknown platform names are reported in `launchbox_source_state` instead of being silently dropped.
+
+#### Same-platform groups
+
+The same platform often exists as separate IGDB platforms and separate folders or LaunchBox platforms. Matching compares platform _groups_, not raw ids:
+
+- Existing `PLATFORM_ROM_ALIAS_TO_CANONICAL` aliases in `roms.ts`: Famicom (99) and Famicom Disk System (51) → NES (18), Super Famicom (58) → SNES (19), New 3DS (137) → 3DS (37), DSi (159) → DS (20), e-Reader (510) → GBA (24).
+- Additions: Neo Geo MVS (79) ↔ Neo Geo AES (80), WonderSwan (57) ↔ WonderSwan Color (123).
+- Deliberately **separate**: Game Boy (33) and Game Boy Color (22), and TurboGrafx-16 (86) and TurboGrafx-CD (150).
+
+The alias table should move to a shared module used by both the ROM catalog and LaunchBox matching, so the groups can't drift apart.
+
+### Matching
+
+Matching runs from the Collection toward LaunchBox: for each Collection game, find its LaunchBox entries within the same platform group. A game's platform ids are `platformIgdbId` plus `customPlatformIgdbId` when set. The game's names are `title` plus `customTitle` when set.
+
+#### Names and normalization
+
+- Entry names, in priority order: `Title`, then alternate names, then the `ApplicationPath` file name (non-URI paths only). When several candidates tie, the higher-priority name wins. Alternate names caused one-to-many collisions in the prototype: LaunchBox lists "Osu! Tatakae! Ouendan" as an alternate name of "Elite Beat Agents".
+- Base normalization reuses `normalizeRomTitle` and `scoreRomTitleMatch` from `roms.ts` (No-Intro and TOSEC tag stripping, region and disc noise, accents, token Jaccard plus trigram Dice).
+- Before normalizing: `&` → `and`, apostrophes removed, standalone roman numerals II–XVI → digits ("Shin Megami Tensei IV" = "4").
+- A romanization-insensitive compact form for an equality check: `wo`→`o`, `he`→`e`, `ha`→`wa`, `ou`/`oo`→`o`, `uu`→`u`, all spaces and hyphens removed. "Bushi Seiryuu-den" = "Bushi Seiryuuden" and "Kami wo Tsugu Shoujo" = "Kami o Tsugu Shōjo".
+
+#### Guards
+
+- **Sequel numbers must agree.** If the sets of numeric tokens differ (excluding 4-digit years), or the ordinals differ (1st/2nd/3rd), the fuzzy score is capped at 0.3. Without this, "Castlevania: Lords of Shadow 2" matched "Castlevania: Lords of Shadow" at 0.87.
+- **Subtitle prefix.** When one normalized name is a whole-word prefix of the other ("Ehrgeiz" vs "Ehrgeiz: God Bless the Ring"), the score is raised to at least the review threshold, never to auto-match.
+
+#### Tiers
+
+| Tier           | Rule                                   | Effect                        |
+| -------------- | -------------------------------------- | ----------------------------- |
+| `exact`        | Normalized names equal                 | Auto-match                    |
+| `romanization` | Compact forms equal                    | Auto-match                    |
+| `strong`       | Score ≥ 0.85, no guard tripped         | Auto-match                    |
+| `review`       | 0.6 ≤ score < 0.85, or subtitle prefix | Suggested; needs confirmation |
+| none           | Below 0.6                              | Unmatched                     |
+
+#### Manual decisions
+
+The user can confirm a suggestion, reject it, or pick any entry by hand. Decisions are stored with `state = confirmed` or `rejected` and are never overwritten by automatic runs. A rejected pair is not suggested again.
+
+#### Cardinality
+
+Matches are many-to-many:
+
+- **One game → several entries**: multi-disc sets, regional copies, duplicates, or the same game in an emulator and a storefront.
+- **One entry → several games**: bundles. The prototype found one "Assassin's Creed Chronicles" entry covering China, India and Russia, and "Fire Emblem Fates: Special Edition" covering all three Fates games.
+
+Automatic matching prefers one-to-one: when several games claim the same entry, the highest-priority, highest-scoring claim keeps it as `auto`, and the others drop to `review`. Many-to-one links come from manual confirmation.
+
+### From entries to copies
+
+Each matched LaunchBox entry becomes one `SourceCopy` on the game:
+
+| `ApplicationPath`                                                          | `kind`  | `status`                                                     | `label`                         |
+| -------------------------------------------------------------------------- | ------- | ------------------------------------------------------------ | ------------------------------- |
+| Starts with a mapped NAS prefix                                            | `nas`   | `present` or `fileMissing` (`fs.stat`)                       | "LaunchBox"                     |
+| URI scheme (`steam://`, `com.epicgames.launcher://`, `amazon-games://`, …) | `store` | `installed` if `InstallationState = Installed`, else `owned` | `Source` (e.g. "Steam")         |
+| Relative or a local drive (PC emulators such as Vita3k, Xenia, Azahar)     | `pc`    | `unverified`                                                 | Emulator folder name, else "PC" |
+| Empty                                                                      | `pc`    | `unverified`                                                 | "PC"                            |
+
+- `fs.stat` handles both files and directories (e.g. PS3 game folders).
+- Prefix mapping comes from `LAUNCHBOX_PATH_MAP`, a `;`-separated list of `windowsPrefix=containerPath` pairs, e.g. `\\<nas-host>\<share>\roms=/data/roms`. Matching is case-insensitive, and backslashes become forward slashes. The ROM share is already mounted read-only at `/data/roms`, so most games need no new mount.
+- Identical copies on one game (same kind, label, and status) are collapsed into one.
+- Unmatched games get `sourceCopies` without LaunchBox items. `applyGamePayloadPatch` skips unchanged payloads, so after the first run (about 2,200 events) only real changes produce sync traffic.
+
+### Data model
+
+```sql
+CREATE TABLE IF NOT EXISTS launchbox_entries (
+  launchbox_game_id TEXT PRIMARY KEY,          -- <ID> GUID
+  title TEXT NOT NULL,
+  alternate_names TEXT[] NOT NULL DEFAULT '{}',
+  platform_name TEXT NOT NULL,
+  platform_igdb_ids INTEGER[] NOT NULL,        -- resolved, before grouping
+  application_path TEXT NOT NULL,
+  path_kind TEXT NOT NULL CHECK (path_kind IN ('nas', 'store', 'pc', 'empty')),
+  file_exists BOOLEAN,                         -- NULL unless path_kind = 'nas'
+  file_checked_at TIMESTAMPTZ,
+  installation_state TEXT,
+  source TEXT,
+  hidden BOOLEAN NOT NULL DEFAULT FALSE,
+  broken BOOLEAN NOT NULL DEFAULT FALSE,
+  launchbox_db_id INTEGER,
+  play_count INTEGER,
+  play_time_seconds INTEGER,
+  last_played_at TIMESTAMPTZ,
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  removed_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS launchbox_matches (
+  igdb_game_id TEXT NOT NULL,
+  platform_igdb_id INTEGER NOT NULL,
+  launchbox_game_id TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('auto', 'suggested', 'confirmed', 'rejected')),
+  tier TEXT NOT NULL CHECK (tier IN ('exact', 'romanization', 'strong', 'review', 'manual')),
+  score NUMERIC,
+  matched_via TEXT CHECK (matched_via IN ('title', 'alternateName', 'fileName', 'manual')),
+  matched_name TEXT,
+  matched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (igdb_game_id, platform_igdb_id, launchbox_game_id),
+  FOREIGN KEY (igdb_game_id, platform_igdb_id)
+    REFERENCES games(igdb_game_id, platform_igdb_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS launchbox_source_state (
+  id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  last_scan_at TIMESTAMPTZ,
+  last_scan_status TEXT CHECK (last_scan_status IN ('success', 'skipped', 'error')),
+  last_scan_error TEXT,
+  files_fingerprint TEXT,
+  last_source_change_at TIMESTAMPTZ,
+  active_entry_count INTEGER,
+  matched_game_count INTEGER,
+  unknown_platform_names TEXT[] NOT NULL DEFAULT '{}',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+- `launchbox_matches.launchbox_game_id` intentionally has no foreign key, so manual decisions outlive soft-deleted or briefly missing entries.
+- Manual copies and copy locations need no tables: they live in the game payload and the settings table.
+- Schema changes go into the existing statement list in `server/src/db.ts`.
+
+### API
+
+All endpoints use the existing mutating-request authorization (bearer token or device write token), like Discovery Match Admin.
+
+| Method   | Path                                                                          | Purpose                                              |
+| -------- | ----------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET`    | `/v1/admin/copies/summary`                                                    | Source health, staleness, counts per status and tier |
+| `GET`    | `/v1/admin/copies/validation?view=noCopy\|fileMissing\|launchboxOnly\|review` | Validation lists (Collection only)                   |
+| `GET`    | `/v1/admin/launchbox/entries?search=&platform=`                               | Search entries for a manual match                    |
+| `POST`   | `/v1/admin/launchbox/matches`                                                 | Confirm, reject, or manually add a match             |
+| `DELETE` | `/v1/admin/launchbox/matches`                                                 | Remove a manual decision                             |
+| `POST`   | `/v1/admin/launchbox/scan`                                                    | Enqueue a forced `launchbox_scan` job                |
+
+A CLI in `server/src/scripts/`, modeled on `compat-match-cli.ts`, prints the same summary and lists for checking match quality in production before any UI exists.
+
+### Configuration
+
+| Variable                          | Default                     | Purpose                                                      |
+| --------------------------------- | --------------------------- | ------------------------------------------------------------ |
+| `LAUNCHBOX_PLATFORMS_HOST_DIR`    | unset (source off)          | Host path of the synced `Data/Platforms` directory (compose) |
+| `LAUNCHBOX_PLATFORMS_DIR`         | `/data/launchbox/platforms` | Container path                                               |
+| `LAUNCHBOX_PATH_MAP`              | unset                       | Windows prefix → container path pairs                        |
+| `LAUNCHBOX_SCAN_INTERVAL_MINUTES` | `15`                        | Scan interval                                                |
+| `LAUNCHBOX_MAX_ENTRY_DROP_RATIO`  | `0.5`                       | Safety guard threshold                                       |
+| `LAUNCHBOX_STALE_AFTER_DAYS`      | `7`                         | Staleness warning                                            |
+
+The scan is skipped entirely when the directory is not configured. Parsing needs an XML parser dependency (for example `fast-xml-parser`) in the server workspace.
+
+## Possible future sources
+
+These would add `SourceCopy` items with a new `source` value. Each needs research before it's committed to.
+
+- **PSN library:** unofficial PlayStation Network endpoints (authenticated with a manually supplied account token) can list purchased games and trophy titles. Open points: the API is unofficial and can break, tokens expire and must be renewed by hand, the purchase list may only cover PS4/PS5, and trophy titles show games played rather than owned.
+- **Handheld title lists:** homebrew tools on a Vita or 3DS can export installed titles. Digital titles only, it's a manual export, and it's niche, so manual copies come first.
+
+## Phases
+
+1. **LaunchBox ingestion and matching (server)**: tables, `launchbox_scan` job and monitor, parser, platform resolution, shared alias groups, matcher, file checks, safety guard, CLI report, compose mount and env. Verify match rates in production with the CLI. No payload patching yet.
+2. **Copies on the game**: the `copies` and `sourceCopies` payload fields, the server-owned sync guard, `sourceCopies` patching from LaunchBox, the copy-locations setting, and the game detail "Copies" section with manual add and remove.
+3. **Finding gaps**: game list filters, bulk add and remove copy, and the validation and review page with confirm, reject, and manual match.
+4. **Later, optional**: PSN source research, LaunchBox play count and play time, an "add to Game Shelf" flow for LaunchBox-only entries, and surfacing the `Broken` flag as an emulation note.
+
+## Prototype results (2026-12-06)
+
+A throwaway prototype ran the LaunchBox matching above against a real library: about 2,500 LaunchBox entries on 41 platforms, and a Collection of about 2,480 games. It reused the `roms.ts` scoring.
+
+| Result                                                             | Games                                             |
+| ------------------------------------------------------------------ | ------------------------------------------------- |
+| Collection games on platforms LaunchBox doesn't have (PS4, PS5, …) | 61                                                |
+| Auto-matched (exact 2,152 / romanization 24 / strong 3)            | 2,179 (90% of the 2,422 matchable)                |
+| Review                                                             | 52 (2%)                                           |
+| Unmatched                                                          | 191 (8%), mostly real gaps (Xbox 360, Switch, PC) |
+| LaunchBox entries not matched to any Collection game               | 285 (about 105 are storefront imports)            |
+
+The review tier was mostly editions and expansions ("GOTY", "Ultimate", "Remastered", "Half-Life 2" episodes), which is what one-time manual confirmation is for. Romanization matching recovered 24 games with no observed false positives.
+
+The unmatched Switch games, and the PS4 and PS5 games on platforms LaunchBox doesn't have, are exactly what manual copies are for: they live on real hardware or in a console library rather than in LaunchBox.
+
+LaunchBox data sizes: the whole `Data` folder is about 21 MB, and a full parse takes well under a second. Matching all pairs naively took about 18 s in the prototype. Production should pre-normalize names once per scan and index candidates by platform group and token.
+
+## Decisions
+
+- Game Boy and Game Boy Color are separate platforms. So are TurboGrafx-16 and TurboGrafx-CD.
+- Storefront games count as copies whether installed or only owned.
+- Hidden LaunchBox entries count as copies.
+- Game Shelf has a single user, so there's no special handling for people without LaunchBox beyond turning the source off.
+- Docs, comments, examples, and fixtures never contain real hosts, share names, or machine paths. Use placeholders such as `\\<nas-host>\<share>`.
+
+## Open questions
+
+- Should the existing `Steam` tag be migrated to manual copies, or left alone because LaunchBox already reports Steam ownership?
+- Should a manual copy record physical vs. digital as a structured field, or is the free-text `note` enough?

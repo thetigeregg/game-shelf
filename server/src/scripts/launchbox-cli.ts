@@ -231,7 +231,8 @@ async function runMatches(pool: Pool, flags: Flags): Promise<void> {
 
 async function main(): Promise<void> {
   const { command, flags } = parseArgs(process.argv.slice(2));
-  const pool = await createPool(config.postgresUrl);
+  // The worker this runs in has already migrated; migrating again waits ~a minute on its locks.
+  const pool = await createPool(config.postgresUrl, { migrate: false });
 
   try {
     switch (command) {

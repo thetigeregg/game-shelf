@@ -42,6 +42,8 @@ export interface LaunchboxMatchOptions {
 
 export const STRONG_MATCH_THRESHOLD = 0.85;
 export const REVIEW_MATCH_THRESHOLD = 0.6;
+/** Score for the same game in another edition ("Fallout 3" vs "… Game of the Year Edition"). */
+export const EDITION_MATCH_SCORE = 0.9;
 /** Fuzzy score cap when sequel numbers or ordinals disagree ("Lords of Shadow" vs "… 2"). */
 const NUMBER_CLASH_SCORE_CAP = 0.3;
 const MIN_PREFIX_LENGTH = 4;
@@ -71,6 +73,29 @@ const ROMAN_NUMERALS: Record<string, string> = {
   xv: '15',
   xvi: '16',
 };
+/**
+ * Trailing edition words, on normalized titles (where "the" and "ver." are already gone). A title
+ * minus these is the same game: owning any edition counts as owning the game.
+ */
+const EDITION_SUFFIX_PATTERN = new RegExp(
+  ' (?:' +
+    [
+      '(?:game of year|goty|complete|definitive|legendary|deluxe|digital deluxe|special|' +
+        'collectors|anniversary|enhanced|gold|premium|international|prepare to die|platinum|' +
+        'ultimate|remastered|hd|limited|standard|extended|royal|landmark) (?:edition|version)',
+      'game of year',
+      'goty',
+      'hd remaster(?:ed)?',
+      'remaster(?:ed)?',
+      'hd',
+      'complete story',
+      'complete',
+      'directors cut',
+      'dual shock',
+      'international',
+    ].join('|') +
+    ')$'
+);
 const ORDINAL_PATTERN = /\b(1st|2nd|3rd|first|second|third)\b/;
 const URI_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
 
@@ -84,6 +109,9 @@ interface PreparedName {
   /** The name with a lone "x" or "v" kept as a letter ("Mega Man X" is not "Mega Man 10"). */
   literal: string;
   literalCompact: string;
+  /** The name without trailing edition words; equals `normalized` when it has none. */
+  base: string;
+  literalBase: string;
   features: RomTitleFeatures;
 }
 
@@ -131,14 +159,17 @@ export function normalizeMatchTitle(title: string, keepLoneLetters = false): str
  * long vowels (ou, oo, uu), spaces and hyphens. "Seiryuu-den" = "Seiryuden".
  */
 export function compactMatchTitle(normalized: string): string {
-  return ` ${normalized} `
-    .replace(/ wo /g, ' o ')
-    .replace(/ he /g, ' e ')
-    .replace(/ ha /g, ' wa ')
-    .replace(/ou/g, 'o')
-    .replace(/oo/g, 'o')
-    .replace(/uu/g, 'u')
-    .replace(/\s+/g, '');
+  return (
+    ` ${normalized} `
+      .replace(/ wo /g, ' o ')
+      // normalizeRomTitle drops a lone "e" (a region code), so drop the "he" particle as well.
+      .replace(/ he /g, ' ')
+      .replace(/ ha /g, ' wa ')
+      .replace(/ou/g, 'o')
+      .replace(/oo/g, 'o')
+      .replace(/uu/g, 'u')
+      .replace(/\s+/g, '')
+  );
 }
 
 function numberSignature(normalized: string): string {
@@ -163,8 +194,21 @@ function prepareName(via: LaunchboxMatchedVia, text: string): PreparedName | nul
     ordinal: ORDINAL_PATTERN.exec(normalized)?.[1] ?? null,
     literal,
     literalCompact: compactMatchTitle(literal),
+    base: stripEditionSuffix(normalized),
+    literalBase: stripEditionSuffix(literal),
     features: buildRomTitleFeatures(normalized),
   };
+}
+
+export function stripEditionSuffix(normalized: string): string {
+  let base = normalized;
+  for (;;) {
+    const next = base.replace(EDITION_SUFFIX_PATTERN, '');
+    if (next === base || next.length < MIN_PREFIX_LENGTH) {
+      return base;
+    }
+    base = next;
+  }
 }
 
 function fileNameOf(applicationPath: string): string {
@@ -232,6 +276,7 @@ class LaunchboxEntryIndex {
   private readonly entriesByGroup = new Map<number, PreparedEntry[]>();
   private readonly exact = new Map<string, Array<{ entry: PreparedEntry; name: PreparedName }>>();
   private readonly compact = new Map<string, Array<{ entry: PreparedEntry; name: PreparedName }>>();
+  private readonly base = new Map<string, Array<{ entry: PreparedEntry; name: PreparedName }>>();
 
   constructor(entries: readonly MatchableEntry[]) {
     for (const raw of entries) {
@@ -244,6 +289,7 @@ class LaunchboxEntryIndex {
         for (const name of entry.names) {
           pushToMap(this.exact, `${String(group)}|${name.normalized}`, { entry, name });
           pushToMap(this.compact, `${String(group)}|${name.compact}`, { entry, name });
+          pushToMap(this.base, `${String(group)}|${name.base}`, { entry, name });
         }
       }
     }
@@ -259,6 +305,10 @@ class LaunchboxEntryIndex {
 
   compactMatches(group: number, name: PreparedName) {
     return this.compact.get(`${String(group)}|${name.compact}`) ?? [];
+  }
+
+  editionMatches(group: number, name: PreparedName) {
+    return this.base.get(`${String(group)}|${name.base}`) ?? [];
   }
 }
 
@@ -327,6 +377,30 @@ function findClaims(
     return [...claims.values()];
   }
 
+  // Same game in another edition: every such entry, like exact matches.
+  for (const group of groups) {
+    for (const gameName of gameNames) {
+      for (const { entry, name } of index.editionMatches(group, gameName)) {
+        if (
+          !isRejected(entry.id) &&
+          name.normalized !== gameName.normalized &&
+          name.literalBase === gameName.literalBase
+        ) {
+          keepBetterClaim(claims, {
+            entryId: entry.id,
+            tier: 'strong',
+            score: EDITION_MATCH_SCORE,
+            via: name.via,
+            name: name.text,
+          });
+        }
+      }
+    }
+  }
+  if (claims.size > 0) {
+    return [...claims.values()];
+  }
+
   // No exact match: suggest the single best fuzzy candidate.
   let best: Claim | null = null;
   for (const group of groups) {
@@ -361,7 +435,9 @@ function findClaims(
  * Matches Collection games to LaunchBox entries within the same platform group.
  *
  * Exact and romanization matches return every matching entry (duplicates, regional copies).
- * Otherwise the best fuzzy candidate is returned as `strong` or `review`. When several games
+ * Failing those, every entry that is the same game in another edition is a `strong` match.
+ * Otherwise the best fuzzy candidate is returned as `strong` or `review`. A game with an
+ * automatic match gets no `review` suggestions. When several games
  * claim one entry automatically, only the best claim keeps its tier and the others drop to
  * `review`. Equal claims all keep their tier.
  */
@@ -387,7 +463,7 @@ export function matchLaunchboxEntries(
     }
   }
 
-  return results.map(({ game, claim }) => {
+  const candidates = results.map(({ game, claim }): LaunchboxMatchCandidate => {
     const best = bestAutoClaimByEntry.get(claim.entryId);
     const demote = claim.tier !== 'review' && best && compareClaims(claim, best) > 0;
     return {
@@ -400,4 +476,17 @@ export function matchLaunchboxEntries(
       matchedName: claim.name,
     };
   });
+
+  // A game that already has an automatic match needs no extra suggestions (for example two
+  // entries that list each other's titles as alternate names).
+  const autoMatchedGames = new Set(
+    candidates
+      .filter((candidate) => candidate.tier !== 'review')
+      .map((candidate) => `${candidate.igdbGameId}::${String(candidate.platformIgdbId)}`)
+  );
+  return candidates.filter(
+    (candidate) =>
+      candidate.tier !== 'review' ||
+      !autoMatchedGames.has(`${candidate.igdbGameId}::${String(candidate.platformIgdbId)}`)
+  );
 }

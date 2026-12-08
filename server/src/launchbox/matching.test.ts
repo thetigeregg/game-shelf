@@ -5,6 +5,7 @@ import {
   launchboxMatchPairKey,
   matchLaunchboxEntries,
   normalizeMatchTitle,
+  stripEditionSuffix,
   type MatchableEntry,
   type MatchableGame,
 } from './matching.js';
@@ -49,6 +50,8 @@ void test('compactMatchTitle ignores romanization differences', () => {
   assert.equal(compact('Kami wo Tsugu Shoujo'), compact('Kami o Tsugu Shōjo'));
   assert.equal(compact('Kondo ha Puzzle'), compact('Kondo wa Puzzle'));
   assert.equal(compact('DJMax Portable'), compact('DJ Max Portable'));
+  assert.equal(compact('Shaman King: Asu he no Ishi'), compact('Shaman King: Asu e no Ishi'));
+  assert.notEqual(compact('He-Man: Power of Grayskull'), compact('Man: Power of Grayskull'));
 });
 
 void test('exact matches work across same-platform groups but not across separate platforms', () => {
@@ -198,5 +201,72 @@ void test('a lone X or V only suggests a match against a digit', () => {
       ['mmx', 'mm10', 'review'],
       ['ff10', 'ffx', 'exact'],
     ]
+  );
+});
+
+void test('stripEditionSuffix removes trailing edition words only', () => {
+  const base = (title: string) => stripEditionSuffix(normalizeMatchTitle(title));
+  assert.equal(base('Fallout 3: Game of the Year Edition'), 'fallout 3');
+  assert.equal(base('Batman: Arkham Asylum Game of the Year Edition'), 'batman arkham asylum');
+  assert.equal(base('Dark Souls: Prepare to Die Edition'), 'dark souls');
+  assert.equal(base('Grim Fandango Remastered'), 'grim fandango');
+  assert.equal(base('Resident Evil 2: Dual Shock Ver.'), 'resident evil 2');
+  assert.equal(base('Trine 2: Complete Story'), 'trine 2');
+  assert.equal(base('Dead or Alive 5 Ultimate'), 'dead or alive 5 ultimate');
+  assert.equal(base('Complete'), 'complete');
+});
+
+void test('another edition of the same game auto-matches as strong', () => {
+  const results = matchLaunchboxEntries(
+    [
+      game('fo3', 6, 'Fallout 3'),
+      game('re2', 7, 'Resident Evil 2'),
+      game('dr2', 12, 'Dead Rising 2'),
+      game('mmx', 6, 'Mega Man X Complete'),
+    ],
+    [
+      entry('fo3goty', [6], 'Fallout 3: Game of the Year Edition'),
+      entry('re2ds', [7], 'Resident Evil 2: Dual Shock Ver.'),
+      entry('dr2otr', [12], 'Dead Rising 2: Off the Record'),
+      entry('mm10', [6], 'Mega Man 10'),
+    ]
+  );
+  assert.deepEqual(
+    results.map((r) => [r.igdbGameId, r.launchboxGameId, r.tier]),
+    [
+      ['fo3', 'fo3goty', 'strong'],
+      ['re2', 're2ds', 'strong'],
+      ['dr2', 'dr2otr', 'review'], // a different game, not an edition
+      ['mmx', 'mm10', 'review'], // a lone X is not 10
+    ]
+  );
+  assert.equal(results[0].score, 0.9);
+});
+
+void test('a game with an automatic match gets no extra suggestions', () => {
+  const results = matchLaunchboxEntries(
+    [game('eba', 20, 'Elite Beat Agents'), game('ouendan', 20, 'Osu! Tatakae! Ouendan')],
+    [
+      entry('a', [20], 'Elite Beat Agents', { alternateNames: ['Osu! Tatakae! Ouendan'] }),
+      entry('b', [20], 'Osu! Tatakae! Ouendan', { alternateNames: ['Elite Beat Agents'] }),
+    ]
+  );
+  assert.deepEqual(
+    results.map((r) => [r.igdbGameId, r.launchboxGameId, r.tier]),
+    [
+      ['eba', 'a', 'exact'],
+      ['ouendan', 'b', 'exact'],
+    ]
+  );
+});
+
+void test('a lone-X review claim does not hide a real edition match', () => {
+  const results = matchLaunchboxEntries(
+    [game('ffx', 8, 'Final Fantasy X')],
+    [entry('ff10', [8], 'Final Fantasy 10'), entry('ffxi', [8], 'Final Fantasy X International')]
+  );
+  assert.deepEqual(
+    results.map((r) => [r.launchboxGameId, r.tier]),
+    [['ffxi', 'strong']]
   );
 });

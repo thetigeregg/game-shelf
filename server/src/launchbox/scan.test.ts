@@ -236,6 +236,11 @@ void test('runLaunchboxScan snapshots entries, checks files, and stores matches'
   const transaction = pool.queries.map((query) => query.sql.trim().split(/\s+/)[0]);
   assert.ok(transaction.includes('BEGIN'));
   assert.equal(pool.sqlMatching(/pg_advisory_xact_lock/).length, 1);
+  const lockIndex = pool.queries.findIndex((query) => query.sql.includes('pg_advisory_xact_lock'));
+  const decisionsIndex = pool.queries.findIndex((query) =>
+    query.sql.includes("state IN ('confirmed', 'rejected')")
+  );
+  assert.ok(decisionsIndex > lockIndex, 'decisions are read under the scan lock');
   assert.ok(transaction.includes('COMMIT'));
   assert.equal(pool.released, 1);
 

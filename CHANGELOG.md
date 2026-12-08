@@ -4536,3 +4536,7 @@
 ## v1.112.2 - 2026-12-08
 
 - f30f979e fix(launchbox): skip migrations in the LaunchBox CLI (#748)
+
+## v1.112.3 - 2026-12-08
+
+- bbb8a5f2 fix(ios): stop tracking the Capacitor SPM symlink (#749)

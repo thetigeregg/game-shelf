@@ -527,5 +527,17 @@ issues` and rewrites each plugin's `Package.swift` **inside `node_modules`** to 
 - **`tar`:** audit fix moved `tar` from 7.5.22 to 7.5.24, which closes one alert. The rest need
   tar 8, and `@capacitor/cli` 9 still depends on `tar ^7.5.3`, so they stay open. They would need an
   `overrides` entry, which is your decision.
+- **Status bar under SwiftUI (checked after code review):** Capacitor 9 forwards orientation from
+  the hosting controller but has no explicit status bar forward, which raised the worry that
+  `StatusBar.setStyle` stops working. It doesn't: with `plugins.StatusBar.style: 'DARK'` set
+  temporarily in the synced `ios/App/App/capacitor.config.json`, the simulator showed white status
+  bar text. A quick way to recheck in another repo: edit that gitignored file, build, take a
+  screenshot, then run `npx cap copy ios`.
+- **Cold-launch links:** the empty `SceneDelegate` plus `configurationForConnecting` is the
+  official Capacitor 9 template, and `SceneDelegateProxy` holds link deliveries until the bridge
+  view appears. Code review flagged it anyway. It is verified only on a device (step 8, cold and
+  warm).
+- **`--url` with IPv6:** `cap run` validates `--url` with `new URL()`, so an IPv6 `IOS_LAN_HOST`
+  must be bracketed. `buildDevServerUrl` in `scripts/run-ios.mjs` handles this.
 - **Docs:** `docs/ios-multi-environment.md` described `cap run --live-reload`, and was updated to
   `--url`.

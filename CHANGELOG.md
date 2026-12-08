@@ -4528,3 +4528,7 @@
 ## v1.112.0 - 2026-12-08
 
 - 57778894 feat(launchbox): match editions and add review decisions CLI (#746)
+
+## v1.112.1 - 2026-12-08
+
+- bec6032b build(ios): upgrade to Capacitor 9 (#747)

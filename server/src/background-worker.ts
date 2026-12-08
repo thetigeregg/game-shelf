@@ -17,6 +17,7 @@ import { processQueuedIgdbCacheRevalidation } from './igdb-cache.js';
 import { processQueuedHltbCacheRevalidation } from './hltb-cache.js';
 import { processQueuedManualsCatalogRefresh } from './manuals.js';
 import { processQueuedRomsCatalogRefresh } from './roms.js';
+import { LAUNCHBOX_SCAN_DEDUPE_KEY, processQueuedLaunchboxScan } from './launchbox/job.js';
 import { processQueuedMetacriticCacheRevalidation } from './metacritic-cache.js';
 import { processQueuedMobyGamesCacheRevalidation } from './mobygames-cache.js';
 import {
@@ -408,6 +409,7 @@ async function main(): Promise<void> {
   let queueStatsTimer: ReturnType<typeof setInterval> | null = null;
   let staleJobRecoveryTimer: ReturnType<typeof setInterval> | null = null;
   let pricingRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  let launchboxScanTimer: ReturnType<typeof setInterval> | null = null;
   let scraperHealthCheckStartupTimer: ReturnType<typeof setTimeout> | null = null;
   let scraperHealthCheckTimer: ReturnType<typeof setInterval> | null = null;
   let scraperHealthCheckRunning = false;
@@ -454,6 +456,10 @@ async function main(): Promise<void> {
     if (pricingRefreshTimer) {
       clearInterval(pricingRefreshTimer);
       pricingRefreshTimer = null;
+    }
+    if (launchboxScanTimer) {
+      clearInterval(launchboxScanTimer);
+      launchboxScanTimer = null;
     }
     if (scraperHealthCheckStartupTimer) {
       clearTimeout(scraperHealthCheckStartupTimer);
@@ -650,6 +656,32 @@ async function main(): Promise<void> {
       });
     } catch (error) {
       console.error('[background-worker] popularity_ingest_enqueue_failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
+  const scheduleLaunchboxScanJob = async (): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    try {
+      const enqueueResult = await jobs.enqueue({
+        jobType: 'launchbox_scan',
+        dedupeKey: LAUNCHBOX_SCAN_DEDUPE_KEY,
+        payload: {
+          requestedAt: new Date().toISOString(),
+          requestedBy: 'background-worker',
+        },
+        priority: 110,
+        // The next interval retries; a failed scan has already kept the previous snapshot.
+        maxAttempts: 1,
+      });
+      if (!enqueueResult.deduped) {
+        console.info('[background-worker] launchbox_scan_enqueue', { jobId: enqueueResult.jobId });
+      }
+    } catch (error) {
+      console.error('[background-worker] launchbox_scan_enqueue_failed', {
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -1212,6 +1244,10 @@ async function main(): Promise<void> {
         const summary = await processQueuedRomsCatalogRefresh(pool, config.romsDir);
         return { summary };
       }
+      case 'launchbox_scan': {
+        const summary = await processQueuedLaunchboxScan(pool, job.payload);
+        return { summary };
+      }
       default: {
         const unknownType: never = job.jobType;
         throw new Error(`Unsupported job type: ${String(unknownType)}`);
@@ -1343,6 +1379,17 @@ async function main(): Promise<void> {
     startConsumers('nintendo_eshop_price_revalidate', cacheRevalidationConcurrency);
     startConsumers('manuals_catalog_refresh', manualsCatalogConcurrency);
     startConsumers('roms_catalog_refresh', romsCatalogConcurrency);
+    if (config.launchboxScanEnabled) {
+      // One scan at a time: it replaces the whole snapshot.
+      startConsumers('launchbox_scan', 1);
+      void scheduleLaunchboxScanJob();
+      launchboxScanTimer = setInterval(
+        () => {
+          void scheduleLaunchboxScanJob();
+        },
+        Math.max(1, config.launchboxScanIntervalMinutes) * 60 * 1000
+      );
+    }
 
     void runRecommendationSchedulerTick();
     recommendationSchedulerTimer = setInterval(() => {
@@ -1440,6 +1487,8 @@ async function main(): Promise<void> {
     cacheRevalidationConcurrency,
     manualsCatalogConcurrency,
     romsCatalogConcurrency,
+    launchboxScanEnabled: config.launchboxScanEnabled,
+    launchboxScanIntervalMinutes: config.launchboxScanIntervalMinutes,
     metadataEnabled: config.igdbMetadataEnrichEnabled,
     popularityIngestEnabled: config.popularityIngestEnabled,
     popularityIngestIntervalMinutes,

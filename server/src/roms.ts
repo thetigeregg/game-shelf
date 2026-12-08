@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Pool } from 'pg';
+import { buildEquivalentPlatformIds } from './platform-groups.js';
 import { applyRouteRateLimit } from './rate-limit.js';
 
 const ROM_SCAN_CACHE_TTL_MS = 60_000;
@@ -149,15 +150,6 @@ const NOINTRO_LANGUAGE_CODES = new Set([
   'uk',
   'zh',
 ]);
-const PLATFORM_ROM_ALIAS_TO_CANONICAL: Record<number, number> = {
-  99: 18,
-  51: 18,
-  58: 19,
-  137: 37,
-  159: 20,
-  510: 24,
-};
-
 interface RomCatalogEntry {
   platformIgdbId: number;
   fileName: string;
@@ -456,24 +448,44 @@ export function parseRomFileName(fileName: string): ParsedRomFileName {
   };
 }
 
-export function scoreRomTitleMatch(queryTitle: string, candidateTitle: string): number {
-  const normalizedQuery = normalizeRomTitle(queryTitle);
-  const normalizedCandidate = normalizeRomTitle(candidateTitle);
+export interface RomTitleFeatures {
+  normalized: string;
+  tokens: string[];
+  trigrams: Set<string>;
+}
 
-  if (!normalizedQuery || !normalizedCandidate) {
+/** Precomputes what `scoreRomTitleFeatures` needs from an already-normalized title. */
+export function buildRomTitleFeatures(normalizedTitle: string): RomTitleFeatures {
+  return {
+    normalized: normalizedTitle,
+    tokens: normalizedTitle.split(' ').filter(Boolean),
+    trigrams: buildTrigrams(normalizedTitle),
+  };
+}
+
+export function scoreRomTitleMatch(queryTitle: string, candidateTitle: string): number {
+  return scoreRomTitleFeatures(
+    buildRomTitleFeatures(normalizeRomTitle(queryTitle)),
+    buildRomTitleFeatures(normalizeRomTitle(candidateTitle))
+  );
+}
+
+/** Same score as `scoreRomTitleMatch`, for callers that compare many precomputed titles. */
+export function scoreRomTitleFeatures(
+  query: RomTitleFeatures,
+  candidate: RomTitleFeatures
+): number {
+  if (!query.normalized || !candidate.normalized) {
     return 0;
   }
 
-  const queryTokens = normalizedQuery.split(' ').filter(Boolean);
-  const candidateTokens = normalizedCandidate.split(' ').filter(Boolean);
+  const queryTokens = query.tokens;
+  const candidateTokens = candidate.tokens;
   const tokenScore = calculateTokenJaccard(queryTokens, candidateTokens);
-  const trigramScore = calculateTrigramDice(
-    buildTrigrams(normalizedQuery),
-    buildTrigrams(normalizedCandidate)
-  );
+  const trigramScore = calculateTrigramDice(query.trigrams, candidate.trigrams);
   let score = tokenScore * 0.6 + trigramScore * 0.4;
 
-  if (normalizedQuery === normalizedCandidate) {
+  if (query.normalized === candidate.normalized) {
     score += 0.08;
   }
 
@@ -524,7 +536,7 @@ export function registerRomRoutes(app: FastifyInstance, options: RegisterRomRout
         return;
       }
 
-      const equivalentPlatformIds = buildEquivalentRomPlatformIds(platformIgdbId);
+      const equivalentPlatformIds = buildEquivalentPlatformIds(platformIgdbId);
       const platformEntries = catalog.entries.filter((entry) =>
         equivalentPlatformIds.has(entry.platformIgdbId)
       );
@@ -622,7 +634,7 @@ export function registerRomRoutes(app: FastifyInstance, options: RegisterRomRout
         return;
       }
 
-      const equivalentPlatformIds = buildEquivalentRomPlatformIds(platformIgdbId);
+      const equivalentPlatformIds = buildEquivalentPlatformIds(platformIgdbId);
       const platformEntries = catalog.entries.filter((entry) =>
         equivalentPlatformIds.has(entry.platformIgdbId)
       );
@@ -1195,24 +1207,6 @@ function parsePositiveInteger(value: unknown): number | null {
         : '';
   const parsed = Number.parseInt(raw, 10);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
-function buildEquivalentRomPlatformIds(platformIgdbId: number): Set<number> {
-  const canonicalPlatformId = PLATFORM_ROM_ALIAS_TO_CANONICAL[platformIgdbId] ?? platformIgdbId;
-  const ids = new Set<number>([canonicalPlatformId]);
-
-  Object.entries(PLATFORM_ROM_ALIAS_TO_CANONICAL).forEach(([sourceIdRaw, destinationId]) => {
-    if (destinationId !== canonicalPlatformId) {
-      return;
-    }
-
-    const sourceId = Number.parseInt(sourceIdRaw, 10);
-    if (Number.isInteger(sourceId) && sourceId > 0) {
-      ids.add(sourceId);
-    }
-  });
-
-  return ids;
 }
 
 function toRomCandidateResponse(

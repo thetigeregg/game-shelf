@@ -346,6 +346,12 @@ services:
       METACRITIC_PERIODIC_REFRESH_DAYS: ${METACRITIC_PERIODIC_REFRESH_DAYS:-30}
       MANUALS_DIR: ${MANUALS_DIR:-/data/manuals}
       ROMS_DIR: ${ROMS_DIR:-/data/roms}
+      LAUNCHBOX_SCAN_ENABLED: ${LAUNCHBOX_SCAN_ENABLED:-false}
+      LAUNCHBOX_PLATFORMS_DIR: ${LAUNCHBOX_PLATFORMS_DIR:-/data/launchbox/platforms}
+      LAUNCHBOX_PATH_MAP: ${LAUNCHBOX_PATH_MAP:-}
+      LAUNCHBOX_SCAN_INTERVAL_MINUTES: ${LAUNCHBOX_SCAN_INTERVAL_MINUTES:-15}
+      LAUNCHBOX_MAX_ENTRY_DROP_RATIO: ${LAUNCHBOX_MAX_ENTRY_DROP_RATIO:-0.5}
+      LAUNCHBOX_STALE_AFTER_DAYS: ${LAUNCHBOX_STALE_AFTER_DAYS:-7}
       RECOMMENDATIONS_DAILY_STALE_HOURS: ${RECOMMENDATIONS_DAILY_STALE_HOURS:-24}
       RECOMMENDATIONS_TOP_LIMIT: ${RECOMMENDATIONS_TOP_LIMIT:-200}
       RECOMMENDATIONS_SIMILARITY_K: ${RECOMMENDATIONS_SIMILARITY_K:-20}
@@ -429,6 +435,7 @@ services:
       - ${SECRETS_HOST_DIR:-./nas-secrets}:/run/secrets:ro
       - ./nas-data/manuals:/data/manuals:ro
       - ./nas-data/roms:/data/roms:ro
+      - ${LAUNCHBOX_PLATFORMS_HOST_DIR:-./nas-data/launchbox/platforms}:/data/launchbox/platforms:ro
     restart: unless-stopped
 
   worker-recommendations:

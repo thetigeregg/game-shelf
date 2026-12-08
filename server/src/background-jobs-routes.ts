@@ -134,6 +134,7 @@ function parseJobType(value: unknown): BackgroundJobType | null {
     'nintendo_eshop_price_revalidate',
     'manuals_catalog_refresh',
     'roms_catalog_refresh',
+    'launchbox_scan',
   ];
   return knownTypes.includes(normalized as BackgroundJobType)
     ? (normalized as BackgroundJobType)

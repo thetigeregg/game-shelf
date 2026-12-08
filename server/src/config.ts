@@ -194,6 +194,12 @@ export interface AppConfig {
   manualsDir: string;
   manualsPublicBaseUrl: string;
   romsDir: string;
+  launchboxScanEnabled: boolean;
+  launchboxPlatformsDir: string;
+  launchboxPathMap: string;
+  launchboxScanIntervalMinutes: number;
+  launchboxMaxEntryDropRatio: number;
+  launchboxStaleAfterDays: number;
   romsPublicBaseUrl: string;
   firebaseServiceAccountJson: string;
   notificationsTestEndpointEnabled: boolean;
@@ -775,6 +781,15 @@ export const config: AppConfig = {
   mobygamesSearchRateLimitMaxPerMinute: rateLimitConfig.inbound.mobygames_search.max,
   manualsDir: readPathEnv('MANUALS_DIR', path.resolve(serverRootDir, '../nas-data/manuals')),
   romsDir: readPathEnv('ROMS_DIR', path.resolve(serverRootDir, '../nas-data/roms')),
+  launchboxScanEnabled: readBooleanEnv('LAUNCHBOX_SCAN_ENABLED', false),
+  launchboxPlatformsDir: readPathEnv(
+    'LAUNCHBOX_PLATFORMS_DIR',
+    path.resolve(serverRootDir, '../nas-data/launchbox/platforms')
+  ),
+  launchboxPathMap: readEnv('LAUNCHBOX_PATH_MAP', ''),
+  launchboxScanIntervalMinutes: readIntegerEnv('LAUNCHBOX_SCAN_INTERVAL_MINUTES', 15),
+  launchboxMaxEntryDropRatio: readBoundedNumberEnv('LAUNCHBOX_MAX_ENTRY_DROP_RATIO', 0.5, 0, 1),
+  launchboxStaleAfterDays: readIntegerEnv('LAUNCHBOX_STALE_AFTER_DAYS', 7),
   firebaseServiceAccountJson: readSecretFile(
     'FIREBASE_SERVICE_ACCOUNT_JSON',
     'firebase_service_account_json'

@@ -191,6 +191,12 @@ Common stack env vars:
 - `MANUALS_DIR` (optional; default `/data/manuals`; should match mounted manuals path)
 - `ROMS_CATALOG_JOB_CONCURRENCY` (optional; default `1`; consumed by `worker-general`)
 - `ROMS_DIR` (optional; default `/data/roms`; should match mounted ROMs path)
+- `LAUNCHBOX_SCAN_ENABLED` (optional; default `false`; consumed by `worker-general`): scan the synced LaunchBox library (see `docs/game-copies.md`)
+- `LAUNCHBOX_PLATFORMS_DIR` (optional; default `/data/launchbox/platforms`; should match the mounted `LaunchBox/Data/Platforms` path)
+- `LAUNCHBOX_PATH_MAP` (optional; `;`-separated `windowsPrefix=containerPath` pairs that translate LaunchBox game paths to mounted folders, e.g. `//nas-host/share/roms=/data/roms`; forward slashes avoid escaping backslashes)
+- `LAUNCHBOX_SCAN_INTERVAL_MINUTES` (optional; default `15`)
+- `LAUNCHBOX_MAX_ENTRY_DROP_RATIO` (optional; default `0.5`; a scan whose entry count drops by more than this share keeps the previous snapshot)
+- `LAUNCHBOX_STALE_AFTER_DAYS` (optional; default `7`; the report warns when the LaunchBox files haven't changed for this long)
 - BIOS files for EmulatorJS (**`EJS_biosUrl`**) should be exposed at the default public path `/bios`; a stack env override is not currently supported.
 
 Queue recovery behavior:
@@ -275,6 +281,7 @@ You can override individual directories if needed:
 - `IMAGE_CACHE_HOST_DIR`
 - `MANUALS_HOST_DIR`
 - `ROMS_HOST_DIR`
+- `LAUNCHBOX_PLATFORMS_HOST_DIR` (the synced `LaunchBox/Data/Platforms` folder, mounted read-only into `worker-general`)
 - `BIOS_HOST_DIR`
 - `COMPAT_DUMPS_HOST_DIR`
 
@@ -307,6 +314,14 @@ Emulation compatibility data:
 
 - Dolphin's (GameCube/Wii) compatibility list is not scraped live — both `dolphin-emu.org/compat/` and its backing wiki sit behind proof-of-work anti-scraping challenges. Download the wiki's per-platform game list page as HTML and place it at `nas-data/compat-dumps/gamecube.html` / `nas-data/compat-dumps/wii.html`; re-download periodically to keep data fresh. See `compat-scraper/README.md` for details.
 - Manual match correction (fixing what fuzzy-matching missed or got wrong) is done via `npm run compat:match -- <coverage|list|set|clear>` from `server/`, not an admin UI.
+
+LaunchBox library (game copies):
+
+- `worker-general` reads a synced copy of LaunchBox's `Data/Platforms` folder (for example via Syncthing) through a read-only mount set by `LAUNCHBOX_PLATFORMS_HOST_DIR`. Mount that folder only, not individual files and not the whole LaunchBox folder.
+- Set `LAUNCHBOX_SCAN_ENABLED=true` and map LaunchBox's Windows game paths to mounted folders with `LAUNCHBOX_PATH_MAP` (e.g. `//nas-host/share/roms=/data/roms`). Paths without a mapping are kept but not checked.
+- A scan aborts and keeps the previous snapshot when the folder is unreadable, has no platform files, an XML file doesn't parse, a mapped folder is missing or empty, or the entry count drops sharply.
+- After an intentional large removal in LaunchBox, the entry-drop guard keeps failing every scan until you run `npm run launchbox:report -- scan --force` once.
+- Check results with `npm run launchbox:report -- <summary | scan [--force] | list --view=<unmatched|review|launchboxOnly|fileMissing>>` from `server/` (inside the container: `docker exec gameshelf-worker-general npm run launchbox:report -- summary`).
 
 ROM files:
 

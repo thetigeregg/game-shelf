@@ -181,7 +181,7 @@ Register App ID `io.github.thetigeregg.gameshelf.dev` with Push Notifications.
 
 `npx devx worktree ios local|prod` runs the matching `sync:ios:*`, then
 `cap run ios --no-sync --scheme …`. `npx devx worktree ios live` starts a worktree dev
-server and deploys with `cap run --live-reload`. `scripts/run-ios.mjs` loads `.env` for
+server and deploys with `cap run --url <dev-server-url>`. `scripts/run-ios.mjs` loads `.env` for
 device targeting (shell exports still override).
 
 Connect and trust your iPhone first. To target a specific device, set `IOS_TARGET_ID` or
@@ -209,7 +209,7 @@ Prerequisites:
 
 `scripts/run-ios.mjs` (live variant) resolves the worktree `FRONTEND_PORT`, starts `ng serve` on
 `0.0.0.0` with the worktree dynamic proxy (`.tmp/proxy.worktree.*.json`), then runs
-`cap run ios --live-reload --host <lan-ip> --port <frontend-port> --scheme "App DEV"`.
+`cap run ios --url http://<lan-ip>:<frontend-port> --scheme "App DEV"`.
 Use `npx devx worktree info` to see derived ports. `EDGE_BIND_HOST=0.0.0.0` is not
 required for API access during live reload because requests are proxied on your Mac.
 

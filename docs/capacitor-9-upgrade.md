@@ -228,15 +228,28 @@ invalid.
 ### Step 3: Run `npx cap migrate`
 
 ```sh
-npx cap migrate 2>&1 | tee /tmp/cap-migrate.log
+git show HEAD:package-lock.json > /tmp/lock-before-migrate.json   # for the lockfile check below
+npx cap migrate --noprompt --packagemanager npm 2>&1 | tee /tmp/cap-migrate.log
 ```
+
+**Then restore `package.json` and the lockfile, and redo step 2's install.** The migrator runs its
+own `npm install`, which rewrites the Capacitor specifiers to `^9.0.0` (dropping exact pins) and
+churns unrelated packages in the lockfile. In game-shelf it moved 260 entries, including a rolldown
+downgrade inside `@angular/build`. Restore with `git checkout HEAD -- package.json package-lock.json`,
+run `npm ci`, repeat step 2, then diff resolved versions against the saved lockfile. Only
+`@capacitor/*` packages (plus the CLI's new `agent-cli-detector`) should move. The migrator's native
+edits are unaffected by this.
+
+Expect these harmless log lines: a JDK 21 warning (Android only), "not intended for use in a
+mono-repo environment" (our package folders each have their own lockfile, so the root is a normal
+app), and an npm "Blocked Install Scripts" list (npm 11 already prints it on every install).
 
 Read the whole log. Below is what each migrator step does to **these** repos, based on a read of
 the 9.1.1 source.
 
 | Migrator step                   | What happens here                                                                                                                                                                                                                                                     | Follow-up                                                                                                |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| npm install of official plugins | Usually a no-op after step 2                                                                                                                                                                                                                                          | Review the `package.json` diff                                                                           |
+| npm install of official plugins | Rewrites the specifiers and churns the lockfile                                                                                                                                                                                                                       | Restore and reinstall (see above)                                                                        |
 | Deployment target → 16.0        | Replaces **every** `IPHONEOS_DEPLOYMENT_TARGET` in `project.pbxproj`                                                                                                                                                                                                  | Check with `grep -c 'IPHONEOS_DEPLOYMENT_TARGET = 16.0'` (expect 6)                                      |
 | `AppDelegate.swift`             | All three have custom code (push forwarding, and game-shelf's `NativeLogStore`), so it is **converted in place**, not replaced                                                                                                                                        | Check it against [the target shape](#step-4-fix-up-the-swift-entry-point)                                |
 | Remove `debug.xcconfig`         | game-shelf and go-gather: the file only sets `CAPACITOR_DEBUG`, so it is deleted and its `baseConfigurationReference` removed from **every** configuration that uses it. poke-tcg: the file also has `#include? "passkey.xcconfig"`, so it is **kept** with a warning | poke-tcg: delete only the `CAPACITOR_DEBUG = true` line, and keep the include and both config references |
@@ -436,8 +449,9 @@ that TestFlight ran, OTA was skipped, and `IOS_OTA_NATIVE_BUILD_NUMBER` moved to
 ## Phase 2: Follow-up sweep
 
 1. Run `npx npm-check-updates --deep` again, plus the `--target latest` report. Anything that moved
-   because of Capacitor 9's own dependencies goes in the same PR, as its own commit. The `@capacitor/cli` 9 dependency tree
-   may also clear the `tar` advisory: run `npm audit` and record the result.
+   because of Capacitor 9's own dependencies goes in the same PR, as its own commit. `@capacitor/cli` 9 still
+   depends on `tar ^7.5.3`, so the `tar` alerts that need tar 8 stay open after the upgrade (see
+   [Lessons learned](#lessons-learned)). Run `npm audit` and record the result.
 2. If you agreed to it, add the Capacitor hold to `.ncurc.cjs` in all three repos (see
    [the `.ncurc.cjs` review](#ncurccjs-review), finding 2).
 3. Track the plugins still on 8.x. When sqlite, firebase-messaging, file-picker or live-update
@@ -480,4 +494,38 @@ storage is not migrated by Capacitor 9, so the revert leaves it intact.
 Add findings here after each repo's upgrade (what the migrator actually did, surprises, build
 times) so the next repo can rely on them.
 
-- _(none yet)_
+### game-shelf (2026-12-08)
+
+- **Migrator, target membership:** `App.swift` and `CapacitorView.swift` went into **App DEV only**
+  (the project's first target). App PROD, the TestFlight target, was missing them. Added by hand
+  (two `PBXBuildFile` entries and two Sources-phase entries).
+- **Migrator, pbxproj formatting:** the `xcode` library it uses rewrote `LastSwiftUpdateCheck` and
+  `LastUpgradeCheck` from `0920` to `920`, and wrote the new file references with non-Xcode fields
+  (`explicitFileType = undefined; includeInIndex = 0`). Both reverted to Xcode's normal form.
+- **Migrator, Swift:** it reported `SceneDelegate.swift carries code of your own, so it was kept`
+  and converted `AppDelegate.swift` in place. It removed `@UIApplicationMain`, `UIResponder` and
+  `var window`, and added the orientation forward, but left the empty lifecycle stubs and the
+  `"Default Configuration"` scene name. Both files were finished by hand as described in step 4.
+- **Migrator, debug.xcconfig:** deleted, and every `baseConfigurationReference` to it was removed
+  from all configurations of both targets. Nothing to fix.
+- **Migrator, Info.plist:** two warnings, as expected. Fixed in `Info.shared.plist` and the
+  generator, whose tests also needed updating: one asserted on the old scene manifest, one on
+  `CAPACITOR_DEBUG`.
+- **`cap sync` with plugins still on 8.x:** it warns `<plugin> is built for Capacitor 8, it might cause
+issues` and rewrites each plugin's `Package.swift` **inside `node_modules`** to point at
+  `ios/App/CapApp-SPM/symlinks/capacitor-ios`. CI runs `cap sync` before `xcodebuild`, so CI gets
+  the same rewrite.
+- **Go/no-go:** sqlite 8.1.1, firebase-messaging 8.7.0, file-picker 8.1.1 and live-update 8.10.0
+  all compile against Capacitor 9.1.1. App DEV and App PROD simulator builds succeeded, with no
+  warnings in app sources (the new warnings come from plugin sources).
+- **Build time:** App DEV took 74 s with a warm SPM cache (Capacitor now compiles from source), and
+  App PROD took 17 s after that.
+- **Simulator smoke test:** the local (`ios-local`) build stays on the splash screen when the
+  worktree's backend stack isn't running. **Capacitor 8 behaves the same way**, so compare against
+  a baseline build before calling it a regression. With the stack down, the console stops after
+  `⚡️ Loading app at capacitor://localhost...` on both versions.
+- **`tar`:** audit fix moved `tar` from 7.5.22 to 7.5.24, which closes one alert. The rest need
+  tar 8, and `@capacitor/cli` 9 still depends on `tar ^7.5.3`, so they stay open. They would need an
+  `overrides` entry, which is your decision.
+- **Docs:** `docs/ios-multi-environment.md` described `cap run --live-reload`, and was updated to
+  `--url`.

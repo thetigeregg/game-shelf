@@ -71,7 +71,9 @@ export function buildCapLiveReloadArgs({
   return buildCapRunArgs({
     variant: 'live',
     env,
-    extraArgs: ['--live-reload', '--host', lanHost, '--port', String(frontendPort), ...extraArgs],
+    // Capacitor 9 replaced --live-reload/--host/--port with a single --url.
+    // ng serve runs without TLS, so the dev server URL is plain http.
+    extraArgs: ['--url', `http://${lanHost}:${String(frontendPort)}`, ...extraArgs],
   });
 }
 

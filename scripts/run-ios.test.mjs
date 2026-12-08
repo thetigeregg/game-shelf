@@ -155,14 +155,10 @@ test('loadRunIosEnv merges .env values and lets process env override', () => {
 });
 
 test('buildCapRunArgs forwards extra cap run args', () => {
-  assert.deepEqual(buildCapRunArgs({ variant: 'local', env: {}, extraArgs: ['--live-reload'] }), [
-    'run',
-    'ios',
-    '--no-sync',
-    '--scheme',
-    'App DEV',
-    '--live-reload',
-  ]);
+  assert.deepEqual(
+    buildCapRunArgs({ variant: 'local', env: {}, extraArgs: ['--configuration', 'Debug'] }),
+    ['run', 'ios', '--no-sync', '--scheme', 'App DEV', '--configuration', 'Debug']
+  );
 });
 
 test('resolveLiveReloadFrontendPaths uses devx config with defaults', () => {
@@ -370,7 +366,7 @@ test('buildNgServeArgs uses worktree frontend port, external bind host, and ios-
   ]);
 });
 
-test('buildCapLiveReloadArgs includes live reload flags and App DEV scheme', () => {
+test('buildCapLiveReloadArgs passes the dev server --url and App DEV scheme', () => {
   assert.deepEqual(
     buildCapLiveReloadArgs({
       env: { IOS_TARGET_ID: '00008110-ABCDEF' },
@@ -385,11 +381,8 @@ test('buildCapLiveReloadArgs includes live reload flags and App DEV scheme', () 
       'App DEV',
       '--target',
       '00008110-ABCDEF',
-      '--live-reload',
-      '--host',
-      '192.168.0.21',
-      '--port',
-      '14146',
+      '--url',
+      'http://192.168.0.21:14146',
     ]
   );
 });
@@ -423,11 +416,8 @@ test('buildCapLiveReloadArgs forwards extra cap run args', () => {
       '--no-sync',
       '--scheme',
       'App DEV',
-      '--live-reload',
-      '--host',
-      '192.168.0.21',
-      '--port',
-      '14146',
+      '--url',
+      'http://192.168.0.21:14146',
       '--configuration',
       'Debug',
     ]

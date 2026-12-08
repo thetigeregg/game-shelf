@@ -1,6 +1,11 @@
 import type { Pool } from 'pg';
 import { config } from '../config.js';
 import { createPool } from '../db.js';
+import {
+  clearLaunchboxMatchDecision,
+  setLaunchboxMatchDecision,
+  type LaunchboxMatchPair,
+} from '../launchbox/decisions.js';
 import { parseLaunchboxPathMap } from '../launchbox/paths.js';
 import { runLaunchboxScan } from '../launchbox/scan.js';
 
@@ -166,6 +171,64 @@ async function runList(pool: Pool, flags: Flags): Promise<void> {
   console.log(`${String(result.rowCount ?? 0)} row(s), limit ${String(limit)}`);
 }
 
+function readPair(flags: Flags): LaunchboxMatchPair {
+  const igdbGameId = flags['game'] ?? '';
+  const platform = flags['platform'] ?? '';
+  const platformIgdbId = /^\d+$/.test(platform) ? Number.parseInt(platform, 10) : 0;
+  const launchboxGameId = flags['entry'] ?? '';
+  if (!/^\d+$/.test(igdbGameId) || platformIgdbId === 0 || !launchboxGameId) {
+    throw new Error(
+      'Pass --game=<igdbGameId> --platform=<platformIgdbId> --entry=<launchboxGameId>'
+    );
+  }
+  return { igdbGameId, platformIgdbId, launchboxGameId };
+}
+
+async function runDecision(
+  pool: Pool,
+  flags: Flags,
+  decision: 'confirmed' | 'rejected'
+): Promise<void> {
+  const pair = readPair(flags);
+  const target = await setLaunchboxMatchDecision(pool, pair, decision);
+  console.log(
+    `Marked ${decision}: "${target.gameTitle}" ↔ "${target.entryTitle}" (${target.entryPlatformName}). Counts update on the next scan (run \`scan\` to update them now).`
+  );
+}
+
+async function runClear(pool: Pool, flags: Flags): Promise<void> {
+  const cleared = await clearLaunchboxMatchDecision(pool, readPair(flags));
+  console.log(
+    cleared
+      ? 'Decision removed. The next scan matches this pair automatically again.'
+      : 'No confirmed or rejected decision for that pair.'
+  );
+}
+
+async function runMatches(pool: Pool, flags: Flags): Promise<void> {
+  const igdbGameId = flags['game'] ?? '';
+  if (!/^\d+$/.test(igdbGameId)) {
+    throw new Error('Pass --game=<igdbGameId> [--platform=<platformIgdbId>]');
+  }
+  const platform = parsePositiveInt(flags['platform'], 0);
+  const result = await pool.query(
+    `
+    SELECT m.platform_igdb_id, m.state, m.tier, m.score, m.matched_via,
+           e.title AS launchbox_title, e.platform_name AS launchbox_platform,
+           CASE WHEN e.launchbox_game_id IS NULL THEN 'missing'
+                WHEN e.removed_at IS NOT NULL THEN 'removed'
+                ELSE 'active' END AS entry_status,
+           m.launchbox_game_id
+    FROM launchbox_matches m
+    LEFT JOIN launchbox_entries e ON e.launchbox_game_id = m.launchbox_game_id
+    WHERE m.igdb_game_id = $1 AND ($2 = 0 OR m.platform_igdb_id = $2)
+    ORDER BY m.platform_igdb_id, m.state, e.title
+    `,
+    [igdbGameId, platform]
+  );
+  console.table(result.rows);
+}
+
 async function main(): Promise<void> {
   const { command, flags } = parseArgs(process.argv.slice(2));
   const pool = await createPool(config.postgresUrl);
@@ -181,9 +244,28 @@ async function main(): Promise<void> {
       case 'list':
         await runList(pool, flags);
         break;
+      case 'matches':
+        await runMatches(pool, flags);
+        break;
+      case 'confirm':
+        await runDecision(pool, flags, 'confirmed');
+        break;
+      case 'reject':
+        await runDecision(pool, flags, 'rejected');
+        break;
+      case 'clear':
+        await runClear(pool, flags);
+        break;
       default:
         console.error(
-          'Usage: launchbox:report <summary | scan [--force] | list [--view=unmatched|review|launchboxOnly|fileMissing] [--platform=<igdbId>] [--limit=<n>]>'
+          [
+            'Usage: launchbox:report <command>',
+            '  summary',
+            '  scan [--force]',
+            '  list [--view=unmatched|review|launchboxOnly|fileMissing] [--platform=<igdbId>] [--limit=<n>]',
+            '  matches --game=<igdbGameId> [--platform=<igdbId>]',
+            '  confirm|reject|clear --game=<igdbGameId> --platform=<igdbId> --entry=<launchboxGameId>',
+          ].join('\n')
         );
         process.exitCode = 1;
     }

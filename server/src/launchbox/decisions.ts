@@ -1,0 +1,147 @@
+import type { Pool, PoolClient } from 'pg';
+import { canonicalPlatformGroupId } from '../platform-groups.js';
+import { LAUNCHBOX_SCAN_LOCK_KEY } from './scan.js';
+
+export type LaunchboxMatchDecision = 'confirmed' | 'rejected';
+
+export interface LaunchboxMatchPair {
+  igdbGameId: string;
+  platformIgdbId: number;
+  launchboxGameId: string;
+}
+
+/** What a decision was recorded against, for confirmation output. */
+export interface LaunchboxDecisionTarget {
+  gameTitle: string;
+  entryTitle: string;
+  entryPlatformName: string;
+}
+
+/** The pair doesn't name a Collection game and an active entry on the same platform. */
+export class LaunchboxDecisionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LaunchboxDecisionError';
+  }
+}
+
+interface GameRow {
+  title: string | null;
+  list_type: string | null;
+  custom_platform_igdb_id: string | null;
+}
+
+interface EntryRow {
+  title: string;
+  platform_name: string;
+  platform_igdb_ids: number[];
+}
+
+/**
+ * Confirms or rejects a game–entry pair. Scans never change a decision: a rejected pair is never
+ * matched or suggested again, and a confirmed pair stays matched. Deciding on a pair that has
+ * an automatic row keeps that row's tier and score; any other pair is recorded as `manual`.
+ * Holds the scan lock, so a scan never runs on decisions read before this one.
+ */
+export async function setLaunchboxMatchDecision(
+  pool: Pool,
+  pair: LaunchboxMatchPair,
+  decision: LaunchboxMatchDecision
+): Promise<LaunchboxDecisionTarget> {
+  return withScanLock(pool, async (client) => {
+    const target = await loadTarget(client, pair);
+    await client.query(
+      `
+      INSERT INTO launchbox_matches (
+        igdb_game_id, platform_igdb_id, launchbox_game_id, state, tier, matched_via, matched_at
+      ) VALUES ($1, $2, $3, $4, 'manual', 'manual', NOW())
+      ON CONFLICT (igdb_game_id, platform_igdb_id, launchbox_game_id) DO UPDATE SET
+        state = EXCLUDED.state,
+        matched_at = EXCLUDED.matched_at
+      `,
+      [pair.igdbGameId, pair.platformIgdbId, pair.launchboxGameId, decision]
+    );
+    return target;
+  });
+}
+
+/** Removes a decision. The next scan treats the pair like any other. Returns false if none. */
+export async function clearLaunchboxMatchDecision(
+  pool: Pool,
+  pair: LaunchboxMatchPair
+): Promise<boolean> {
+  return withScanLock(pool, async (client) => {
+    const result = await client.query(
+      `DELETE FROM launchbox_matches
+       WHERE igdb_game_id = $1 AND platform_igdb_id = $2 AND launchbox_game_id = $3
+         AND state IN ('confirmed', 'rejected')`,
+      [pair.igdbGameId, pair.platformIgdbId, pair.launchboxGameId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  });
+}
+
+async function withScanLock<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [LAUNCHBOX_SCAN_LOCK_KEY]);
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function loadTarget(
+  client: PoolClient,
+  pair: LaunchboxMatchPair
+): Promise<LaunchboxDecisionTarget> {
+  const game = await client.query<GameRow>(
+    `SELECT payload->>'title' AS title, payload->>'listType' AS list_type,
+            payload->>'customPlatformIgdbId' AS custom_platform_igdb_id
+     FROM games WHERE igdb_game_id = $1 AND platform_igdb_id = $2`,
+    [pair.igdbGameId, pair.platformIgdbId]
+  );
+  const gameRow = game.rows.at(0);
+  if (!gameRow) {
+    throw new LaunchboxDecisionError(
+      `No game ${pair.igdbGameId} on platform ${String(pair.platformIgdbId)}`
+    );
+  }
+  if (gameRow.list_type !== 'collection') {
+    throw new LaunchboxDecisionError(`Game ${pair.igdbGameId} is not in the Collection`);
+  }
+
+  const entry = await client.query<EntryRow>(
+    `SELECT title, platform_name, platform_igdb_ids
+     FROM launchbox_entries WHERE launchbox_game_id = $1 AND removed_at IS NULL`,
+    [pair.launchboxGameId]
+  );
+  const entryRow = entry.rows.at(0);
+  if (!entryRow) {
+    throw new LaunchboxDecisionError(`No LaunchBox entry ${pair.launchboxGameId}`);
+  }
+
+  const customPlatform = Number.parseInt(gameRow.custom_platform_igdb_id ?? '', 10);
+  const gameGroups = new Set(
+    [pair.platformIgdbId, customPlatform]
+      .filter((id) => Number.isInteger(id) && id > 0)
+      .map(canonicalPlatformGroupId)
+  );
+  if (!entryRow.platform_igdb_ids.some((id) => gameGroups.has(canonicalPlatformGroupId(id)))) {
+    throw new LaunchboxDecisionError(
+      `LaunchBox entry "${entryRow.title}" is on ${entryRow.platform_name}, not the game's platform`
+    );
+  }
+
+  return {
+    gameTitle: gameRow.title ?? pair.igdbGameId,
+    entryTitle: entryRow.title,
+    entryPlatformName: entryRow.platform_name,
+  };
+}

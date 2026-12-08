@@ -245,17 +245,21 @@ Matching runs from the Collection toward LaunchBox: for each Collection game, fi
 
 #### Tiers
 
-| Tier           | Rule                                   | Effect                        |
-| -------------- | -------------------------------------- | ----------------------------- |
-| `exact`        | Normalized names equal                 | Auto-match                    |
-| `romanization` | Compact forms equal                    | Auto-match                    |
-| `strong`       | Score ≥ 0.85, no guard tripped         | Auto-match                    |
-| `review`       | 0.6 ≤ score < 0.85, or subtitle prefix | Suggested; needs confirmation |
-| none           | Below 0.6                              | Unmatched                     |
+| Tier           | Rule                                                                            | Effect                        |
+| -------------- | ------------------------------------------------------------------------------- | ----------------------------- |
+| `exact`        | Normalized names equal                                                          | Auto-match                    |
+| `romanization` | Compact forms equal                                                             | Auto-match                    |
+| `strong`       | Same game in another edition (score 0.9), or score ≥ 0.85 with no guard tripped | Auto-match                    |
+| `review`       | 0.6 ≤ score < 0.85, or subtitle prefix                                          | Suggested; needs confirmation |
+| none           | Below 0.6                                                                       | Unmatched                     |
+
+- **Editions.** When no exact or romanization match exists, names that are equal once trailing edition words are removed ("Game of the Year Edition", "Remastered", "Complete Story", "Director's Cut", "Dual Shock Ver.", "International Edition" and similar) match as `strong`: owning any edition counts as owning the game. "Ultimate" alone and add-ons like "Striker Pack" are not edition words, so those stay in review. Reject a pair to count only a specific edition.
+- **Lone X and V.** A standalone "X" or "V" against a digit ("Mega Man X" vs "Mega Man 10") is only suggested.
+- **No redundant suggestions.** A game with an automatic match gets no `review` suggestions, for example from two entries that list each other's titles as alternate names.
 
 #### Manual decisions
 
-The user can confirm a suggestion, reject it, or pick any entry by hand. Decisions are stored with `state = confirmed` or `rejected` and are never overwritten by automatic runs. A rejected pair is not suggested again.
+The user can confirm a suggestion, reject any match (automatic ones included), or pick any entry by hand. Decisions are stored with `state = confirmed` or `rejected` and are never overwritten by automatic runs. A rejected pair is not suggested again.
 
 #### Cardinality
 
@@ -359,7 +363,11 @@ All endpoints use the existing mutating-request authorization (bearer token or d
 | `DELETE` | `/v1/admin/launchbox/matches`                                                 | Remove a manual decision                             |
 | `POST`   | `/v1/admin/launchbox/scan`                                                    | Enqueue a forced `launchbox_scan` job                |
 
-`npm run launchbox:report -- <summary | scan [--force] | list --view=<unmatched|review|launchboxOnly|fileMissing> [--platform=<igdbId>] [--limit=<n>]>` (`server/src/scripts/launchbox-cli.ts`) prints the summary and lists for checking match quality in production before any UI exists.
+`npm run launchbox:report` (`server/src/scripts/launchbox-cli.ts`) checks match quality and records decisions in production before any UI exists:
+
+- `summary`, `scan [--force]`, `list --view=<unmatched|review|launchboxOnly|fileMissing> [--platform=<igdbId>] [--limit=<n>]`
+- `matches --game=<igdbGameId> [--platform=<igdbId>]`: every match row for a game, with entry ids
+- `confirm | reject | clear --game=<igdbGameId> --platform=<igdbId> --entry=<launchboxGameId>`: set or remove a manual decision (`server/src/launchbox/decisions.ts`, reused by the API later)
 
 ### Configuration
 
@@ -378,7 +386,7 @@ The scan doesn't run unless `LAUNCHBOX_SCAN_ENABLED` is on. XML is parsed with `
 ## Phases
 
 1. **LaunchBox ingestion and matching (server)**: tables, `launchbox_scan` job and monitor, parser, platform resolution, shared alias groups, matcher, file checks, safety guard, CLI report, compose mount and env. Verify match rates in production with the CLI. No payload patching yet.
-2. **Copies on the game**: the `copies` and `sourceCopies` payload fields, the server-owned sync guard, `sourceCopies` patching from LaunchBox, the copy-locations and manual-only-platforms settings, and the game detail "Copies" section with manual add and remove.
+2. **Copies on the game**: the `copies` and `sourceCopies` payload fields, the server-owned sync guard, `sourceCopies` patching from LaunchBox, the copy-locations and manual-only-platforms settings, and the game detail "Copies" section with manual add and remove, plus a "not this copy" action on each LaunchBox copy that rejects that match (for example to count only the original release, not a GOTY edition).
 3. **Finding gaps**: game list filters, bulk add and remove copy, and the validation and review page with confirm, reject, and manual match.
 4. **Later, optional**: LaunchBox play count and play time, an "add to Game Shelf" flow for LaunchBox-only entries, and surfacing the `Broken` flag as an emulation note.
 

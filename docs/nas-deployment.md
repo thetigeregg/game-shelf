@@ -320,6 +320,7 @@ LaunchBox library (game copies):
 - `worker-general` reads a synced copy of LaunchBox's `Data/Platforms` folder (for example via Syncthing) through a read-only mount set by `LAUNCHBOX_PLATFORMS_HOST_DIR`. Mount that folder only, not individual files and not the whole LaunchBox folder.
 - Set `LAUNCHBOX_SCAN_ENABLED=true` and map LaunchBox's Windows game paths to mounted folders with `LAUNCHBOX_PATH_MAP` (e.g. `//nas-host/share/roms=/data/roms`). Paths without a mapping are kept but not checked.
 - A scan aborts and keeps the previous snapshot when the folder is unreadable, has no platform files, an XML file doesn't parse, a mapped folder is missing or empty, or the entry count drops sharply.
+- After an intentional large removal in LaunchBox, the entry-drop guard keeps failing every scan until you run `npm run launchbox:report -- scan --force` once.
 - Check results with `npm run launchbox:report -- <summary | scan [--force] | list --view=<unmatched|review|launchboxOnly|fileMissing>>` from `server/` (inside the container: `docker exec gameshelf-worker-general npm run launchbox:report -- summary`).
 
 ROM files:

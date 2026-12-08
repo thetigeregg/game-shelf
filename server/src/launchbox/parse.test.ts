@@ -102,9 +102,9 @@ void test('parseLaunchboxPlatformXml rejects malformed XML and a missing root', 
   );
 });
 
-void test('parseLaunchboxPlatformXml ignores unparsable numbers and dates', () => {
+void test('parseLaunchboxPlatformXml ignores unparsable or out-of-range numbers and dates', () => {
   const [entry] = parseLaunchboxPlatformXml(
-    '<LaunchBox><Game><ID>a</ID><PlayCount>-1</PlayCount><PlayTime>abc</PlayTime><LastPlayedDate>never</LastPlayedDate><DatabaseID>0</DatabaseID></Game></LaunchBox>'
+    '<LaunchBox><Game><ID>a</ID><PlayCount>-1</PlayCount><PlayTime>3000000000</PlayTime><LastPlayedDate>never</LastPlayedDate><DatabaseID>0</DatabaseID></Game></LaunchBox>'
   );
   assert.equal(entry.playCount, null);
   assert.equal(entry.playTimeSeconds, null);

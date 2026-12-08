@@ -3,7 +3,8 @@
  * or library entries to games (e.g. a Super Famicom game can sit in an SNES folder).
  *
  * Maps an alias platform id to its canonical id. Platforms not listed are their own group.
- * Game Boy / Game Boy Color and TurboGrafx-16 / TurboGrafx-CD are deliberately separate.
+ * Game Boy / Game Boy Color, WonderSwan / WonderSwan Color, and TurboGrafx-16 / TurboGrafx-CD
+ * are deliberately separate: the newer system's games don't run on the older one.
  */
 export const PLATFORM_ALIAS_TO_CANONICAL: Readonly<Record<number, number>> = {
   99: 18, // Family Computer → NES
@@ -13,7 +14,6 @@ export const PLATFORM_ALIAS_TO_CANONICAL: Readonly<Record<number, number>> = {
   159: 20, // Nintendo DSi → Nintendo DS
   510: 24, // e-Reader → Game Boy Advance
   79: 80, // Neo Geo MVS → Neo Geo AES
-  123: 57, // WonderSwan Color → WonderSwan
 };
 
 export function canonicalPlatformGroupId(platformIgdbId: number): number {

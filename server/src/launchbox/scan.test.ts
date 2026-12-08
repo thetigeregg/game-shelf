@@ -30,6 +30,8 @@ class FakePool {
   state: FakeState | null = null;
   games: Array<Record<string, unknown>> = [];
   decisions: Array<Record<string, unknown>> = [];
+  storedEntries: Array<Record<string, unknown>> = [];
+  storedMatches: Array<Record<string, unknown>> = [];
   failOn: RegExp | null = null;
   released = 0;
 
@@ -43,6 +45,12 @@ class FakePool {
     }
     if (sql.includes('FROM games')) {
       return Promise.resolve({ rows: this.games, rowCount: this.games.length });
+    }
+    if (sql.includes('FROM launchbox_entries WHERE removed_at IS NULL')) {
+      return Promise.resolve({ rows: this.storedEntries, rowCount: this.storedEntries.length });
+    }
+    if (sql.trim().startsWith('SELECT') && sql.includes("state IN ('auto', 'suggested')")) {
+      return Promise.resolve({ rows: this.storedMatches, rowCount: this.storedMatches.length });
     }
     if (sql.includes("state IN ('confirmed', 'rejected')")) {
       return Promise.resolve({ rows: this.decisions, rowCount: this.decisions.length });
@@ -196,6 +204,15 @@ void test('checkPathExists reports existing and missing paths', async () => {
   assert.equal(await checkPathExists(path.join(root, 'Platforms', 'Windows.xml', 'child')), false);
 });
 
+void test('checkPathExists ignores case like the SMB share LaunchBox reads from', async () => {
+  const { romsDir } = await makeFixture();
+  assert.equal(
+    await checkPathExists(path.join(romsDir, 'SNES__PID-19', 'brain lord (usa).SFC')),
+    true
+  );
+  assert.equal(await checkPathExists(path.join(romsDir, 'SNES__PID-19', 'Other (USA).sfc')), false);
+});
+
 void test('runLaunchboxScan snapshots entries, checks files, and stores matches', async () => {
   const { options } = await makeFixture();
   const pool = new FakePool();
@@ -218,6 +235,7 @@ void test('runLaunchboxScan snapshots entries, checks files, and stores matches'
 
   const transaction = pool.queries.map((query) => query.sql.trim().split(/\s+/)[0]);
   assert.ok(transaction.includes('BEGIN'));
+  assert.equal(pool.sqlMatching(/pg_advisory_xact_lock/).length, 1);
   assert.ok(transaction.includes('COMMIT'));
   assert.equal(pool.released, 1);
 
@@ -230,6 +248,7 @@ void test('runLaunchboxScan snapshots entries, checks files, and stores matches'
   assert.equal(byId.get('snes-2')?.['file_exists'], false);
   assert.equal(byId.get('win-1')?.['path_kind'], 'store');
   assert.equal(byId.get('win-1')?.['file_exists'], null);
+  assert.match(upsert.sql, /CASE WHEN r\.file_exists IS NOT NULL/);
 
   assert.equal(pool.sqlMatching(/DELETE FROM launchbox_matches/).length, 1);
   const [matchInsert] = pool.sqlMatching(/INSERT INTO launchbox_matches/);
@@ -263,7 +282,7 @@ void test('runLaunchboxScan skips unchanged files until file checks are due, unl
   };
   const skipped = await runLaunchboxScan(fresh as unknown as Pool, options);
   assert.equal(skipped.status, 'skipped');
-  assert.equal(fresh.sqlMatching(/BEGIN/).length, 0);
+  assert.equal(fresh.sqlMatching(/INSERT INTO launchbox_entries/).length, 0);
   assert.equal(fresh.sqlMatching(/'skipped'/).length, 1);
 
   const forced = new FakePool();
@@ -389,4 +408,82 @@ void test('runLaunchboxScan counts games with a confirmed match as matched', asy
   const summary = await runLaunchboxScan(pool as unknown as Pool, options);
   assert.equal(summary.matchedGameCount, 3);
   assert.equal(summary.suggestedGameCount, 0);
+});
+
+void test('runLaunchboxScan rematches the stored snapshot when the files are unchanged', async () => {
+  const { options } = await makeFixture();
+  const first = new FakePool();
+  await runLaunchboxScan(first as unknown as Pool, options);
+  const fingerprint = String(first.sqlMatching(/'success'/)[0].params[1]);
+
+  const pool = new FakePool();
+  pool.state = {
+    files_fingerprint: fingerprint,
+    last_full_scan_at: new Date('2026-12-08T06:00:00Z'),
+    active_entry_count: 1,
+  };
+  pool.storedEntries = [
+    {
+      launchbox_game_id: 'snes-1',
+      title: 'Brain Lord',
+      alternate_names: [],
+      platform_igdb_ids: [19],
+      application_path: '',
+      path_kind: 'nas',
+      file_exists: false,
+    },
+  ];
+  // A game added to the Collection since the last full scan gets matched without new XML.
+  pool.games = collectionGames();
+
+  const summary = await runLaunchboxScan(pool as unknown as Pool, options);
+  assert.equal(summary.status, 'skipped');
+  assert.equal(summary.entryCount, 1);
+  assert.equal(summary.nasFilesMissing, 1);
+  assert.equal(summary.matchedGameCount, 1);
+  assert.equal(summary.matchesChanged, true);
+  assert.equal(pool.sqlMatching(/DELETE FROM launchbox_matches/).length, 1);
+  assert.equal(pool.sqlMatching(/'skipped'/)[0].params[1], 1);
+
+  // Same matches already stored: nothing is rewritten.
+  const unchanged = new FakePool();
+  unchanged.state = pool.state;
+  unchanged.storedEntries = pool.storedEntries;
+  unchanged.games = pool.games;
+  unchanged.storedMatches = [
+    {
+      igdb_game_id: '100',
+      platform_igdb_id: 58,
+      launchbox_game_id: 'snes-1',
+      state: 'auto',
+      tier: 'exact',
+      score: '1',
+      matched_via: 'title',
+      matched_name: 'Brain Lord',
+    },
+  ];
+  const again = await runLaunchboxScan(unchanged as unknown as Pool, options);
+  assert.equal(again.matchesChanged, false);
+  assert.equal(unchanged.sqlMatching(/DELETE FROM launchbox_matches/).length, 0);
+});
+
+void test('confirmed matches are not duplicated and only count while the game and entry exist', async () => {
+  const { options } = await makeFixture();
+  const pool = new FakePool();
+  pool.games = collectionGames();
+  pool.decisions = [
+    { igdb_game_id: '100', platform_igdb_id: 58, launchbox_game_id: 'snes-1', state: 'confirmed' },
+    // Game no longer in the Collection, and an entry no longer in LaunchBox.
+    { igdb_game_id: '999', platform_igdb_id: 8, launchbox_game_id: 'odd-1', state: 'confirmed' },
+    { igdb_game_id: '300', platform_igdb_id: 8, launchbox_game_id: 'gone', state: 'confirmed' },
+  ];
+
+  const summary = await runLaunchboxScan(pool as unknown as Pool, options);
+  assert.equal(summary.matchedGameCount, 2);
+  const [matchInsert] = pool.sqlMatching(/INSERT INTO launchbox_matches/);
+  const matches = JSON.parse(String(matchInsert.params[0])) as Array<Record<string, unknown>>;
+  assert.deepEqual(
+    matches.map((row) => row['launchbox_game_id']),
+    ['win-1']
+  );
 });

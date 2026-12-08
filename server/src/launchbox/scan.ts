@@ -31,6 +31,11 @@ export interface LaunchboxScanOptions {
 }
 
 export interface LaunchboxScanSummary {
+  /**
+   * `success`: the XML files were read and the snapshot refreshed. `skipped`: the files haven't
+   * changed and file checks aren't due, so the stored snapshot was only rematched against the
+   * current Collection.
+   */
   status: 'success' | 'skipped';
   fileCount: number;
   entryCount: number;
@@ -46,6 +51,8 @@ export interface LaunchboxScanSummary {
   suggestedGameCount: number;
   /** Best tier per matched Collection game. */
   tiers: Record<LaunchboxMatchTier, number>;
+  /** Whether the stored automatic matches changed. */
+  matchesChanged: boolean;
   durationMs: number;
 }
 
@@ -71,6 +78,27 @@ interface CollectionGameRow {
   custom_platform_igdb_id: string | null;
 }
 
+interface StoredEntryRow {
+  launchbox_game_id: string;
+  title: string;
+  alternate_names: string[];
+  platform_igdb_ids: number[];
+  application_path: string;
+  path_kind: LaunchboxPathKind;
+  file_exists: boolean | null;
+}
+
+interface StoredMatchRow {
+  igdb_game_id: string;
+  platform_igdb_id: number;
+  launchbox_game_id: string;
+  state: string;
+  tier: string;
+  score: number | string | null;
+  matched_via: string | null;
+  matched_name: string | null;
+}
+
 interface DecisionRow {
   igdb_game_id: string;
   platform_igdb_id: number;
@@ -80,8 +108,20 @@ interface DecisionRow {
 
 interface ManualDecisions {
   rejectedPairs: Set<string>;
-  /** `igdbGameId::platformIgdbId` of games with a confirmed match. */
-  confirmedGameKeys: Set<string>;
+  /** Pair keys of confirmed matches; automatic rows never replace them. */
+  confirmedPairs: Set<string>;
+  confirmed: Array<{ gameKey: string; launchboxGameId: string }>;
+}
+
+/** What matching needs from an entry, whether freshly parsed or loaded from the snapshot. */
+interface SnapshotEntry {
+  id: string;
+  title: string;
+  alternateNames: readonly string[];
+  applicationPath: string;
+  platformIgdbIds: number[];
+  pathKind: LaunchboxPathKind;
+  fileExists: boolean | null;
 }
 
 interface ScannedEntry extends LaunchboxXmlEntry {
@@ -103,6 +143,8 @@ const DEFAULT_FILE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_STAT_CONCURRENCY = 16;
 const UPSERT_BATCH_SIZE = 1000;
 const TIER_ORDER: LaunchboxMatchTier[] = ['exact', 'romanization', 'strong', 'review'];
+/** Serializes snapshot writes between the worker job and a manual CLI scan. */
+const SCAN_ADVISORY_LOCK_KEY = 827_301_455;
 
 /** Platform XML files, minus Syncthing temp and conflict files and other hidden files. */
 export function isLaunchboxPlatformXmlFile(fileName: string): boolean {
@@ -140,8 +182,7 @@ export async function runLaunchboxScan(
     const state = await loadSourceState(pool);
 
     if (!options.force && isSnapshotFresh(state, fingerprint, now, options)) {
-      await writeSkippedState(pool, now);
-      return { ...emptySummary(files.length), durationMs: Date.now() - startedAt };
+      return await rematchStoredSnapshot(pool, files.length, now, startedAt);
     }
 
     const { entries, duplicateEntryCount } = await parsePlatformFiles(files);
@@ -149,19 +190,7 @@ export async function runLaunchboxScan(
     await assertMappedRootsAvailable(options.pathMappings);
 
     const scanned = await classifyAndCheckEntries(entries, options);
-    const games = await loadCollectionGames(pool);
-    const decisions = await loadManualDecisions(pool);
-    const candidates = matchLaunchboxEntries(
-      games,
-      scanned.map((entry) => ({
-        id: entry.id,
-        title: entry.title,
-        alternateNames: entry.alternateNames,
-        applicationPath: entry.applicationPath,
-        platformIgdbIds: entry.platformIgdbIds,
-      })),
-      { rejectedPairs: decisions.rejectedPairs }
-    );
+    const { games, candidates, gameSummary } = await matchSnapshot(pool, scanned);
 
     const unknownPlatformNames = [
       ...new Set(
@@ -170,10 +199,9 @@ export async function runLaunchboxScan(
           .map((entry) => entry.platformName)
       ),
     ].sort();
-    const gameSummary = summarizeMatches(candidates, decisions.confirmedGameKeys);
     const lastSourceChangeAt = new Date(Math.max(...files.map((file) => file.mtimeMs)));
 
-    const removedEntryCount = await withTransaction(pool, async (client) => {
+    const removedEntryCount = await withScanTransaction(pool, async (client) => {
       await upsertEntries(client, scanned, now);
       const removed = await markRemovedEntries(
         client,
@@ -204,6 +232,7 @@ export async function runLaunchboxScan(
       unknownPlatformNames,
       collectionGameCount: games.length,
       ...gameSummary,
+      matchesChanged: true,
       durationMs: Date.now() - startedAt,
     };
   } catch (error) {
@@ -214,6 +243,138 @@ export async function runLaunchboxScan(
     });
     throw error;
   }
+}
+
+/** Matches snapshot entries against the Collection, honoring manual decisions. */
+async function matchSnapshot(pool: Pool, entries: readonly SnapshotEntry[]) {
+  const games = await loadCollectionGames(pool);
+  const decisions = await loadManualDecisions(pool);
+  const candidates = matchLaunchboxEntries(
+    games,
+    entries.map((entry) => ({
+      id: entry.id,
+      title: entry.title,
+      alternateNames: entry.alternateNames,
+      applicationPath: entry.applicationPath,
+      platformIgdbIds: entry.platformIgdbIds,
+    })),
+    { rejectedPairs: decisions.rejectedPairs }
+  ).filter(
+    (candidate) =>
+      !decisions.confirmedPairs.has(
+        launchboxMatchPairKey(
+          candidate.igdbGameId,
+          candidate.platformIgdbId,
+          candidate.launchboxGameId
+        )
+      )
+  );
+
+  const collectionKeys = new Set(
+    games.map((game) => gameKey(game.igdbGameId, game.platformIgdbId))
+  );
+  const activeEntryIds = new Set(entries.map((entry) => entry.id));
+  const confirmedGameKeys = new Set(
+    decisions.confirmed
+      .filter((row) => collectionKeys.has(row.gameKey) && activeEntryIds.has(row.launchboxGameId))
+      .map((row) => row.gameKey)
+  );
+
+  return { games, candidates, gameSummary: summarizeMatches(candidates, confirmedGameKeys) };
+}
+
+/**
+ * The XML is unchanged, but the Collection or manual decisions may not be: rematch the stored
+ * snapshot without reading files, and write matches only when they changed.
+ */
+async function rematchStoredSnapshot(
+  pool: Pool,
+  fileCount: number,
+  now: Date,
+  startedAt: number
+): Promise<LaunchboxScanSummary> {
+  const entries = await loadStoredEntries(pool);
+  const { games, candidates, gameSummary } = await matchSnapshot(pool, entries);
+  const stored = await loadStoredAutomaticMatches(pool);
+  const matchesChanged = !sameMatchSet(stored, candidates);
+
+  await withScanTransaction(pool, async (client) => {
+    if (matchesChanged) {
+      await replaceAutomaticMatches(client, candidates, now);
+    }
+    await writeSkippedState(client, now, gameSummary.matchedGameCount);
+  });
+
+  return {
+    status: 'skipped',
+    fileCount,
+    entryCount: entries.length,
+    removedEntryCount: 0,
+    duplicateEntryCount: 0,
+    pathKinds: countPathKinds(entries),
+    nasFilesMissing: entries.filter((entry) => entry.fileExists === false).length,
+    unknownPlatformNames: [],
+    collectionGameCount: games.length,
+    ...gameSummary,
+    matchesChanged,
+    durationMs: Date.now() - startedAt,
+  };
+}
+
+function matchRowKey(row: {
+  igdbGameId: string;
+  platformIgdbId: number;
+  launchboxGameId: string;
+  state: string;
+  tier: string;
+  score: number | null;
+  matchedVia: string | null;
+  matchedName: string | null;
+}): string {
+  return [
+    launchboxMatchPairKey(row.igdbGameId, row.platformIgdbId, row.launchboxGameId),
+    row.state,
+    row.tier,
+    row.score === null ? '' : row.score.toFixed(4),
+    row.matchedVia ?? '',
+    row.matchedName ?? '',
+  ].join('|');
+}
+
+function sameMatchSet(
+  stored: readonly StoredMatchRow[],
+  candidates: readonly LaunchboxMatchCandidate[]
+): boolean {
+  const storedKeys = new Set(
+    stored.map((row) =>
+      matchRowKey({
+        igdbGameId: row.igdb_game_id,
+        platformIgdbId: row.platform_igdb_id,
+        launchboxGameId: row.launchbox_game_id,
+        state: row.state,
+        tier: row.tier,
+        score: row.score === null ? null : Number(row.score),
+        matchedVia: row.matched_via,
+        matchedName: row.matched_name,
+      })
+    )
+  );
+  const candidateKeys = new Set(
+    candidates.map((candidate) =>
+      matchRowKey({
+        ...candidate,
+        state: candidateState(candidate),
+        score: candidate.score,
+      })
+    )
+  );
+  return (
+    storedKeys.size === candidateKeys.size && [...candidateKeys].every((key) => storedKeys.has(key))
+  );
+}
+
+function candidateState(candidate: LaunchboxMatchCandidate): 'auto' | 'suggested' {
+  return candidate.tier === 'review' ? 'suggested' : 'auto';
 }
 
 async function listPlatformFiles(platformsDir: string): Promise<PlatformFile[]> {
@@ -334,13 +495,14 @@ async function classifyAndCheckEntries(
   });
 
   const toCheck = scanned.filter((entry) => entry.containerPath !== null);
+  const checkPath = createPathChecker();
   const concurrency = Math.max(1, options.statConcurrency ?? DEFAULT_STAT_CONCURRENCY);
   let next = 0;
   const workers = Array.from({ length: Math.min(concurrency, toCheck.length) }, async () => {
     while (next < toCheck.length) {
       const entry = toCheck[next];
       next += 1;
-      entry.fileExists = await checkPathExists(entry.containerPath ?? '');
+      entry.fileExists = await checkPath(entry.containerPath ?? '');
     }
   });
   await Promise.all(workers);
@@ -348,15 +510,65 @@ async function classifyAndCheckEntries(
   return scanned;
 }
 
-/** True or false when known; null when the check itself failed (permissions, I/O). */
-export async function checkPathExists(containerPath: string): Promise<boolean | null> {
-  try {
-    await fs.stat(containerPath);
+type PathCheckResult = boolean | null;
+
+function isNotFound(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+/**
+ * Returns a checker that answers true or false when known, and null when the check itself
+ * failed (permissions, I/O). LaunchBox reaches the files over SMB, which ignores case, so a path
+ * that isn't found exactly is retried one folder at a time ignoring case. Folder listings are
+ * cached for the life of the checker (one scan).
+ */
+export function createPathChecker(): (containerPath: string) => Promise<PathCheckResult> {
+  const listings = new Map<string, Promise<string[] | null | false>>();
+
+  const listFolder = (folder: string): Promise<string[] | null | false> => {
+    let listing = listings.get(folder);
+    if (!listing) {
+      listing = fs.readdir(folder).catch((error: unknown) => (isNotFound(error) ? false : null));
+      listings.set(folder, listing);
+    }
+    return listing;
+  };
+
+  const findIgnoringCase = async (containerPath: string): Promise<PathCheckResult> => {
+    const resolved = path.resolve(containerPath);
+    const { root } = path.parse(resolved);
+    let current = root;
+    for (const segment of resolved.slice(root.length).split(path.sep).filter(Boolean)) {
+      const children = await listFolder(current);
+      if (children === null || children === false) {
+        return children === false ? false : null;
+      }
+      const lower = segment.toLowerCase();
+      const match = children.includes(segment)
+        ? segment
+        : children.find((child) => child.toLowerCase() === lower);
+      if (match === undefined) {
+        return false;
+      }
+      current = path.join(current, match);
+    }
     return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    return code === 'ENOENT' || code === 'ENOTDIR' ? false : null;
-  }
+  };
+
+  return async (containerPath) => {
+    try {
+      await fs.stat(containerPath);
+      return true;
+    } catch (error) {
+      return isNotFound(error) ? findIgnoringCase(containerPath) : null;
+    }
+  };
+}
+
+/** One-off check; see `createPathChecker`. */
+export async function checkPathExists(containerPath: string): Promise<PathCheckResult> {
+  return createPathChecker()(containerPath);
 }
 
 async function loadSourceState(pool: Pool): Promise<SourceStateRow | null> {
@@ -388,19 +600,56 @@ async function loadCollectionGames(pool: Pool): Promise<MatchableGame[]> {
   });
 }
 
+async function loadStoredEntries(pool: Pool): Promise<SnapshotEntry[]> {
+  const result = await pool.query<StoredEntryRow>(
+    `SELECT launchbox_game_id, title, alternate_names, platform_igdb_ids, application_path,
+            path_kind, file_exists
+     FROM launchbox_entries WHERE removed_at IS NULL`
+  );
+  return result.rows.map((row) => ({
+    id: row.launchbox_game_id,
+    title: row.title,
+    alternateNames: row.alternate_names,
+    applicationPath: row.application_path,
+    platformIgdbIds: row.platform_igdb_ids,
+    pathKind: row.path_kind,
+    fileExists: row.file_exists,
+  }));
+}
+
+async function loadStoredAutomaticMatches(pool: Pool): Promise<StoredMatchRow[]> {
+  const result = await pool.query<StoredMatchRow>(
+    `SELECT igdb_game_id, platform_igdb_id, launchbox_game_id, state, tier, score,
+            matched_via, matched_name
+     FROM launchbox_matches WHERE state IN ('auto', 'suggested')`
+  );
+  return result.rows;
+}
+
 async function loadManualDecisions(pool: Pool): Promise<ManualDecisions> {
   const result = await pool.query<DecisionRow>(
     `SELECT igdb_game_id, platform_igdb_id, launchbox_game_id, state
      FROM launchbox_matches WHERE state IN ('confirmed', 'rejected')`
   );
-  const decisions: ManualDecisions = { rejectedPairs: new Set(), confirmedGameKeys: new Set() };
+  const decisions: ManualDecisions = {
+    rejectedPairs: new Set(),
+    confirmedPairs: new Set(),
+    confirmed: [],
+  };
   for (const row of result.rows) {
+    const pairKey = launchboxMatchPairKey(
+      row.igdb_game_id,
+      row.platform_igdb_id,
+      row.launchbox_game_id
+    );
     if (row.state === 'rejected') {
-      decisions.rejectedPairs.add(
-        launchboxMatchPairKey(row.igdb_game_id, row.platform_igdb_id, row.launchbox_game_id)
-      );
+      decisions.rejectedPairs.add(pairKey);
     } else {
-      decisions.confirmedGameKeys.add(gameKey(row.igdb_game_id, row.platform_igdb_id));
+      decisions.confirmedPairs.add(pairKey);
+      decisions.confirmed.push({
+        gameKey: gameKey(row.igdb_game_id, row.platform_igdb_id),
+        launchboxGameId: row.launchbox_game_id,
+      });
     }
   }
   return decisions;
@@ -410,13 +659,15 @@ function gameKey(igdbGameId: string, platformIgdbId: number): string {
   return `${igdbGameId}::${String(platformIgdbId)}`;
 }
 
-async function withTransaction<T>(
+/** A transaction that holds the scan lock, so concurrent scans write one after the other. */
+async function withScanTransaction<T>(
   pool: Pool,
   work: (client: PoolClient) => Promise<T>
 ): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [SCAN_ADVISORY_LOCK_KEY]);
     const result = await work(client);
     await client.query('COMMIT');
     return result;
@@ -467,7 +718,7 @@ async function upsertEntries(
         r.platform_name,
         ARRAY(SELECT jsonb_array_elements_text(r.platform_igdb_ids)::integer),
         r.application_path, r.path_kind, r.file_exists,
-        CASE WHEN r.path_kind = 'nas' THEN $2::timestamptz ELSE NULL END,
+        CASE WHEN r.file_exists IS NOT NULL THEN $2::timestamptz ELSE NULL END,
         r.installation_state, r.source, r.hidden, r.broken, r.launchbox_db_id,
         r.play_count, r.play_time_seconds, r.last_played_at,
         $2::timestamptz, $2::timestamptz, NULL
@@ -528,7 +779,7 @@ async function replaceAutomaticMatches(
       igdb_game_id: candidate.igdbGameId,
       platform_igdb_id: candidate.platformIgdbId,
       launchbox_game_id: candidate.launchboxGameId,
-      state: candidate.tier === 'review' ? 'suggested' : 'auto',
+      state: candidateState(candidate),
       tier: candidate.tier,
       score: candidate.score,
       matched_via: candidate.matchedVia,
@@ -602,18 +853,24 @@ async function writeSuccessState(
   );
 }
 
-async function writeSkippedState(pool: Pool, now: Date): Promise<void> {
-  await pool.query(
+async function writeSkippedState(
+  client: PoolClient,
+  now: Date,
+  matchedGameCount: number
+): Promise<void> {
+  await client.query(
     `
-    INSERT INTO launchbox_source_state (id, last_scan_at, last_scan_status, updated_at)
-    VALUES (1, $1, 'skipped', $1)
+    INSERT INTO launchbox_source_state (
+      id, last_scan_at, last_scan_status, matched_game_count, updated_at
+    ) VALUES (1, $1, 'skipped', $2, $1)
     ON CONFLICT (id) DO UPDATE SET
       last_scan_at = EXCLUDED.last_scan_at,
       last_scan_status = 'skipped',
       last_scan_error = NULL,
+      matched_game_count = EXCLUDED.matched_game_count,
       updated_at = EXCLUDED.updated_at
     `,
-    [now.toISOString()]
+    [now.toISOString(), matchedGameCount]
   );
 }
 
@@ -664,7 +921,7 @@ function summarizeMatches(
   return { matchedGameCount: matchedGameKeys.size, suggestedGameCount, tiers };
 }
 
-function countPathKinds(entries: readonly ScannedEntry[]): Record<LaunchboxPathKind, number> {
+function countPathKinds(entries: readonly SnapshotEntry[]): Record<LaunchboxPathKind, number> {
   const counts: Record<LaunchboxPathKind, number> = {
     nas: 0,
     unmapped: 0,
@@ -676,23 +933,6 @@ function countPathKinds(entries: readonly ScannedEntry[]): Record<LaunchboxPathK
     counts[entry.pathKind] += 1;
   }
   return counts;
-}
-
-function emptySummary(fileCount: number): Omit<LaunchboxScanSummary, 'durationMs'> {
-  return {
-    status: 'skipped',
-    fileCount,
-    entryCount: 0,
-    removedEntryCount: 0,
-    duplicateEntryCount: 0,
-    pathKinds: { nas: 0, unmapped: 0, store: 0, pc: 0, empty: 0 },
-    nasFilesMissing: 0,
-    unknownPlatformNames: [],
-    collectionGameCount: 0,
-    matchedGameCount: 0,
-    suggestedGameCount: 0,
-    tiers: { exact: 0, romanization: 0, strong: 0, review: 0 },
-  };
 }
 
 function describeError(error: unknown): string {

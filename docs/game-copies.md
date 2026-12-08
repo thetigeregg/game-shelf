@@ -181,7 +181,8 @@ Syncthing copy (NAS) ──ro mount──> worker-general: launchbox_scan job
 
 - A background job type, `launchbox_scan`, with concurrency 1. When `LAUNCHBOX_SCAN_ENABLED` is on, `worker-general` enqueues it at startup and then every `LAUNCHBOX_SCAN_INTERVAL_MINUTES` (default 15), deduplicated so only one scan is pending.
 - The job builds a fingerprint of `Platforms/*.xml` (name, size, mtime). Syncthing artifacts are ignored: `*.sync-conflict-*`, `.syncthing.*.tmp`, `~syncthing~*`.
-- If the fingerprint is unchanged, the job skips parsing and matching. File-existence checks still run once a day, because ROM files can disappear without the XML changing.
+- If the fingerprint is unchanged, the job skips reading the XML and checking files, and only rematches the stored snapshot against the current Collection, so a newly added or retitled game is matched within one interval. Matches are rewritten only when they changed. A full scan with file-existence checks still runs once a day, because ROM files can disappear without the XML changing.
+- Snapshot writes take a Postgres advisory lock, so a manual CLI scan and the worker job never interleave.
 - A full rescan can be forced with `npm run launchbox:report -- scan --force`, and later from the API.
 
 ### Snapshot semantics
@@ -201,6 +202,8 @@ A broken mount must not wipe every game's LaunchBox copies. The job aborts, keep
 - the active entry count drops by more than `LAUNCHBOX_MAX_ENTRY_DROP_RATIO` (default 0.5) compared with the last successful snapshot
 - a mapped folder from `LAUNCHBOX_PATH_MAP` is missing or empty (otherwise an unmounted ROM share would mark every NAS game as a missing file)
 
+The entry-drop guard doesn't clear on its own: after an intentional large removal in LaunchBox (for example deleting a whole platform), every scheduled scan keeps failing until `npm run launchbox:report -- scan --force` accepts the new count once.
+
 ### Staleness
 
 `launchbox_source_state.last_source_change_at` records the newest XML mtime. The validation page shows it and warns when it is older than `LAUNCHBOX_STALE_AFTER_DAYS` (default 7), since a stalled Syncthing folder would otherwise go unnoticed.
@@ -219,7 +222,7 @@ Unknown platform names are reported in `launchbox_source_state` instead of being
 The same platform often exists as separate IGDB platforms and separate folders or LaunchBox platforms. Matching compares platform _groups_, not raw ids:
 
 - Existing `PLATFORM_ROM_ALIAS_TO_CANONICAL` aliases in `roms.ts`: Famicom (99) and Famicom Disk System (51) → NES (18), Super Famicom (58) → SNES (19), New 3DS (137) → 3DS (37), DSi (159) → DS (20), e-Reader (510) → GBA (24).
-- Additions: Neo Geo MVS (79) ↔ Neo Geo AES (80), WonderSwan (57) ↔ WonderSwan Color (123).
+- Addition: Neo Geo MVS (79) ↔ Neo Geo AES (80). WonderSwan and WonderSwan Color stay separate, like Game Boy and Game Boy Color.
 - Deliberately **separate**: Game Boy (33) and Game Boy Color (22), and TurboGrafx-16 (86) and TurboGrafx-CD (150).
 
 The alias table should move to a shared module used by both the ROM catalog and LaunchBox matching, so the groups can't drift apart.
@@ -276,6 +279,7 @@ Each matched LaunchBox entry becomes one `SourceCopy` on the game:
 | Empty                                                                      | `pc`    | `unverified`                                                 | "PC"                            |
 
 - `fs.stat` handles both files and directories (e.g. PS3 game folders). A failed check other than "not found" (permissions, I/O) leaves the status unknown rather than `fileMissing`.
+- LaunchBox reaches the files over SMB, which ignores case, but the container mount doesn't. A path that isn't found exactly is retried one folder at a time ignoring case before it counts as missing.
 - Prefix mapping comes from `LAUNCHBOX_PATH_MAP`, a `;`-separated list of `windowsPrefix=containerPath` pairs, e.g. `//<nas-host>/<share>/roms=/data/roms` (forward or back slashes). Matching is case-insensitive and stops at folder boundaries, and a path that escapes the mapped folder with `..` counts as unmapped. The ROM share is already mounted read-only at `/data/roms`, so most games need no new mount.
 - In `launchbox_entries.path_kind`, an unmapped network path is stored as `unmapped` (for example a second share that isn't mounted), so it's never reported as a missing file.
 - Identical copies on one game (same kind, label, and status) are collapsed into one.

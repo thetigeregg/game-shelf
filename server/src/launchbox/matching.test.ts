@@ -186,3 +186,17 @@ void test('games on platforms without LaunchBox entries and weak matches stay un
     []
   );
 });
+
+void test('a lone X or V only suggests a match against a digit', () => {
+  const results = matchLaunchboxEntries(
+    [game('mmx', 6, 'Mega Man X'), game('ff10', 8, 'Final Fantasy X')],
+    [entry('mm10', [6], 'Mega Man 10'), entry('ffx', [8], 'Final Fantasy X')]
+  );
+  assert.deepEqual(
+    results.map((r) => [r.igdbGameId, r.launchboxGameId, r.tier]),
+    [
+      ['mmx', 'mm10', 'review'],
+      ['ff10', 'ffx', 'exact'],
+    ]
+  );
+});

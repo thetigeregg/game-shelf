@@ -20,6 +20,9 @@ export interface LaunchboxXmlEntry {
 
 type XmlRecord = Record<string, unknown>;
 
+/** The numeric columns are Postgres INTEGER; a larger value would fail the whole scan. */
+const MAX_INT4 = 2_147_483_647;
+
 const parser = new XMLParser({
   ignoreAttributes: true,
   parseTagValue: false,
@@ -137,7 +140,7 @@ function readNonNegativeInteger(record: XmlRecord, key: string): number | null {
     return null;
   }
   const parsed = Number.parseInt(raw, 10);
-  return Number.isSafeInteger(parsed) ? parsed : null;
+  return Number.isSafeInteger(parsed) && parsed <= MAX_INT4 ? parsed : null;
 }
 
 function readIsoDate(record: XmlRecord, key: string): string | null {

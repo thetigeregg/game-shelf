@@ -81,6 +81,9 @@ interface PreparedName {
   compact: string;
   numbers: string;
   ordinal: string | null;
+  /** The name with a lone "x" or "v" kept as a letter ("Mega Man X" is not "Mega Man 10"). */
+  literal: string;
+  literalCompact: string;
   features: RomTitleFeatures;
 }
 
@@ -105,12 +108,21 @@ export function launchboxMatchPairKey(
   return `${igdbGameId}::${String(platformIgdbId)}::${launchboxGameId}`;
 }
 
-/** `normalizeRomTitle` plus `&` → "and", no apostrophes, and roman numerals II–XVI as digits. */
-export function normalizeMatchTitle(title: string): string {
+/**
+ * `normalizeRomTitle` plus `&` → "and", no apostrophes, and roman numerals II–XVI as digits.
+ * With `keepLoneLetters`, a standalone "x" or "v" stays a letter.
+ */
+export function normalizeMatchTitle(title: string, keepLoneLetters = false): string {
   const prepared = title
     .replace(/&/g, ' and ')
     .replace(/['’`]/g, '')
-    .replace(/\b[ivx]+\b/gi, (numeral) => ROMAN_NUMERALS[numeral.toLowerCase()] ?? numeral);
+    .replace(/\b[ivx]+\b/gi, (numeral) => {
+      const lower = numeral.toLowerCase();
+      if (keepLoneLetters && (lower === 'x' || lower === 'v')) {
+        return numeral;
+      }
+      return ROMAN_NUMERALS[lower] ?? numeral;
+    });
   return normalizeRomTitle(prepared);
 }
 
@@ -141,6 +153,7 @@ function prepareName(via: LaunchboxMatchedVia, text: string): PreparedName | nul
   if (!normalized) {
     return null;
   }
+  const literal = normalizeMatchTitle(text, true);
   return {
     via,
     text,
@@ -148,6 +161,8 @@ function prepareName(via: LaunchboxMatchedVia, text: string): PreparedName | nul
     compact: compactMatchTitle(normalized),
     numbers: numberSignature(normalized),
     ordinal: ORDINAL_PATTERN.exec(normalized)?.[1] ?? null,
+    literal,
+    literalCompact: compactMatchTitle(literal),
     features: buildRomTitleFeatures(normalized),
   };
 }
@@ -284,10 +299,11 @@ function findClaims(
     for (const gameName of gameNames) {
       for (const { entry, name } of index.exactMatches(group, gameName)) {
         if (!isRejected(entry.id)) {
+          const literalClash = gameName.literal !== name.literal;
           keepBetterClaim(claims, {
             entryId: entry.id,
-            tier: 'exact',
-            score: 1,
+            tier: literalClash ? 'review' : 'exact',
+            score: literalClash ? REVIEW_MATCH_THRESHOLD : 1,
             via: name.via,
             name: name.text,
           });
@@ -295,10 +311,11 @@ function findClaims(
       }
       for (const { entry, name } of index.compactMatches(group, gameName)) {
         if (!isRejected(entry.id)) {
+          const literalClash = gameName.literalCompact !== name.literalCompact;
           keepBetterClaim(claims, {
             entryId: entry.id,
-            tier: 'romanization',
-            score: 1,
+            tier: literalClash ? 'review' : 'romanization',
+            score: literalClash ? REVIEW_MATCH_THRESHOLD : 1,
             via: name.via,
             name: name.text,
           });

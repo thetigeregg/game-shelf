@@ -4520,3 +4520,7 @@
 ## v1.110.0 - 2026-12-07
 
 - f19f42f4 feat(series): add websites and videos to series game detail (#744)
+
+## v1.111.0 - 2026-12-08
+
+- 28819ed3 feat(launchbox): scan LaunchBox library and match to Collection (#745)

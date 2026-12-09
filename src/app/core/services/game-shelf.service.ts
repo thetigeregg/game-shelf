@@ -1708,6 +1708,40 @@ export class GameShelfService {
     }
   }
 
+  /**
+   * Adds (`present: true`) or removes manual copies on many games, then refreshes the lists once.
+   * Throws on the first game that no longer exists; the copies set before it stay set.
+   */
+  async setGameCopyForGames(
+    changes: readonly (GameIdentity & { locationId: string })[],
+    present: boolean
+  ): Promise<void> {
+    let mutatedAny = false;
+
+    try {
+      for (const change of changes) {
+        const updated = await this.repository.setGameCopy(
+          change.igdbGameId,
+          change.platformIgdbId,
+          change.locationId,
+          present
+        );
+
+        if (!updated) {
+          throw new Error(
+            `Game entry no longer exists (${change.igdbGameId}:${String(change.platformIgdbId)}).`
+          );
+        }
+
+        mutatedAny = true;
+      }
+    } finally {
+      if (mutatedAny) {
+        this.listRefresh$.next();
+      }
+    }
+  }
+
   async setGameRating(
     igdbGameId: string,
     platformIgdbId: number,

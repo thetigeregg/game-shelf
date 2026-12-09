@@ -509,6 +509,117 @@ describe('game-list review actions', () => {
     expect(presentToast).toHaveBeenCalledWith('2 games deleted.');
   });
 
+  describe('copies', () => {
+    type AlertOptions = {
+      message: string;
+      inputs: Array<{ label: string; value: string }>;
+    };
+    const VITA = { id: 'ps-vita', name: 'PS Vita', kind: 'hardware', platformIgdbIds: [46, 38] };
+    const PSP = { id: 'psp', name: 'PSP', kind: 'hardware', platformIgdbIds: [38] };
+    const SWITCH = { id: 'switch', name: 'Switch', kind: 'hardware', platformIgdbIds: [130] };
+
+    function setup(games: GameEntry[], role: string, values?: string[]) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const create = vi.fn((_options: AlertOptions) =>
+        Promise.resolve({
+          present: vi.fn(() => Promise.resolve()),
+          onDidDismiss: vi.fn(() => Promise.resolve({ role, data: { values } })),
+        })
+      );
+      const mocks = {
+        setGameCopyForGames: vi.fn().mockResolvedValue(undefined),
+        clearSelectionMode: vi.fn(),
+        presentToast: vi.fn(() => Promise.resolve(undefined)),
+      };
+      Object.assign(page, {
+        displayedGames: games,
+        selectedGameKeys: new Set(
+          games.map((game) => `${game.igdbGameId}::${String(game.platformIgdbId)}`)
+        ),
+        gameShelfService: mocks,
+        copySettingsService: { getLocations: () => [VITA, PSP, SWITCH] },
+        alertController: { create },
+        clearSelectionMode: mocks.clearSelectionMode,
+        presentToast: mocks.presentToast,
+        debugLogService: { trace: vi.fn() },
+      });
+      return { page, create, ...mocks };
+    }
+
+    it('offers locations covering any selected game and adds only where they fit', async () => {
+      const t = setup(
+        [
+          createGame({ igdbGameId: '1', platformIgdbId: 38 }),
+          createGame({ igdbGameId: '2', platformIgdbId: 46 }),
+          createGame({ igdbGameId: '3', platformIgdbId: 6 }),
+          createGame({ igdbGameId: '4', platformIgdbId: 38, listType: 'wishlist' }),
+        ],
+        'add',
+        ['ps-vita', 'psp']
+      );
+
+      await t.page.setCopiesForSelectedGames();
+
+      expect(t.create.mock.calls[0][0].inputs.map((input) => input.value)).toEqual([
+        'ps-vita',
+        'psp',
+      ]);
+      expect(t.create.mock.calls[0][0].message).toContain('3 selected games');
+      expect(t.setGameCopyForGames).toHaveBeenCalledWith(
+        [
+          { igdbGameId: '1', platformIgdbId: 38, locationId: 'ps-vita' },
+          { igdbGameId: '1', platformIgdbId: 38, locationId: 'psp' },
+          { igdbGameId: '2', platformIgdbId: 46, locationId: 'ps-vita' },
+        ],
+        true
+      );
+      expect(t.clearSelectionMode).toHaveBeenCalledOnce();
+      expect(t.presentToast).toHaveBeenCalledWith(
+        'Copies updated. Skipped 1 that no chosen location covers.'
+      );
+    });
+
+    it('removes copies through Remove', async () => {
+      const t = setup([createGame({ igdbGameId: '1', platformIgdbId: 130 })], 'remove', ['switch']);
+      await t.page.setCopiesForSelectedGames();
+      expect(t.setGameCopyForGames).toHaveBeenCalledWith(
+        [{ igdbGameId: '1', platformIgdbId: 130, locationId: 'switch' }],
+        false
+      );
+      expect(t.presentToast).toHaveBeenCalledWith('Copies updated.');
+    });
+
+    it('does nothing when cancelled, nothing is picked, or nothing fits', async () => {
+      const games = [createGame({ igdbGameId: '1', platformIgdbId: 38 })];
+      await setup(games, 'cancel', ['psp']).page.setCopiesForSelectedGames();
+      const empty = setup(games, 'add', []);
+      await empty.page.setCopiesForSelectedGames();
+      expect(empty.setGameCopyForGames).not.toHaveBeenCalled();
+
+      const pc = setup([createGame({ platformIgdbId: 6 })], 'add', ['psp']);
+      await pc.page.setCopiesForSelectedGames();
+      expect(pc.create).not.toHaveBeenCalled();
+      expect(pc.presentToast).toHaveBeenCalledWith(
+        'No copy location covers these platforms. Add one in Settings → Copies.'
+      );
+
+      const wishlistOnly = setup([createGame({ listType: 'wishlist' })], 'add', ['psp']);
+      await wishlistOnly.page.setCopiesForSelectedGames();
+      expect(wishlistOnly.presentToast).not.toHaveBeenCalled();
+    });
+
+    it('reports a failed bulk update and keeps the selection for a retry', async () => {
+      const t = setup([createGame({ platformIgdbId: 38 })], 'add', ['psp']);
+      t.setGameCopyForGames.mockRejectedValueOnce(new Error('gone'));
+      await t.page.setCopiesForSelectedGames();
+      expect(t.presentToast).toHaveBeenCalledExactlyOnceWith(
+        'Unable to update copies for every selected game.',
+        'danger'
+      );
+      expect(t.clearSelectionMode).not.toHaveBeenCalled();
+    });
+  });
+
   describe('priority', () => {
     type AlertOptions = {
       message: string;
@@ -1666,6 +1777,10 @@ describe('game-list review actions', () => {
             ]),
         },
         timePreferenceService: { timePreference$: of(15) },
+        copySettingsService: {
+          manualOnlyPlatformIds$: of([]),
+          getManualOnlyPlatformIds: () => [],
+        },
         pricePreferenceService: { pricePreference$: of(10), getPricePreference: () => 10 },
         platformOrderService: { getDefaultOrder: () => [] },
         platformCustomizationService: { getDisplayNames: () => ({}) },

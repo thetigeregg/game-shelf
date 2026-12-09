@@ -639,9 +639,12 @@ export interface GameListFilters {
   releaseDateTo: string | null;
   discounted: boolean;
   releaseStatus: ReleaseStatusFilterOption;
+  /** Collection only: games with a copy that counts, or with none. */
+  copyStatus: CopyStatusFilterOption;
 }
 
 export type ReleaseStatusFilterOption = 'all' | 'released' | 'unreleased';
+export type CopyStatusFilterOption = 'all' | 'hasCopy' | 'noCopy';
 
 export const DEFAULT_GAME_LIST_FILTERS: GameListFilters = {
   sortField: 'title',
@@ -670,6 +673,7 @@ export const DEFAULT_GAME_LIST_FILTERS: GameListFilters = {
   releaseDateTo: null,
   discounted: false,
   releaseStatus: 'all',
+  copyStatus: 'all',
 };
 
 export interface GameListView {

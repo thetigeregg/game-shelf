@@ -3976,4 +3976,37 @@ describe('GameShelfService', () => {
     ).rejects.toThrow('Game entry no longer exists (456:6).');
     expect(repository.setGamePriority).toHaveBeenCalledTimes(2);
   });
+
+  it('sets copies on several games with one list refresh, stopping at one that is gone', async () => {
+    const refreshSpy = vi.spyOn(
+      (service as unknown as { listRefresh$: { next: () => void } }).listRefresh$,
+      'next'
+    );
+
+    repository.setGameCopy.mockResolvedValue({});
+    await service.setGameCopyForGames(
+      [
+        { igdbGameId: '123', platformIgdbId: 130, locationId: 'switch' },
+        { igdbGameId: '456', platformIgdbId: 38, locationId: 'psp' },
+      ],
+      true
+    );
+    expect(repository.setGameCopy).toHaveBeenCalledWith('123', 130, 'switch', true);
+    expect(repository.setGameCopy).toHaveBeenCalledWith('456', 38, 'psp', true);
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+
+    repository.setGameCopy.mockResolvedValueOnce({});
+    repository.setGameCopy.mockResolvedValueOnce(undefined);
+    await expect(
+      service.setGameCopyForGames(
+        [
+          { igdbGameId: '123', platformIgdbId: 130, locationId: 'switch' },
+          { igdbGameId: '456', platformIgdbId: 38, locationId: 'psp' },
+        ],
+        false
+      )
+    ).rejects.toThrow('Game entry no longer exists (456:38).');
+    // The copy removed before the failure still refreshes the lists.
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
+  });
 });

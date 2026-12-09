@@ -98,6 +98,7 @@ describe('list-page-preferences', () => {
       releaseDateTo: null,
       discounted: false,
       releaseStatus: 'all',
+      copyStatus: 'all',
     });
   });
 
@@ -215,6 +216,21 @@ describe('list-page-preferences', () => {
 
     expect(wishlistNormalized.discounted).toBe(true);
     expect(collectionNormalized.discounted).toBe(false);
+  });
+
+  it('accepts the copies filter only for collection stored preferences', () => {
+    const stored = { copyStatus: 'noCopy' };
+    expect(
+      normalizeListPageStoredFilters(stored, '__none__', { listType: 'collection' }).copyStatus
+    ).toBe('noCopy');
+    expect(
+      normalizeListPageStoredFilters(stored, '__none__', { listType: 'wishlist' }).copyStatus
+    ).toBe('all');
+    expect(
+      normalizeListPageStoredFilters({ copyStatus: 'maybe' }, '__none__', {
+        listType: 'collection',
+      }).copyStatus
+    ).toBe('all');
   });
 
   it('accepts release status only for wishlist stored preferences', () => {

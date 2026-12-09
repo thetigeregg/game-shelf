@@ -1029,6 +1029,10 @@ export class ListPageComponent {
       count += 1;
     }
 
+    if (this.filters.copyStatus !== 'all') {
+      count += 1;
+    }
+
     return count;
   }
 
@@ -1072,6 +1076,11 @@ export class ListPageComponent {
   async setPriorityForSelectedGamesFromPopover(): Promise<void> {
     this.closeBulkActionsPopover();
     await this.gameListComponent?.setPriorityForSelectedGames();
+  }
+
+  async setCopiesForSelectedGamesFromPopover(): Promise<void> {
+    this.closeBulkActionsPopover();
+    await this.gameListComponent?.setCopiesForSelectedGames();
   }
 
   async refreshMetadataForSelectedGamesFromPopover(): Promise<void> {

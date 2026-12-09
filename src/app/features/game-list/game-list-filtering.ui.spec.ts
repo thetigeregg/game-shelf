@@ -30,6 +30,8 @@ function makeGame(
     rating: partial.rating ?? null,
     priority: partial.priority,
     compatStatus: partial.compatStatus ?? null,
+    copies: partial.copies,
+    sourceCopies: partial.sourceCopies,
     status: partial.status ?? null,
     gameType: partial.gameType ?? null,
     metacriticScore: partial.metacriticScore,
@@ -747,6 +749,53 @@ describe('GameListFilteringEngine UI behavior', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('filters Collection games by whether they have a copy that counts', () => {
+    const source = (status: string) => [
+      { source: 'launchbox', entryId: 'lb', title: 'X', kind: 'nas', label: 'LaunchBox', status },
+    ];
+    const games: GameEntry[] = [
+      makeGame({
+        igdbGameId: '1',
+        platformIgdbId: 130,
+        title: 'Manual',
+        copies: [{ locationId: 'psp', addedAt: 'x' }],
+      }),
+      makeGame({
+        igdbGameId: '2',
+        platformIgdbId: 130,
+        title: 'LaunchBox',
+        sourceCopies: source('present') as never,
+      }),
+      makeGame({
+        igdbGameId: '3',
+        platformIgdbId: 130,
+        title: 'Missing file',
+        sourceCopies: source('fileMissing') as never,
+      }),
+      makeGame({
+        igdbGameId: '4',
+        platformIgdbId: 46,
+        title: 'Vita emulated',
+        sourceCopies: source('present') as never,
+      }),
+      makeGame({ igdbGameId: '5', platformIgdbId: 130, title: 'Nothing' }),
+      makeGame({ igdbGameId: '6', platformIgdbId: 130, title: 'Wishlist', listType: 'wishlist' }),
+    ];
+    const titlesFor = (copyStatus: GameListFilters['copyStatus']): string[] =>
+      engine
+        .applyFiltersAndSort(games, { ...DEFAULT_GAME_LIST_FILTERS, copyStatus }, '')
+        .map((game) => game.title);
+
+    engine.setManualOnlyPlatformIds([46]);
+    expect(titlesFor('hasCopy')).toEqual(['LaunchBox', 'Manual', 'Wishlist']);
+    expect(titlesFor('noCopy')).toEqual(['Missing file', 'Nothing', 'Vita emulated', 'Wishlist']);
+    expect(titlesFor('all')).toHaveLength(games.length);
+
+    // Turning a platform manual-only off lets its LaunchBox copies count again.
+    engine.setManualOnlyPlatformIds([]);
+    expect(titlesFor('hasCopy')).toEqual(['LaunchBox', 'Manual', 'Vita emulated', 'Wishlist']);
   });
 
   it('re-evaluates release status when the local date rolls over', () => {

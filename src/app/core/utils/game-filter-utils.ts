@@ -6,6 +6,7 @@ import {
   GameStatusFilterOption,
   GameType,
   ReleaseStatusFilterOption,
+  CopyStatusFilterOption,
   isGameRating,
 } from '../models/game.models';
 
@@ -143,6 +144,10 @@ export function normalizeBooleanFilter(value: unknown): boolean {
 
 export function normalizeReleaseStatusFilter(value: unknown): ReleaseStatusFilterOption {
   return value === 'released' || value === 'unreleased' ? value : 'all';
+}
+
+export function normalizeCopyStatusFilter(value: unknown): CopyStatusFilterOption {
+  return value === 'hasCopy' || value === 'noCopy' ? value : 'all';
 }
 
 export function normalizeTagFilterList(value: unknown, noneTagFilterValue: string): string[] {

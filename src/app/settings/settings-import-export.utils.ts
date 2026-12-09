@@ -13,6 +13,7 @@ import { isTasFeatureEnabled } from '../core/config/runtime-config';
 import {
   normalizeCompatibilityFilterList,
   normalizeReleaseStatusFilter,
+  normalizeCopyStatusFilter,
 } from '../core/utils/game-filter-utils';
 import { normalizeGamePriorityFilterList } from '../core/utils/game-priority.util';
 import { normalizeGameCopies } from '../core/data/game-copies';
@@ -398,6 +399,8 @@ export function parseFilters(
         options?.listType === 'wishlist'
           ? normalizeReleaseStatusFilter(parsed.releaseStatus)
           : 'all',
+      copyStatus:
+        options?.listType === 'collection' ? normalizeCopyStatusFilter(parsed.copyStatus) : 'all',
     };
   } catch {
     return null;

@@ -138,6 +138,23 @@
       </ion-select>
     </ion-item>
 
+    @if (showCopyStatusFilter) {
+      <ion-item>
+        <ion-select
+          label="Copies"
+          labelPlacement="stacked"
+          [ngModel]="draftFilters.copyStatus"
+          (ngModelChange)="onCopyStatusChange($event)"
+        >
+          @for (option of copyStatusOptions; track option.value) {
+            <ion-select-option [value]="option.value">
+              {{ option.label }}
+            </ion-select-option>
+          }
+        </ion-select>
+      </ion-item>
+    }
+
     @if (showReleaseStatusFilter) {
       <ion-item>
         <ion-select

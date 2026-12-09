@@ -166,6 +166,28 @@ describe('GameFiltersMenuComponent', () => {
     expect(emitSpy).toHaveBeenCalledWith(expect.objectContaining({ releaseStatus: 'all' }));
   });
 
+  it('offers the copies filter only on the collection and resets it elsewhere', () => {
+    const component = createComponent();
+    const emitSpy = vi.spyOn(component.filtersChange, 'emit');
+
+    component.listType = 'collection';
+    expect(component.showCopyStatusFilter).toBe(true);
+    component.onCopyStatusChange('noCopy');
+    expect(emitSpy).toHaveBeenLastCalledWith(expect.objectContaining({ copyStatus: 'noCopy' }));
+    component.onCopyStatusChange(undefined);
+    expect(component.draftFilters.copyStatus).toBe('all');
+
+    component.filters = { ...DEFAULT_GAME_LIST_FILTERS, copyStatus: 'hasCopy' };
+    component.ngOnChanges();
+    expect(component.draftFilters.copyStatus).toBe('hasCopy');
+
+    component.listType = 'wishlist';
+    expect(component.showCopyStatusFilter).toBe(false);
+    component.ngOnChanges();
+    expect(component.draftFilters.copyStatus).toBe('all');
+    expect(emitSpy).toHaveBeenLastCalledWith(expect.objectContaining({ copyStatus: 'all' }));
+  });
+
   it('keeps the release status on wishlist without re-emitting', () => {
     const component = createComponent();
     const emitSpy = vi.spyOn(component.filtersChange, 'emit');

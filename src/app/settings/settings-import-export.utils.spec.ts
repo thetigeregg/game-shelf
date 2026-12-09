@@ -212,6 +212,14 @@ describe('settings-import-export.utils', () => {
     expect(collectionParsed?.discounted).toBe(false);
   });
 
+  it('accepts the copies filter only for collection views during import parsing', () => {
+    const parse = (value: unknown, listType: 'collection' | 'wishlist') =>
+      parseFilters(JSON.stringify({ copyStatus: value }), DEFAULT_GAME_LIST_FILTERS, { listType });
+    expect(parse('hasCopy', 'collection')?.copyStatus).toBe('hasCopy');
+    expect(parse('hasCopy', 'wishlist')?.copyStatus).toBe('all');
+    expect(parse('maybe', 'collection')?.copyStatus).toBe('all');
+  });
+
   it('accepts release status only for wishlist views during import parsing', () => {
     const wishlistParsed = parseFilters(
       JSON.stringify({ releaseStatus: 'released' }),

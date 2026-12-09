@@ -423,7 +423,7 @@ LaunchBox data sizes: the whole `Data` folder is about 21 MB, and a full parse t
 
 - Game Boy and Game Boy Color are separate platforms. So are TurboGrafx-16 and TurboGrafx-CD.
 - Storefront games count as copies whether installed or only owned.
-- Hidden LaunchBox entries count as copies, except hidden discs of a multi-disc game: a hidden entry in the same folder as a visible `.m3u` (or `.m3u8`) entry on the same platform is left out of matching. The user launches the playlist and hides each disc.
+- Hidden LaunchBox entries count as copies, except hidden discs of a multi-disc game: a hidden entry in the same folder as a visible `.m3u` (or `.m3u8`) entry on the same platform, whose file name matches the playlist's once the disc marker such as "(Disc 2)" is removed, is left out of matching. Other hidden games in a shared folder still count. The user launches the playlist and hides each disc.
 - PS Vita, 3DS, PSP, and DS are manual-only platforms: only a copy on the real hardware counts.
 - Physical and digital copies are not distinguished.
 - No other automatic sources (such as PSN) are planned.

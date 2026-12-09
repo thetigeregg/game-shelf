@@ -292,10 +292,13 @@ void test('findHiddenPlaylistDiscIds skips hidden discs next to a visible playli
     // Visible discs, other folders, other platforms and hidden games elsewhere still count.
     disc('visible', `${folder}\\Xenogears (USA) (Disc 1).cue`, { hidden: false }),
     disc('elsewhere', '\\\\nas\\Games\\roms\\psx\\Other\\Other.chd'),
-    disc('saturn', `${folder}\\Xenogears.chd`, { platformIgdbIds: [32] }),
+    disc('saturn', `${folder}\\Xenogears (USA) (Disc 1).chd`, { platformIgdbIds: [32] }),
     disc('no-path', ''),
+    // A hidden game of its own in the same folder isn't a disc of the playlist.
+    disc('other-game', `${folder}\\Chrono Cross (USA).chd`),
+    disc('d3', `${folder}\\Xenogears (USA) [Disk 3 of 3].bin`),
   ]);
-  assert.deepEqual([...ids].sort(), ['d1', 'd2']);
+  assert.deepEqual([...ids].sort(), ['d1', 'd2', 'd3']);
 
   // A hidden playlist doesn't hide its discs, and no playlist means nothing is skipped.
   assert.equal(

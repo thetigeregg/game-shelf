@@ -2,7 +2,7 @@ import { createPool } from '../db.js';
 import { config } from '../config.js';
 import { isEmulationCompatStatus } from '../../../shared/emulation-compat-status.mjs';
 import { COMPAT_PLATFORM_MAP } from '../emulation-compat/platform-map.js';
-import { applyGamePayloadPatch } from '../release-monitor.js';
+import { applyGamePayloadPatch } from '../game-payload-patch.js';
 import { fetchCompatList } from '../emulation-compat/refresh.js';
 import { getTitleSimilarityScore } from '../emulation-compat/title-similarity.js';
 

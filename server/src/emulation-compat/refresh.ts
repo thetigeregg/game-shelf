@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { config } from '../config.js';
 import { isEmulationCompatStatus } from '../../../shared/emulation-compat-status.mjs';
-import { applyGamePayloadPatch } from '../release-monitor.js';
+import { applyGamePayloadPatch } from '../game-payload-patch.js';
 import { maybeSendCompatibilityStatusNotification } from '../compat-status-notifications.js';
 import { COMPAT_PLATFORM_MAP, getCompatPlatformConfig } from './platform-map.js';
 import { findBestTitleMatch } from './title-similarity.js';

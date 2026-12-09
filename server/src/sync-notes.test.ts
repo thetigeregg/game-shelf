@@ -1064,6 +1064,14 @@ void test('sync game upsert SQL preserves unified pricing fields on conflict', a
     capturedInsertSql.replace(/\s+/g, ' '),
     /CASE WHEN games\.payload \? 'priority' THEN jsonb_build_object\('priority', games\.payload -> 'priority'\) ELSE '\{\}'::jsonb END \|\| EXCLUDED\.payload \|\|/
   );
+  // sourceCopies is server-owned: dropped from what the client sends, stored value wins while the
+  // game stays in the Collection, cleared when the push moves it out.
+  assert.equal(capturedInsertSql.includes("$3::jsonb - 'sourceCopies'"), true);
+  assert.equal(capturedInsertSql.includes("EXCLUDED.payload -> 'sourceCopies'"), false);
+  assert.match(
+    capturedInsertSql.replace(/\s+/g, ' '),
+    /\|\| CASE WHEN NOT games\.payload \? 'sourceCopies' THEN '\{\}'::jsonb WHEN EXCLUDED\.payload ->> 'listType' = 'collection' THEN jsonb_build_object\('sourceCopies', games\.payload -> 'sourceCopies'\) ELSE jsonb_build_object\('sourceCopies', 'null'::jsonb\) END \), updated_at = NOW\(\)/
+  );
 
   await app.close();
 });

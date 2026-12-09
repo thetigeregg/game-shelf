@@ -1,6 +1,6 @@
 # Game Copies (Design)
 
-Status: design proposal, not yet implemented.
+Status: phase 1 (LaunchBox ingestion and matching) shipped; phase 2 server side in progress.
 
 ## Goal
 
@@ -80,15 +80,19 @@ sourceCopies?: SourceCopy[] | null;
 
 interface SourceCopy {
   source: 'launchbox';
+  entryId: string; // LaunchBox game id, so "not this copy" can reject this exact match
+  title: string; // LaunchBox title, which tells editions apart
   kind: 'nas' | 'pc' | 'store';
-  label: string; // display text, e.g. "LaunchBox", "Steam", "Vita3k"
+  label: string; // display text: "LaunchBox", a storefront such as "Steam", or "PC"
   status: 'present' | 'installed' | 'owned' | 'unverified' | 'fileMissing';
 }
 ```
 
 - "Has a copy" is derived on the client from these two fields. It isn't stored.
 - `sourceCopies` is written through `applyGamePayloadPatch`, which also writes the `sync_events` row.
-- **Server-owned guard:** the sync upsert in `server/src/sync.ts` must always keep the server's `sourceCopies` and ignore the value a client sends. Otherwise a device pushing a stale payload would overwrite or clear it. This is stricter than the existing `compatStatus` rule, which keeps the server value only when the client sends `null`.
+- **Server-owned guard:** the sync upsert in `server/src/sync.ts` always keeps the server's `sourceCopies` and ignores the value a client sends: it's dropped from a new game's payload and the stored value wins on update. Otherwise a device pushing a stale payload would overwrite or clear it. This is stricter than the existing `compatStatus` rule, which keeps the server value only when the client sends `null`.
+- Each Collection game gets one `SourceCopy` per active `auto` or `confirmed` match, or `null` when it has none. A game a device moves out of the Collection has its `sourceCopies` cleared to `null` by the sync push itself. A game added to the Collection (or deleted and re-added, which also deletes its decisions) gets its copies on the next scan, within `LAUNCHBOX_SCAN_INTERVAL_MINUTES`.
+- `sourceCopies` is rewritten after every scan (`server/src/launchbox/copies.ts`) and right after each decision from the CLI or the API, so "not this copy" doesn't wait for the next scan. Both rewrites hold the scan lock, so a decision and a scan's rewrite never overwrite each other with stale copies. A failed rewrite after a committed decision is logged, not reported as a failure; the next scan writes the copies again.
 
 ### Copy locations
 
@@ -105,13 +109,15 @@ interface CopyLocation {
 
 - `platformIgdbIds` limits which locations the UI offers for a game. For example, a PSP game offers "PS Vita" and "PSP" but not "Nintendo 3DS".
 - Deleting a location leaves copies that point at it. The UI shows them as "Unknown location" so nothing disappears silently.
-- Starting list: PS Vita, PSP, Nintendo 3DS, Nintendo DS, PS5. The user can edit it.
+- Starting list: PS Vita, PSP, Nintendo 3DS, Nintendo DS, PS5, PS4, Nintendo Switch, Nintendo Switch 2. The user can edit it.
+- One copy per location per game.
 - Physical and digital copies are not distinguished.
 
 ## App
 
 - **Game detail, "Copies" section:**
-  - Automatic copies are shown read-only with their status, e.g. "LaunchBox · file found", "Steam · owned", "Vita3k · on PC".
+  - Automatic copies are shown read-only with their LaunchBox title and status, e.g. "LaunchBox · file found", "Steam · owned", "PC · on PC".
+  - Each automatic copy has a "Not this copy" action. It asks for confirmation, then rejects that match through the API.
   - Manual copies are shown as chips, with add and remove actions limited to locations that fit the game's platform.
 - **Game list filter:** "Has a copy", "No known copy", and a filter per location (manual locations plus LaunchBox, storefronts, and PC emulators). Modeled on the compatibility filter in `game-list-filtering.ts`.
 - **Bulk actions:** in multi-select, "Add copy at…" and "Remove copy at…", reusing the bulk-tag modal pattern. This is the practical way to mark a whole Vita or 3DS library at once.
@@ -274,20 +280,20 @@ Automatic matching prefers one-to-one: when several games claim the same entry, 
 
 Each matched LaunchBox entry becomes one `SourceCopy` on the game:
 
-| `ApplicationPath`                                                          | `kind`  | `status`                                                     | `label`                         |
-| -------------------------------------------------------------------------- | ------- | ------------------------------------------------------------ | ------------------------------- |
-| Starts with a mapped NAS prefix                                            | `nas`   | `present` or `fileMissing` (`fs.stat`)                       | "LaunchBox"                     |
-| Network path (`\\host\share\…`) with no mapping                            | `nas`   | `unverified`                                                 | "LaunchBox"                     |
-| URI scheme (`steam://`, `com.epicgames.launcher://`, `amazon-games://`, …) | `store` | `installed` if `InstallationState = Installed`, else `owned` | `Source` (e.g. "Steam")         |
-| Relative or a local drive (PC emulators such as Vita3k, Xenia, Azahar)     | `pc`    | `unverified`                                                 | Emulator folder name, else "PC" |
-| Empty                                                                      | `pc`    | `unverified`                                                 | "PC"                            |
+| `ApplicationPath`                                                          | `kind`  | `status`                                                     | `label`                 |
+| -------------------------------------------------------------------------- | ------- | ------------------------------------------------------------ | ----------------------- |
+| Starts with a mapped NAS prefix                                            | `nas`   | `present` or `fileMissing` (`fs.stat`)                       | "LaunchBox"             |
+| Network path (`\\host\share\…`) with no mapping                            | `nas`   | `unverified`                                                 | "LaunchBox"             |
+| URI scheme (`steam://`, `com.epicgames.launcher://`, `amazon-games://`, …) | `store` | `installed` if `InstallationState = Installed`, else `owned` | `Source` (e.g. "Steam") |
+| Relative or a local drive (PC emulators such as Vita3k, Xenia, Azahar)     | `pc`    | `unverified`                                                 | "PC"                    |
+| Empty                                                                      | `pc`    | `unverified`                                                 | "PC"                    |
 
 - `fs.stat` handles both files and directories (e.g. PS3 game folders). A failed check other than "not found" (permissions, I/O) leaves the status unknown rather than `fileMissing`.
 - LaunchBox reaches the files over SMB, which ignores case, but the container mount doesn't. A path that isn't found exactly is retried one folder at a time ignoring case before it counts as missing.
 - Prefix mapping comes from `LAUNCHBOX_PATH_MAP`, a `;`-separated list of `windowsPrefix=containerPath` pairs, e.g. `//<nas-host>/<share>/roms=/data/roms` (forward or back slashes). Matching is case-insensitive and stops at folder boundaries, and a path that escapes the mapped folder with `..` counts as unmapped. The ROM share is already mounted read-only at `/data/roms`, so most games need no new mount.
 - In `launchbox_entries.path_kind`, an unmapped network path is stored as `unmapped` (for example a second share that isn't mounted), so it's never reported as a missing file.
-- Identical copies on one game (same kind, label, and status) are collapsed into one.
-- Unmatched games get `sourceCopies` without LaunchBox items. `applyGamePayloadPatch` skips unchanged payloads, so after the first run (about 2,200 events) only real changes produce sync traffic.
+- Copies are not collapsed: each carries its entry id and title, so two editions of one game show as two copies, each with its own "not this copy".
+- Unmatched games get `sourceCopies: null`. Only games whose copies changed are patched, so after the first run (about 2,200 events) only real changes produce sync traffic.
 
 ### Data model
 
@@ -362,6 +368,8 @@ All endpoints use the existing mutating-request authorization (bearer token or d
 | `POST`   | `/v1/admin/launchbox/matches`                                                 | Confirm, reject, or manually add a match             |
 | `DELETE` | `/v1/admin/launchbox/matches`                                                 | Remove a manual decision                             |
 | `POST`   | `/v1/admin/launchbox/scan`                                                    | Enqueue a forced `launchbox_scan` job                |
+
+The two `/v1/admin/launchbox/matches` routes ship in phase 2 (`server/src/admin-launchbox-routes.ts`). Both take a JSON body `{ igdbGameId, platformIgdbId, launchboxGameId }`, and `POST` adds `decision: 'confirmed' | 'rejected'`. A pair that isn't a Collection game and an active entry on the same platform is refused with `400`.
 
 `npm run launchbox:report` (`server/src/scripts/launchbox-cli.ts`) checks match quality and records decisions in production before any UI exists:
 

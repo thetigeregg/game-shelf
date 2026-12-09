@@ -1532,8 +1532,9 @@ export async function applyGamePayloadPatch(
   payloadPatch: Record<string, unknown>
 ): Promise<void> {
   // Intentionally use a dedicated transaction so game payload and sync event
-  // are committed atomically. Concurrency is still serialized by withGameLock:
-  // advisory lock ownership is session-scoped and held for the entire handler.
+  // are committed atomically. Callers serialize concurrent writers themselves:
+  // release-monitor handlers hold withGameLock (session-scoped, held for the
+  // entire handler); LaunchBox copy rewrites hold the LaunchBox scan lock.
   const client = await pool.connect();
 
   try {

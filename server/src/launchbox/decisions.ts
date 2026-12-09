@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { canonicalPlatformGroupId } from '../platform-groups.js';
+import { syncLaunchboxSourceCopies } from './copies.js';
 import { LAUNCHBOX_SCAN_LOCK_KEY } from './scan.js';
 
 export type LaunchboxMatchDecision = 'confirmed' | 'rejected';
@@ -41,14 +42,16 @@ interface EntryRow {
  * Confirms or rejects a game–entry pair. Scans never change a decision: a rejected pair is never
  * matched or suggested again, and a confirmed pair stays matched. Deciding on a pair that has
  * an automatic row keeps that row's tier and score; any other pair is recorded as `manual`.
- * Holds the scan lock, so a scan never runs on decisions read before this one.
+ * Holds the scan lock, so a scan never runs on decisions read before this one, and keeps it
+ * while the game's `sourceCopies` are rewritten, so the change reaches devices without waiting
+ * for a scan and a scan's copy rewrite can't interleave with it.
  */
 export async function setLaunchboxMatchDecision(
   pool: Pool,
   pair: LaunchboxMatchPair,
   decision: LaunchboxMatchDecision
 ): Promise<LaunchboxDecisionTarget> {
-  return withScanLock(pool, async (client) => {
+  return withDecisionLock(pool, pair, async (client) => {
     const target = await loadTarget(client, pair);
     await client.query(
       `
@@ -61,39 +64,82 @@ export async function setLaunchboxMatchDecision(
       `,
       [pair.igdbGameId, pair.platformIgdbId, pair.launchboxGameId, decision]
     );
-    return target;
+    return { result: target, changed: true };
   });
 }
 
-/** Removes a decision. The next scan treats the pair like any other. Returns false if none. */
+/**
+ * Removes a decision and rewrites the game's `sourceCopies`. The next scan treats the pair like
+ * any other. Returns false if there was none.
+ */
 export async function clearLaunchboxMatchDecision(
   pool: Pool,
   pair: LaunchboxMatchPair
 ): Promise<boolean> {
-  return withScanLock(pool, async (client) => {
+  return withDecisionLock(pool, pair, async (client) => {
     const result = await client.query(
       `DELETE FROM launchbox_matches
        WHERE igdb_game_id = $1 AND platform_igdb_id = $2 AND launchbox_game_id = $3
          AND state IN ('confirmed', 'rejected')`,
       [pair.igdbGameId, pair.platformIgdbId, pair.launchboxGameId]
     );
-    return (result.rowCount ?? 0) > 0;
+    const cleared = (result.rowCount ?? 0) > 0;
+    return { result: cleared, changed: cleared };
   });
 }
 
-async function withScanLock<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+/**
+ * Runs `work` in a transaction while holding the scan lock at session level, then, still holding
+ * it, rewrites the game's `sourceCopies` if `work` changed anything. A failed rewrite is logged,
+ * not thrown: the decision is already committed, and the next scan writes the copies again.
+ */
+async function withDecisionLock<T>(
+  pool: Pool,
+  pair: LaunchboxMatchPair,
+  work: (client: PoolClient) => Promise<{ result: T; changed: boolean }>
+): Promise<T> {
   const client = await pool.connect();
+  let locked = false;
+  let destroyClient = false;
   try {
+    await client.query('SELECT pg_advisory_lock($1)', [LAUNCHBOX_SCAN_LOCK_KEY]);
+    locked = true;
+
+    let outcome: { result: T; changed: boolean };
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock($1)', [LAUNCHBOX_SCAN_LOCK_KEY]);
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
+    try {
+      outcome = await work(client);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+
+    if (outcome.changed) {
+      try {
+        await syncLaunchboxSourceCopies(pool, {
+          igdbGameId: pair.igdbGameId,
+          platformIgdbId: pair.platformIgdbId,
+        });
+      } catch (error) {
+        console.warn('[launchbox] source_copies_rewrite_failed', {
+          igdbGameId: pair.igdbGameId,
+          platformIgdbId: pair.platformIgdbId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return outcome.result;
   } finally {
-    client.release();
+    if (locked) {
+      try {
+        await client.query('SELECT pg_advisory_unlock($1)', [LAUNCHBOX_SCAN_LOCK_KEY]);
+      } catch {
+        // Ending the session is the only other way to free a session-level lock.
+        destroyClient = true;
+      }
+    }
+    client.release(destroyClient);
   }
 }
 

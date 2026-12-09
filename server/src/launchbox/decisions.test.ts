@@ -21,9 +21,17 @@ class FakePool {
   };
   deleted = 1;
   released = 0;
+  destroyed = 0;
+  failCopies = false;
 
   query(sql: string, params: unknown[] = []) {
     this.queries.push({ sql, params });
+    if (sql.includes('sourceCopies')) {
+      // The copies rewrite after a decision; no stored copies and no matches here.
+      return this.failCopies
+        ? Promise.reject(new Error('copies_failed'))
+        : Promise.resolve({ rows: [], rowCount: 0 });
+    }
     if (sql.includes('FROM games')) {
       return Promise.resolve({ rows: this.game ? [this.game] : [], rowCount: this.game ? 1 : 0 });
     }
@@ -42,8 +50,11 @@ class FakePool {
   connect() {
     return Promise.resolve({
       query: (sql: string, params?: unknown[]) => this.query(sql, params),
-      release: () => {
+      release: (destroy?: boolean) => {
         this.released += 1;
+        if (destroy) {
+          this.destroyed += 1;
+        }
       },
     });
   }
@@ -69,8 +80,37 @@ void test('setLaunchboxMatchDecision upserts under the scan lock and keeps an au
   assert.deepEqual(upsert.params, ['15', 6, 'fo3goty', 'rejected']);
   assert.match(upsert.sql, /DO UPDATE SET\s+state = EXCLUDED\.state,\s+matched_at/);
   assert.doesNotMatch(upsert.sql, /tier = EXCLUDED/);
-  assert.ok(pool.ran(/pg_advisory_xact_lock/));
   assert.ok(pool.ran(/^COMMIT$/));
+  assert.equal(pool.released, 1);
+  assertCopiesRewrittenUnderLock(pool);
+});
+
+function assertCopiesRewrittenUnderLock(pool: FakePool): void {
+  const index = (pattern: RegExp) => pool.queries.findIndex((query) => pattern.test(query.sql));
+  const lock = index(/pg_advisory_lock\(/);
+  const commit = index(/^COMMIT$/);
+  const rewrite = index(/sourceCopies/);
+  const unlock = index(/pg_advisory_unlock/);
+  assert.ok(lock >= 0 && lock < commit, 'the scan lock is taken before the decision');
+  assert.ok(rewrite > commit, 'copies are rewritten after the decision commits');
+  assert.ok(unlock > rewrite, 'the lock is held until the copies are rewritten');
+  assert.deepEqual(pool.queries[rewrite]?.params, ['15', 6]);
+}
+
+void test('a failed copy rewrite is logged, not thrown, since the decision is committed', async () => {
+  const pool = new FakePool();
+  pool.failCopies = true;
+  const originalWarn = console.warn;
+  const warnings: unknown[] = [];
+  console.warn = (...args: unknown[]) => warnings.push(args[0]);
+  try {
+    const target = await setLaunchboxMatchDecision(pool as unknown as Pool, PAIR, 'rejected');
+    assert.equal(target.gameTitle, 'Fallout 3');
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.deepEqual(warnings, ['[launchbox] source_copies_rewrite_failed']);
+  assert.ok(pool.ran(/pg_advisory_unlock/));
   assert.equal(pool.released, 1);
 });
 
@@ -96,6 +136,9 @@ async function assertRefused(pool: FakePool, message: RegExp): Promise<void> {
   );
   assert.equal(pool.ran(/INSERT INTO launchbox_matches/), false);
   assert.ok(pool.ran(/^ROLLBACK$/));
+  assert.equal(pool.ran(/sourceCopies/), false);
+  assert.ok(pool.ran(/pg_advisory_unlock/));
+  assert.equal(pool.released, 1);
 }
 
 void test('setLaunchboxMatchDecision refuses bad pairs', async () => {
@@ -119,9 +162,22 @@ void test('setLaunchboxMatchDecision refuses bad pairs', async () => {
 void test('clearLaunchboxMatchDecision deletes only manual decisions, under the scan lock', async () => {
   const pool = new FakePool();
   assert.equal(await clearLaunchboxMatchDecision(pool as unknown as Pool, PAIR), true);
-  assert.ok(pool.ran(/pg_advisory_xact_lock/));
   assert.ok(pool.ran(/state IN \('confirmed', 'rejected'\)/));
+  assertCopiesRewrittenUnderLock(pool);
 
-  pool.deleted = 0;
-  assert.equal(await clearLaunchboxMatchDecision(pool as unknown as Pool, PAIR), false);
+  const none = new FakePool();
+  none.deleted = 0;
+  assert.equal(await clearLaunchboxMatchDecision(none as unknown as Pool, PAIR), false);
+  assert.equal(none.ran(/sourceCopies/), false);
+});
+
+void test('a failed unlock ends the session instead of returning it to the pool', async () => {
+  const pool = new FakePool();
+  const query = pool.query.bind(pool);
+  pool.query = (sql: string, params?: unknown[]) =>
+    sql.includes('pg_advisory_unlock')
+      ? Promise.reject(new Error('unlock_failed'))
+      : query(sql, params);
+  await setLaunchboxMatchDecision(pool as unknown as Pool, PAIR, 'confirmed');
+  assert.equal(pool.destroyed, 1);
 });

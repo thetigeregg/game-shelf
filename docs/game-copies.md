@@ -91,8 +91,8 @@ interface SourceCopy {
 - "Has a copy" is derived on the client from these two fields. It isn't stored.
 - `sourceCopies` is written through `applyGamePayloadPatch`, which also writes the `sync_events` row.
 - **Server-owned guard:** the sync upsert in `server/src/sync.ts` always keeps the server's `sourceCopies` and ignores the value a client sends: it's dropped from a new game's payload and the stored value wins on update. Otherwise a device pushing a stale payload would overwrite or clear it. This is stricter than the existing `compatStatus` rule, which keeps the server value only when the client sends `null`.
-- Each Collection game gets one `SourceCopy` per active `auto` or `confirmed` match, or `null` when it has none. A game that leaves the Collection has its `sourceCopies` cleared to `null`.
-- `sourceCopies` is rewritten after every scan (`server/src/launchbox/copies.ts`) and right after each decision from the CLI or the API, so "not this copy" doesn't wait for the next scan.
+- Each Collection game gets one `SourceCopy` per active `auto` or `confirmed` match, or `null` when it has none. A game a device moves out of the Collection has its `sourceCopies` cleared to `null` by the sync push itself. A game added to the Collection (or deleted and re-added, which also deletes its decisions) gets its copies on the next scan, within `LAUNCHBOX_SCAN_INTERVAL_MINUTES`.
+- `sourceCopies` is rewritten after every scan (`server/src/launchbox/copies.ts`) and right after each decision from the CLI or the API, so "not this copy" doesn't wait for the next scan. Both rewrites hold the scan lock, so a decision and a scan's rewrite never overwrite each other with stale copies. A failed rewrite after a committed decision is logged, not reported as a failure; the next scan writes the copies again.
 
 ### Copy locations
 

@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { applyGamePayloadPatch } from '../release-monitor.js';
+import { LAUNCHBOX_SCAN_LOCK_KEY } from './scan.js';
 
 export type LaunchboxCopyKind = 'nas' | 'pc' | 'store';
 export type LaunchboxCopyStatus = 'present' | 'installed' | 'owned' | 'unverified' | 'fileMissing';
@@ -127,7 +128,12 @@ export async function syncLaunchboxSourceCopies(
       };
       games.set(mapKey, entry);
     }
-    if (entry.copies && row.launchbox_game_id && row.title && row.path_kind) {
+    if (
+      entry.copies &&
+      row.launchbox_game_id != null &&
+      row.title != null &&
+      row.path_kind != null
+    ) {
       entry.copies.push(
         buildLaunchboxSourceCopy({
           launchbox_game_id: row.launchbox_game_id,
@@ -162,4 +168,30 @@ export function canonicalJson(value: unknown): string {
         )
       : item
   );
+}
+
+/**
+ * Runs `work` while holding the scan lock at session level on a dedicated connection. The work
+ * itself uses other connections; scans and decisions wait for the lock, so a full copy rewrite
+ * never writes match state that a decision or scan has replaced in the meantime.
+ */
+export async function withLaunchboxScanLock<T>(pool: Pool, work: () => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock($1)', [LAUNCHBOX_SCAN_LOCK_KEY]);
+  } catch (error) {
+    client.release(true);
+    throw error;
+  }
+  let destroyClient = false;
+  try {
+    return await work();
+  } finally {
+    try {
+      await client.query('SELECT pg_advisory_unlock($1)', [LAUNCHBOX_SCAN_LOCK_KEY]);
+    } catch {
+      destroyClient = true;
+    }
+    client.release(destroyClient);
+  }
 }

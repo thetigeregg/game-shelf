@@ -5,6 +5,7 @@ import {
   buildLaunchboxSourceCopy,
   canonicalJson,
   syncLaunchboxSourceCopies,
+  withLaunchboxScanLock,
   type LaunchboxCopyEntryRow,
 } from './copies.js';
 
@@ -223,4 +224,66 @@ void test('syncLaunchboxSourceCopies can target one game', async () => {
   );
   assert.deepEqual(pool.selects[0]?.params, ['15', 6]);
   assert.match(pool.selects[0]?.sql ?? '', /g\.igdb_game_id = \$1 AND g\.platform_igdb_id = \$2/);
+});
+
+class LockPool {
+  readonly log: string[] = [];
+  failLock = false;
+  failUnlock = false;
+  destroyed: boolean[] = [];
+
+  connect() {
+    return Promise.resolve({
+      query: (sql: string) => {
+        this.log.push(sql);
+        if (
+          (this.failLock && sql.includes('pg_advisory_lock(')) ||
+          (this.failUnlock && sql.includes('unlock'))
+        ) {
+          return Promise.reject(new Error('lock_error'));
+        }
+        return Promise.resolve({ rows: [] });
+      },
+      release: (destroy?: boolean) => {
+        this.destroyed.push(destroy ?? false);
+      },
+    });
+  }
+}
+
+void test('withLaunchboxScanLock holds the session lock around the work, even when it fails', async () => {
+  const pool = new LockPool();
+  assert.equal(
+    await withLaunchboxScanLock(pool as unknown as Pool, () => {
+      pool.log.push('work');
+      return Promise.resolve(7);
+    }),
+    7
+  );
+  assert.deepEqual(
+    pool.log.map((sql) => sql.replace(/\(.*/, '')),
+    ['SELECT pg_advisory_lock', 'work', 'SELECT pg_advisory_unlock']
+  );
+
+  await assert.rejects(
+    withLaunchboxScanLock(pool as unknown as Pool, () => Promise.reject(new Error('work_failed'))),
+    /work_failed/
+  );
+  assert.equal(pool.log.at(-1)?.startsWith('SELECT pg_advisory_unlock'), true);
+  assert.deepEqual(pool.destroyed, [false, false]);
+});
+
+void test('withLaunchboxScanLock drops the connection when locking or unlocking fails', async () => {
+  const noLock = new LockPool();
+  noLock.failLock = true;
+  await assert.rejects(withLaunchboxScanLock(noLock as unknown as Pool, () => Promise.resolve(1)));
+  assert.deepEqual(noLock.destroyed, [true]);
+
+  const noUnlock = new LockPool();
+  noUnlock.failUnlock = true;
+  assert.equal(
+    await withLaunchboxScanLock(noUnlock as unknown as Pool, () => Promise.resolve(2)),
+    2
+  );
+  assert.deepEqual(noUnlock.destroyed, [true]);
 });

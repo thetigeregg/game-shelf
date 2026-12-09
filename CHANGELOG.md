@@ -4544,3 +4544,7 @@
 ## v1.113.0 - 2026-12-09
 
 - 9bf4524f feat(launchbox): write sourceCopies onto Collection games (#750)
+
+## v1.113.1 - 2026-12-09
+
+- c7af7fad fix(launchbox): keep CLI output plain (#751)

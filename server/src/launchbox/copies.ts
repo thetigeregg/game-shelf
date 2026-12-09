@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { applyGamePayloadPatch } from '../release-monitor.js';
+import { applyGamePayloadPatch } from '../game-payload-patch.js';
 import { LAUNCHBOX_SCAN_LOCK_KEY } from './scan.js';
 
 export type LaunchboxCopyKind = 'nas' | 'pc' | 'store';

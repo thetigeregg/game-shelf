@@ -4540,3 +4540,7 @@
 ## v1.112.3 - 2026-12-08
 
 - bbb8a5f2 fix(ios): stop tracking the Capacitor SPM symlink (#749)
+
+## v1.113.0 - 2026-12-09
+
+- 9bf4524f feat(launchbox): write sourceCopies onto Collection games (#750)

@@ -195,6 +195,25 @@ export function isSourceCopyCounted(copy: SourceCopy, manualOnlyPlatform: boolea
   return !manualOnlyPlatform && copy.status !== 'fileMissing';
 }
 
+/**
+ * Whether the game has a copy that counts: any manual copy, or an automatic copy that counts on
+ * its platform. This is what "Has a copy" and "No known copy" filter on.
+ */
+export function hasCountedCopy(
+  game: Pick<GameEntry, 'copies' | 'sourceCopies' | 'platformIgdbId' | 'customPlatformIgdbId'>,
+  manualOnlyPlatformIgdbIds: readonly number[]
+): boolean {
+  if (normalizeGameCopies(game.copies).length > 0) {
+    return true;
+  }
+  const sourceCopies = normalizeSourceCopies(game.sourceCopies);
+  if (!sourceCopies) {
+    return false;
+  }
+  const manualOnly = isManualOnlyPlatform(effectivePlatformIgdbId(game), manualOnlyPlatformIgdbIds);
+  return sourceCopies.some((copy) => isSourceCopyCounted(copy, manualOnly));
+}
+
 const STATUS_TEXT: Record<SourceCopyStatus, string> = {
   present: 'file found',
   installed: 'installed',

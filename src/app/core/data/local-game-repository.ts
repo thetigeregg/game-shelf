@@ -27,6 +27,7 @@ import {
   normalizeGameTypeList,
   normalizeNonNegativeNumber,
   normalizeReleaseStatusFilter,
+  normalizeCopyStatusFilter,
   normalizeStringList,
 } from '../utils/game-filter-utils';
 import {
@@ -1973,6 +1974,7 @@ export class LocalGameRepository implements GameRepository {
       discounted: listType === 'wishlist' && normalizeBooleanFilter(source.discounted),
       releaseStatus:
         listType === 'wishlist' ? normalizeReleaseStatusFilter(source.releaseStatus) : 'all',
+      copyStatus: listType === 'collection' ? normalizeCopyStatusFilter(source.copyStatus) : 'all',
     };
   }
 

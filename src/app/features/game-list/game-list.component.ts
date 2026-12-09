@@ -109,6 +109,8 @@ import { PricePreferenceService } from '../../core/services/price-preference.ser
 import { TimePreferenceService } from '../../core/services/time-preference.service';
 import { GameRowReleaseDateDisplayService } from '../../core/services/game-row-release-date-display.service';
 import { GameListFilteringEngine, GameGroupSection, GroupedGamesView } from './game-list-filtering';
+import { CopySettingsService } from '../../core/services/copy-settings.service';
+import { effectivePlatformIgdbId, locationFitsPlatform } from '../../core/data/game-copies';
 import { BulkActionResult, runBulkActionWithRetry } from './game-list-bulk-actions';
 import { IgdbProxyService } from '../../core/api/igdb-proxy.service';
 import { environment } from '../../../environments/environment';
@@ -561,6 +563,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly debugLogService = inject(DebugLogService);
   private readonly layoutModeService = inject(LayoutModeService);
   private readonly timePreferenceService = inject(TimePreferenceService);
+  private readonly copySettingsService = inject(CopySettingsService);
   private readonly pricePreferenceService = inject(PricePreferenceService);
   private readonly gameRowReleaseDateDisplayService = inject(GameRowReleaseDateDisplayService);
   private readonly igdbProxyService = inject(IgdbProxyService);
@@ -699,6 +702,11 @@ export class GameListComponent implements OnChanges, OnDestroy {
         this.filters$,
         this.searchQuery$,
         this.timePreferenceService.timePreference$,
+        // The Copies filter depends on which platforms are manual-only. Settings re-emit on every
+        // sync, so only an actual change re-filters.
+        this.copySettingsService.manualOnlyPlatformIds$.pipe(
+          distinctUntilChanged((previous, next) => previous.join(',') === next.join(','))
+        ),
       ]).pipe(
         switchMap(([games, filters, searchQuery, timePreference]) => {
           const pricePreference$ =
@@ -1152,6 +1160,92 @@ export class GameListComponent implements OnChanges, OnDestroy {
       skippedCount > 0
         ? `Priority updated. Skipped ${String(skippedCount)} completed or dropped.`
         : 'Priority updated.'
+    );
+  }
+
+  /** Adds or removes manual copies at the chosen locations on the selected Collection games. */
+  async setCopiesForSelectedGames(): Promise<void> {
+    const games = this.getSelectedGames().filter((game) => game.listType === 'collection');
+
+    if (games.length === 0) {
+      return;
+    }
+
+    const locations = this.copySettingsService
+      .getLocations()
+      .filter((location) =>
+        games.some((game) => locationFitsPlatform(location, effectivePlatformIgdbId(game)))
+      );
+
+    if (locations.length === 0) {
+      await this.presentToast(
+        'No copy location covers these platforms. Add one in Settings → Copies.'
+      );
+      return;
+    }
+
+    this.debugLogService.trace('ui.alert.presented', { type: 'copies_select' });
+    const alert = await this.alertController.create({
+      header: 'Set Copies',
+      message: `Add or remove copies on ${String(games.length)} selected game${games.length === 1 ? '' : 's'}. Each game only uses locations that cover its platform.`,
+      inputs: locations.map((location) => ({
+        type: 'checkbox' as const,
+        label: location.name,
+        value: location.id,
+      })),
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        { text: 'Remove', role: 'remove' },
+        { text: 'Add', role: 'add' },
+      ],
+    });
+    await alert.present();
+    const { role, data } = await alert.onDidDismiss<{ values?: unknown }>();
+    this.debugLogService.trace('ui.alert.dismissed', { type: 'copies_select', role });
+
+    const locationIds = new Set(
+      Array.isArray(data?.values)
+        ? data.values.filter((value): value is string => typeof value === 'string')
+        : []
+    );
+
+    if ((role !== 'add' && role !== 'remove') || locationIds.size === 0) {
+      return;
+    }
+
+    const chosen = locations.filter((location) => locationIds.has(location.id));
+    const changes = games.flatMap((game) =>
+      chosen
+        .filter((location) => locationFitsPlatform(location, effectivePlatformIgdbId(game)))
+        .map((location) => ({
+          igdbGameId: game.igdbGameId,
+          platformIgdbId: game.platformIgdbId,
+          locationId: location.id,
+        }))
+    );
+    const changedGameKeys = new Set(
+      changes.map((change) => `${change.igdbGameId}::${String(change.platformIgdbId)}`)
+    );
+    const skippedCount = games.length - changedGameKeys.size;
+
+    if (changes.length === 0) {
+      await this.presentToast('None of the chosen locations cover these platforms.');
+      return;
+    }
+
+    try {
+      await this.gameShelfService.setGameCopyForGames(changes, role === 'add');
+    } catch {
+      // Some games may already be updated; the selection stays so the rest can be retried.
+      await this.presentToast('Unable to update copies for every selected game.', 'danger');
+      return;
+    }
+
+    this.clearSelectionMode();
+    await this.presentToast(
+      skippedCount > 0
+        ? `Copies updated. Skipped ${String(skippedCount)} that no chosen location covers.`
+        : 'Copies updated.'
     );
   }
 
@@ -4382,6 +4476,9 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.filteringEngine.setPlatformOrder(this.platformOrderService.getDefaultOrder());
     this.filteringEngine.setPlatformDisplayNames(
       this.platformCustomizationService.getDisplayNames()
+    );
+    this.filteringEngine.setManualOnlyPlatformIds(
+      this.copySettingsService.getManualOnlyPlatformIds()
     );
   }
 

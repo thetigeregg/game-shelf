@@ -8,6 +8,7 @@ import {
   canonicalPlatformGroupId,
   describeSourceCopy,
   effectivePlatformIgdbId,
+  hasCountedCopy,
   isManualOnlyPlatform,
   isSourceCopyCounted,
   locationFitsPlatform,
@@ -118,6 +119,24 @@ describe('game copies', () => {
     expect(isSourceCopyCounted(COPY, false)).toBe(true);
     expect(isSourceCopyCounted(COPY, true)).toBe(false);
     expect(isSourceCopyCounted({ ...COPY, status: 'fileMissing' }, false)).toBe(false);
+  });
+
+  it('has a counted copy with any manual copy or a counted automatic one', () => {
+    const base = { platformIgdbId: 38, customPlatformIgdbId: null };
+    expect(hasCountedCopy({ ...base, copies: [{ locationId: 'gone', addedAt: 'x' }] }, [38])).toBe(
+      true
+    );
+    expect(hasCountedCopy({ ...base, sourceCopies: [COPY] }, [])).toBe(true);
+    expect(hasCountedCopy({ ...base, sourceCopies: [COPY] }, [38])).toBe(false);
+    expect(
+      hasCountedCopy({ ...base, sourceCopies: [{ ...COPY, status: 'fileMissing' }] }, [])
+    ).toBe(false);
+    // The custom platform decides whether it's manual-only.
+    expect(
+      hasCountedCopy({ platformIgdbId: 6, customPlatformIgdbId: 38, sourceCopies: [COPY] }, [38])
+    ).toBe(false);
+    expect(hasCountedCopy({ ...base, sourceCopies: null }, [])).toBe(false);
+    expect(hasCountedCopy(base, [])).toBe(false);
   });
 
   it('describes an automatic copy by place and status', () => {

@@ -10,6 +10,7 @@ import {
   normalizeGameTypeList,
   normalizeNonNegativeNumber,
   normalizeReleaseStatusFilter,
+  normalizeCopyStatusFilter,
   normalizeStringList,
   normalizeTagFilterList,
 } from '../core/utils/game-filter-utils';
@@ -95,6 +96,8 @@ export function normalizeListPageStoredFilters(
       options.listType === 'wishlist'
         ? normalizeReleaseStatusFilter(parsed['releaseStatus'])
         : 'all',
+    copyStatus:
+      options.listType === 'collection' ? normalizeCopyStatusFilter(parsed['copyStatus']) : 'all',
   };
 }
 

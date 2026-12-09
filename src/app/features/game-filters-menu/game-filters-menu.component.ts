@@ -43,6 +43,7 @@ import {
   GameType,
   ListType,
   ReleaseStatusFilterOption,
+  CopyStatusFilterOption,
 } from '../../core/models/game.models';
 import {
   normalizeBooleanFilter,
@@ -51,6 +52,7 @@ import {
   normalizeGameStatusFilterList,
   normalizeGameTypeList,
   normalizeReleaseStatusFilter,
+  normalizeCopyStatusFilter,
   normalizeStringList,
 } from '../../core/utils/game-filter-utils';
 import {
@@ -159,6 +161,11 @@ export class GameFiltersMenuComponent implements OnChanges {
     { value: 'released', label: 'Released' },
     { value: 'unreleased', label: 'Unreleased' },
   ];
+  readonly copyStatusOptions: { value: CopyStatusFilterOption; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'hasCopy', label: 'Has a copy' },
+    { value: 'noCopy', label: 'No known copy' },
+  ];
   readonly tasEnabled = isTasFeatureEnabled();
 
   @Input({ required: true }) menuId!: string;
@@ -203,6 +210,9 @@ export class GameFiltersMenuComponent implements OnChanges {
       releaseStatus: this.showReleaseStatusFilter
         ? normalizeReleaseStatusFilter(this.filters.releaseStatus)
         : 'all',
+      copyStatus: this.showCopyStatusFilter
+        ? normalizeCopyStatusFilter(this.filters.copyStatus)
+        : 'all',
     };
     this.draftFilters = normalizedFilters;
     this.sortOption =
@@ -212,7 +222,8 @@ export class GameFiltersMenuComponent implements OnChanges {
       this.filters.sortField !== normalizedSortField ||
       this.filters.sortDirection !== normalizedFilters.sortDirection ||
       this.filters.discounted !== normalizedFilters.discounted ||
-      this.filters.releaseStatus !== normalizedFilters.releaseStatus
+      this.filters.releaseStatus !== normalizedFilters.releaseStatus ||
+      this.filters.copyStatus !== normalizedFilters.copyStatus
     ) {
       this.filtersChange.emit({ ...normalizedFilters });
     }
@@ -281,6 +292,14 @@ export class GameFiltersMenuComponent implements OnChanges {
     this.draftFilters = {
       ...this.draftFilters,
       discounted: value,
+    };
+    this.updateFilters();
+  }
+
+  onCopyStatusChange(value: CopyStatusFilterOption | null | undefined): void {
+    this.draftFilters = {
+      ...this.draftFilters,
+      copyStatus: normalizeCopyStatusFilter(value),
     };
     this.updateFilters();
   }
@@ -666,5 +685,10 @@ export class GameFiltersMenuComponent implements OnChanges {
 
   get showReleaseStatusFilter(): boolean {
     return this.listType === 'wishlist';
+  }
+
+  /** Copies are only tracked on Collection games. */
+  get showCopyStatusFilter(): boolean {
+    return this.listType === 'collection';
   }
 }

@@ -13,6 +13,7 @@ import {
 import {
   isGameOnDiscount,
   normalizeBooleanFilter,
+  normalizeCopyStatusFilter,
   normalizeGameRatingFilterList,
   normalizeGameStatusFilterList,
   normalizeGameTypeList,
@@ -28,6 +29,7 @@ import {
   resolveGamePriorityRank,
 } from '../../core/utils/game-priority.util';
 import { isCompatTrackedPlatform } from '../../core/data/emulation-compat-platforms';
+import { hasCountedCopy } from '../../core/data/game-copies';
 import { PLATFORM_CATALOG } from '../../core/data/platform-catalog';
 import {
   calculatePriceAdjustedTimeAdjustedScore,
@@ -107,7 +109,14 @@ export class GameListFilteringEngine {
   private readonly canonicalPlatformNameKeyByCustomLabelKey = new Map<string, string>();
   private readonly canonicalPlatformLabelByCustomLabelKey = new Map<string, string>();
 
+  private manualOnlyPlatformIgdbIds: readonly number[] = [];
+
   constructor(private readonly noneTagFilterValue: string) {}
+
+  /** Platforms where only manual copies count, for the Copies filter. */
+  setManualOnlyPlatformIds(platformIgdbIds: readonly number[]): void {
+    this.manualOnlyPlatformIgdbIds = platformIgdbIds;
+  }
 
   setPlatformOrder(platformNames: string[]): void {
     this.platformOrderByKey.clear();
@@ -284,6 +293,7 @@ export class GameListFilteringEngine {
           : hltbMainHoursMax,
       discounted: normalizeBooleanFilter(filters.discounted),
       releaseStatus: normalizeReleaseStatusFilter(filters.releaseStatus),
+      copyStatus: normalizeCopyStatusFilter(filters.copyStatus),
     };
   }
 
@@ -695,6 +705,14 @@ export class GameListFilteringEngine {
       return false;
     }
 
+    if (
+      filters.copyStatus !== 'all' &&
+      game.listType === 'collection' &&
+      hasCountedCopy(game, this.manualOnlyPlatformIgdbIds) !== (filters.copyStatus === 'hasCopy')
+    ) {
+      return false;
+    }
+
     if (filters.releaseStatus !== 'all' && game.listType === 'wishlist') {
       // Games without a usable release date are treated as unreleased.
       const isReleased =
@@ -1001,7 +1019,8 @@ export class GameListFilteringEngine {
       !!filters.releaseDateFrom ||
       !!filters.releaseDateTo ||
       filters.discounted ||
-      filters.releaseStatus !== 'all'
+      filters.releaseStatus !== 'all' ||
+      filters.copyStatus !== 'all'
     );
   }
 

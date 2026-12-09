@@ -161,6 +161,11 @@
         <ion-item button detail="false" (click)="setPriorityForSelectedGamesFromPopover()">
           Set priority
         </ion-item>
+        @if (listType === 'collection') {
+          <ion-item button detail="false" (click)="setCopiesForSelectedGamesFromPopover()">
+            Set copies
+          </ion-item>
+        }
         <ion-item button detail="false" (click)="openExternalMetadataForSelectedGamesFromPopover()">
           External metadata
         </ion-item>

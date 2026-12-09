@@ -1187,6 +1187,24 @@ describe('LocalGameRepository', () => {
     expect(collectionView.filters.discounted).toBe(false);
   });
 
+  it('keeps the copies filter on collection views and resets it on wishlist views', async () => {
+    const collectionView = await repository.createView({
+      name: 'No copy',
+      listType: 'collection',
+      filters: { ...DEFAULT_GAME_LIST_FILTERS, copyStatus: 'noCopy' },
+      groupBy: 'none',
+    });
+    expect(collectionView.filters.copyStatus).toBe('noCopy');
+
+    const wishlistView = await repository.createView({
+      name: 'Wishlist no copy',
+      listType: 'wishlist',
+      filters: { ...DEFAULT_GAME_LIST_FILTERS, copyStatus: 'noCopy' },
+      groupBy: 'none',
+    });
+    expect(wishlistView.filters.copyStatus).toBe('all');
+  });
+
   it('keeps release status on wishlist views and resets it on collection views', async () => {
     const wishlistView = await repository.createView({
       name: 'Wishlist released',

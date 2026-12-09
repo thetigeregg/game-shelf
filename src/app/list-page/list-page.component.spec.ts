@@ -1092,6 +1092,9 @@ describe('ListPageComponent', () => {
     component.filters = { ...DEFAULT_GAME_LIST_FILTERS, releaseStatus: 'unreleased' };
     expect(component.getActiveFilterCount()).toBe(1);
 
+    component.filters = { ...DEFAULT_GAME_LIST_FILTERS, copyStatus: 'noCopy' };
+    expect(component.getActiveFilterCount()).toBe(1);
+
     expect(component.getSelectionHeaderLabel()).toBe('2 selected');
     expect(component.getMoveTargetLabel()).toBe('Collection');
     expect(component.getHeaderActionsAriaLabel()).toBe('Open wishlist actions');

@@ -6,8 +6,7 @@ import {
   setLaunchboxMatchDecision,
   type LaunchboxMatchPair,
 } from '../launchbox/decisions.js';
-import { parseLaunchboxPathMap } from '../launchbox/paths.js';
-import { runLaunchboxScan } from '../launchbox/scan.js';
+import { runConfiguredLaunchboxScan } from '../launchbox/job.js';
 
 type Flags = Record<string, string | undefined>;
 
@@ -102,12 +101,7 @@ async function runSummary(pool: Pool): Promise<void> {
 }
 
 async function runScan(pool: Pool, flags: Flags): Promise<void> {
-  const summary = await runLaunchboxScan(pool, {
-    platformsDir: config.launchboxPlatformsDir,
-    pathMappings: parseLaunchboxPathMap(config.launchboxPathMap),
-    maxEntryDropRatio: config.launchboxMaxEntryDropRatio,
-    force: flags['force'] === 'true',
-  });
+  const summary = await runConfiguredLaunchboxScan(pool, { force: flags['force'] === 'true' });
   console.log(JSON.stringify(summary, null, 2));
 }
 
@@ -192,7 +186,7 @@ async function runDecision(
   const pair = readPair(flags);
   const target = await setLaunchboxMatchDecision(pool, pair, decision);
   console.log(
-    `Marked ${decision}: "${target.gameTitle}" ↔ "${target.entryTitle}" (${target.entryPlatformName}). Counts update on the next scan (run \`scan\` to update them now).`
+    `Marked ${decision}: "${target.gameTitle}" ↔ "${target.entryTitle}" (${target.entryPlatformName}). The game's copies are updated; counts update on the next scan (run \`scan\` to update them now).`
   );
 }
 
@@ -200,7 +194,7 @@ async function runClear(pool: Pool, flags: Flags): Promise<void> {
   const cleared = await clearLaunchboxMatchDecision(pool, readPair(flags));
   console.log(
     cleared
-      ? 'Decision removed. The next scan matches this pair automatically again.'
+      ? "Decision removed. The game's copies are updated; the next scan matches this pair automatically again."
       : 'No confirmed or rejected decision for that pair.'
   );
 }

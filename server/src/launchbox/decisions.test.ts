@@ -24,6 +24,10 @@ class FakePool {
 
   query(sql: string, params: unknown[] = []) {
     this.queries.push({ sql, params });
+    if (sql.includes('sourceCopies')) {
+      // The copies rewrite after a decision; no stored copies and no matches here.
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    }
     if (sql.includes('FROM games')) {
       return Promise.resolve({ rows: this.game ? [this.game] : [], rowCount: this.game ? 1 : 0 });
     }
@@ -72,7 +76,15 @@ void test('setLaunchboxMatchDecision upserts under the scan lock and keeps an au
   assert.ok(pool.ran(/pg_advisory_xact_lock/));
   assert.ok(pool.ran(/^COMMIT$/));
   assert.equal(pool.released, 1);
+  assertCopiesRewrittenAfterCommit(pool);
 });
+
+function assertCopiesRewrittenAfterCommit(pool: FakePool): void {
+  const commit = pool.queries.findIndex((query) => query.sql === 'COMMIT');
+  const rewrite = pool.queries.findIndex((query) => query.sql.includes('sourceCopies'));
+  assert.ok(commit >= 0 && rewrite > commit, 'copies are rewritten after the decision commits');
+  assert.deepEqual(pool.queries[rewrite]?.params, ['15', 6]);
+}
 
 void test('setLaunchboxMatchDecision accepts an entry in the same platform group', async () => {
   const pool = new FakePool();
@@ -96,6 +108,7 @@ async function assertRefused(pool: FakePool, message: RegExp): Promise<void> {
   );
   assert.equal(pool.ran(/INSERT INTO launchbox_matches/), false);
   assert.ok(pool.ran(/^ROLLBACK$/));
+  assert.equal(pool.ran(/sourceCopies/), false);
 }
 
 void test('setLaunchboxMatchDecision refuses bad pairs', async () => {
@@ -121,7 +134,10 @@ void test('clearLaunchboxMatchDecision deletes only manual decisions, under the 
   assert.equal(await clearLaunchboxMatchDecision(pool as unknown as Pool, PAIR), true);
   assert.ok(pool.ran(/pg_advisory_xact_lock/));
   assert.ok(pool.ran(/state IN \('confirmed', 'rejected'\)/));
+  assertCopiesRewrittenAfterCommit(pool);
 
-  pool.deleted = 0;
-  assert.equal(await clearLaunchboxMatchDecision(pool as unknown as Pool, PAIR), false);
+  const none = new FakePool();
+  none.deleted = 0;
+  assert.equal(await clearLaunchboxMatchDecision(none as unknown as Pool, PAIR), false);
+  assert.equal(none.ran(/sourceCopies/), false);
 });

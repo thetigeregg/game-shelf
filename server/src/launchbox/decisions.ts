@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { canonicalPlatformGroupId } from '../platform-groups.js';
+import { syncLaunchboxSourceCopies } from './copies.js';
 import { LAUNCHBOX_SCAN_LOCK_KEY } from './scan.js';
 
 export type LaunchboxMatchDecision = 'confirmed' | 'rejected';
@@ -41,14 +42,15 @@ interface EntryRow {
  * Confirms or rejects a game–entry pair. Scans never change a decision: a rejected pair is never
  * matched or suggested again, and a confirmed pair stays matched. Deciding on a pair that has
  * an automatic row keeps that row's tier and score; any other pair is recorded as `manual`.
- * Holds the scan lock, so a scan never runs on decisions read before this one.
+ * Holds the scan lock, so a scan never runs on decisions read before this one. Afterwards the
+ * game's `sourceCopies` are rewritten, so the change reaches devices without waiting for a scan.
  */
 export async function setLaunchboxMatchDecision(
   pool: Pool,
   pair: LaunchboxMatchPair,
   decision: LaunchboxMatchDecision
 ): Promise<LaunchboxDecisionTarget> {
-  return withScanLock(pool, async (client) => {
+  const target = await withScanLock(pool, async (client) => {
     const target = await loadTarget(client, pair);
     await client.query(
       `
@@ -63,14 +65,19 @@ export async function setLaunchboxMatchDecision(
     );
     return target;
   });
+  await syncLaunchboxSourceCopies(pool, gameKeyOf(pair));
+  return target;
 }
 
-/** Removes a decision. The next scan treats the pair like any other. Returns false if none. */
+/**
+ * Removes a decision and rewrites the game's `sourceCopies`. The next scan treats the pair like
+ * any other. Returns false if there was none.
+ */
 export async function clearLaunchboxMatchDecision(
   pool: Pool,
   pair: LaunchboxMatchPair
 ): Promise<boolean> {
-  return withScanLock(pool, async (client) => {
+  const cleared = await withScanLock(pool, async (client) => {
     const result = await client.query(
       `DELETE FROM launchbox_matches
        WHERE igdb_game_id = $1 AND platform_igdb_id = $2 AND launchbox_game_id = $3
@@ -79,6 +86,14 @@ export async function clearLaunchboxMatchDecision(
     );
     return (result.rowCount ?? 0) > 0;
   });
+  if (cleared) {
+    await syncLaunchboxSourceCopies(pool, gameKeyOf(pair));
+  }
+  return cleared;
+}
+
+function gameKeyOf(pair: LaunchboxMatchPair) {
+  return { igdbGameId: pair.igdbGameId, platformIgdbId: pair.platformIgdbId };
 }
 
 async function withScanLock<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {

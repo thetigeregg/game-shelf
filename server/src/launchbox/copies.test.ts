@@ -1,0 +1,226 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Pool } from 'pg';
+import {
+  buildLaunchboxSourceCopy,
+  canonicalJson,
+  syncLaunchboxSourceCopies,
+  type LaunchboxCopyEntryRow,
+} from './copies.js';
+
+function entry(overrides: Partial<LaunchboxCopyEntryRow> = {}): LaunchboxCopyEntryRow {
+  return {
+    launchbox_game_id: 'lb-1',
+    title: 'Fallout 3',
+    path_kind: 'nas',
+    file_exists: true,
+    installation_state: null,
+    source: null,
+    ...overrides,
+  };
+}
+
+void test('buildLaunchboxSourceCopy maps each path kind to a kind, label and status', () => {
+  const base = { source: 'launchbox', entryId: 'lb-1', title: 'Fallout 3' };
+  assert.deepEqual(buildLaunchboxSourceCopy(entry()), {
+    ...base,
+    kind: 'nas',
+    label: 'LaunchBox',
+    status: 'present',
+  });
+  assert.equal(buildLaunchboxSourceCopy(entry({ file_exists: false })).status, 'fileMissing');
+  // A failed check (permissions, I/O) is unknown, never "missing".
+  assert.equal(buildLaunchboxSourceCopy(entry({ file_exists: null })).status, 'unverified');
+  assert.deepEqual(buildLaunchboxSourceCopy(entry({ path_kind: 'unmapped', file_exists: null })), {
+    ...base,
+    kind: 'nas',
+    label: 'LaunchBox',
+    status: 'unverified',
+  });
+  assert.deepEqual(
+    buildLaunchboxSourceCopy(
+      entry({ path_kind: 'store', source: 'Steam', installation_state: 'Installed' })
+    ),
+    { ...base, kind: 'store', label: 'Steam', status: 'installed' }
+  );
+  assert.deepEqual(
+    buildLaunchboxSourceCopy(entry({ path_kind: 'store', source: ' ', installation_state: null })),
+    { ...base, kind: 'store', label: 'Store', status: 'owned' }
+  );
+  for (const pathKind of ['pc', 'empty']) {
+    assert.deepEqual(buildLaunchboxSourceCopy(entry({ path_kind: pathKind })), {
+      ...base,
+      kind: 'pc',
+      label: 'PC',
+      status: 'unverified',
+    });
+  }
+});
+
+void test('canonicalJson ignores object key order but not array order', () => {
+  assert.equal(
+    canonicalJson({ b: 1, a: [{ d: 2, c: 3 }] }),
+    canonicalJson({ a: [{ c: 3, d: 2 }], b: 1 })
+  );
+  assert.notEqual(canonicalJson([1, 2]), canonicalJson([2, 1]));
+  assert.equal(canonicalJson(null), 'null');
+});
+
+interface Row {
+  igdb_game_id: string;
+  platform_igdb_id: number;
+  is_collection: boolean;
+  current_copies: unknown;
+  launchbox_game_id?: string | null;
+  title?: string | null;
+  path_kind?: string | null;
+  file_exists?: boolean | null;
+  installation_state?: string | null;
+  source?: string | null;
+}
+
+class FakePool {
+  readonly selects: Array<{ sql: string; params: unknown[] }> = [];
+  readonly patches: Array<{ params: unknown[] }> = [];
+  readonly syncEvents: unknown[][] = [];
+
+  constructor(private readonly rows: Row[]) {}
+
+  query(sql: string, params: unknown[] = []) {
+    this.selects.push({ sql, params });
+    return Promise.resolve({ rows: this.rows });
+  }
+
+  connect() {
+    return Promise.resolve({
+      query: (sql: string, params: unknown[] = []) => {
+        if (sql.includes('UPDATE games')) {
+          this.patches.push({ params });
+          return Promise.resolve({ rows: [{ payload: { patched: true } }] });
+        }
+        if (sql.includes('INSERT INTO sync_events')) {
+          this.syncEvents.push(params);
+        }
+        return Promise.resolve({ rows: [] });
+      },
+      release: () => undefined,
+    });
+  }
+}
+
+const STORED_COPY = {
+  // jsonb returns keys in its own order: the comparison must not depend on it.
+  kind: 'nas',
+  label: 'LaunchBox',
+  title: 'Fallout 3',
+  source: 'launchbox',
+  status: 'present',
+  entryId: 'lb-1',
+};
+
+void test('syncLaunchboxSourceCopies patches only games whose copies changed', async () => {
+  const pool = new FakePool([
+    // Unchanged: stored copy equals the derived one.
+    {
+      igdb_game_id: '1',
+      platform_igdb_id: 6,
+      is_collection: true,
+      current_copies: [STORED_COPY],
+      ...entry(),
+    },
+    // New match: two entries, collected in query order.
+    {
+      igdb_game_id: '2',
+      platform_igdb_id: 6,
+      is_collection: true,
+      current_copies: null,
+      ...entry({ launchbox_game_id: 'lb-2', title: 'Half-Life 2' }),
+    },
+    {
+      igdb_game_id: '2',
+      platform_igdb_id: 6,
+      is_collection: true,
+      current_copies: null,
+      ...entry({
+        launchbox_game_id: 'lb-3',
+        title: 'Half-Life 2',
+        path_kind: 'store',
+        source: 'Steam',
+      }),
+    },
+    // Collection game whose match went away: cleared to null.
+    {
+      igdb_game_id: '3',
+      platform_igdb_id: 19,
+      is_collection: true,
+      current_copies: [STORED_COPY],
+      launchbox_game_id: null,
+    },
+    // Collection game with no copies and no stored value: nothing to write.
+    { igdb_game_id: '4', platform_igdb_id: 19, is_collection: true, current_copies: null },
+    // Moved to the Wishlist: its copies are cleared even though a match row joined.
+    {
+      igdb_game_id: '5',
+      platform_igdb_id: 19,
+      is_collection: false,
+      current_copies: [STORED_COPY],
+      ...entry(),
+    },
+  ]);
+
+  const patched = await syncLaunchboxSourceCopies(pool as unknown as Pool);
+
+  assert.equal(patched, 3);
+  assert.deepEqual(
+    pool.patches.map(({ params }) => [
+      params[0],
+      params[1],
+      JSON.parse(params[2] as string) as unknown,
+    ]),
+    [
+      [
+        '2',
+        6,
+        {
+          sourceCopies: [
+            {
+              source: 'launchbox',
+              entryId: 'lb-2',
+              title: 'Half-Life 2',
+              kind: 'nas',
+              label: 'LaunchBox',
+              status: 'present',
+            },
+            {
+              source: 'launchbox',
+              entryId: 'lb-3',
+              title: 'Half-Life 2',
+              kind: 'store',
+              label: 'Steam',
+              status: 'owned',
+            },
+          ],
+        },
+      ],
+      ['3', 19, { sourceCopies: null }],
+      ['5', 19, { sourceCopies: null }],
+    ]
+  );
+  assert.equal(pool.syncEvents.length, 3);
+  assert.deepEqual(pool.selects[0]?.params, []);
+  assert.match(pool.selects[0]?.sql ?? '', /m\.state IN \('auto', 'confirmed'\)/);
+  assert.match(pool.selects[0]?.sql ?? '', /e\.removed_at IS NULL/);
+});
+
+void test('syncLaunchboxSourceCopies can target one game', async () => {
+  const pool = new FakePool([]);
+  assert.equal(
+    await syncLaunchboxSourceCopies(pool as unknown as Pool, {
+      igdbGameId: '15',
+      platformIgdbId: 6,
+    }),
+    0
+  );
+  assert.deepEqual(pool.selects[0]?.params, ['15', 6]);
+  assert.match(pool.selects[0]?.sql ?? '', /g\.igdb_game_id = \$1 AND g\.platform_igdb_id = \$2/);
+});

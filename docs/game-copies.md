@@ -377,6 +377,7 @@ The two `/v1/admin/launchbox/matches` routes ship in phase 2 (`server/src/admin-
 - `summary`, `scan [--force]`, `list --view=<unmatched|review|launchboxOnly|fileMissing> [--platform=<igdbId>] [--limit=<n>]`
 - `matches --game=<igdbGameId> [--platform=<igdbId>]`: every match row for a game, with entry ids
 - `confirm | reject | clear --game=<igdbGameId> --platform=<igdbId> --entry=<launchboxGameId>`: set or remove a manual decision (`server/src/launchbox/decisions.ts`, reused by the API later)
+- `resend-copies`: appends a sync event with the current payload of every game that has `sourceCopies`, changing nothing. Builds before the Copies section dropped `sourceCopies` from the events they pulled, and the scan only writes a game again when its copies change, so run this once after every device runs a build with the Copies section.
 
 ### Configuration
 

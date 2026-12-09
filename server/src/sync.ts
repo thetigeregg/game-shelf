@@ -240,10 +240,11 @@ async function applyGameOperation(
   // priority and copies (manual copies) are merged in underneath the incoming payload rather
   // than with COALESCE, which would write a null when neither side has the key: clients push
   // that back as a clear. A device on an older build omits them, so the stored value stays.
-  // sourceCopies is server-owned (written only by the LaunchBox scan): the client's value is
-  // dropped on insert and the stored one wins on update, so a stale device can't clear it. A game
-  // the push moves out of the Collection has it cleared, as the scan would. A game added to the
-  // Collection gets its copies on the next scan.
+  // sourceCopies is server-owned (written only by the LaunchBox scan): the client's value is never
+  // kept. Insert drops it; update always replaces it with the stored value while the game stays in
+  // the Collection, or null otherwise (moved out, or no copies written yet), so a stale device can
+  // neither clear nor resurrect copies. A game added to the Collection gets its copies on the
+  // next scan.
   const upsertResult = await client.query<UpsertedGamePayloadRow>(
     `
     INSERT INTO games (igdb_game_id, platform_igdb_id, payload, updated_at)
@@ -365,8 +366,7 @@ async function applyGameOperation(
         'nintendoEshopCandidates', COALESCE(EXCLUDED.payload -> 'nintendoEshopCandidates', games.payload -> 'nintendoEshopCandidates'),
         'nintendoEshopMatchLocked', COALESCE(EXCLUDED.payload -> 'nintendoEshopMatchLocked', games.payload -> 'nintendoEshopMatchLocked')
       ) || CASE
-        WHEN NOT games.payload ? 'sourceCopies' THEN '{}'::jsonb
-        WHEN EXCLUDED.payload ->> 'listType' = 'collection'
+        WHEN EXCLUDED.payload ->> 'listType' = 'collection' AND games.payload ? 'sourceCopies'
           THEN jsonb_build_object('sourceCopies', games.payload -> 'sourceCopies')
         ELSE jsonb_build_object('sourceCopies', 'null'::jsonb)
       END

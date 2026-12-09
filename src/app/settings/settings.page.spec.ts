@@ -163,6 +163,7 @@ function makeGameRow(overrides: Record<string, string> = {}): Record<string, str
     metacriticScore: '',
     metacriticUrl: '',
     priority: '',
+    copies: '',
     similarGameIgdbIds: '[]',
     status: '',
     rating: '',
@@ -845,6 +846,43 @@ describe('SettingsPage CSV review fields', () => {
     await page.applyImport();
 
     expect(setGamePriority).toHaveBeenCalledWith('1234', 19, 'high');
+  });
+
+  it('imports manual copies with their dates, leniently', async () => {
+    const page = createPage();
+    const parse = async (
+      row: Record<string, string>
+    ): Promise<{ error: string | null; parsed: Record<string, unknown> | null }> => {
+      const csv = [Object.keys(row).join(','), Object.values(row).join(',')].join('\n');
+      return ((await page['parseImportCsv'](csv)) as never[])[0];
+    };
+
+    expect(await parse(makeGameRow())).toMatchObject({ error: null, parsed: { copies: [] } });
+    expect(await parse(makeGameRow({ copies: 'not json' }))).toMatchObject({
+      error: null,
+      parsed: { copies: [] },
+    });
+    const preview = await parse(
+      makeGameRow({
+        copies: '"[{""locationId"":""psp"",""addedAt"":""2025-01-02T00:00:00.000Z""}]"',
+      })
+    );
+    expect(preview).toMatchObject({
+      error: null,
+      parsed: { copies: [{ locationId: 'psp', addedAt: '2025-01-02T00:00:00.000Z' }] },
+    });
+
+    const setGameCopy = vi.fn().mockResolvedValue(undefined);
+    page['gameShelfService'] = {
+      addGame: vi.fn().mockResolvedValue(undefined),
+      setGameCopy,
+      setGameTimestamps: vi.fn().mockResolvedValue(undefined),
+    };
+    page.importPreviewRows = [preview] as never;
+
+    await page.applyImport();
+
+    expect(setGameCopy).toHaveBeenCalledWith('1234', 19, 'psp', true, '2025-01-02T00:00:00.000Z');
   });
 
   it('includes release date display settings in exported settings even when defaults are not stored', () => {

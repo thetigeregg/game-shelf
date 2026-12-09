@@ -64,13 +64,15 @@ export interface GameRepository {
   ): Promise<GameEntry | undefined>;
   /**
    * Adds (`present: true`) or removes the manual copy at a location. Resolves to the game as
-   * stored afterwards, or undefined if it no longer exists.
+   * stored afterwards, or undefined if it no longer exists. A new copy is dated `addedAt`
+   * (default now), so a rematch can carry copies over with their original dates.
    */
   setGameCopy(
     igdbGameId: string,
     platformIgdbId: number,
     locationId: string,
-    present: boolean
+    present: boolean,
+    addedAt?: string
   ): Promise<GameEntry | undefined>;
   setGameCustomCover(
     igdbGameId: string,

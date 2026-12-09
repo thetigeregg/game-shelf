@@ -15,6 +15,7 @@ import {
   normalizeReleaseStatusFilter,
 } from '../core/utils/game-filter-utils';
 import { normalizeGamePriorityFilterList } from '../core/utils/game-priority.util';
+import { normalizeGameCopies } from '../core/data/game-copies';
 import { sanitizeExternalHttpUrlString } from '../core/utils/url-host.util';
 import { normalizeTagIds } from '../features/game-list/game-list-detail-actions';
 
@@ -439,6 +440,7 @@ export interface ExportCsvRow {
   status: string;
   rating: string;
   priority: string;
+  copies: string;
   developers: string;
   franchises: string;
   genres: string;
@@ -491,6 +493,7 @@ export const CSV_HEADERS: Array<keyof ExportCsvRow> = [
   'status',
   'rating',
   'priority',
+  'copies',
   'developers',
   'franchises',
   'genres',
@@ -611,6 +614,7 @@ export function mapGameEntryToExportRow(game: GameEntry, tagById: Map<number, Ta
     status: game.status ?? '',
     rating: game.rating !== null && game.rating !== undefined ? String(game.rating) : '',
     priority: game.priority ?? '',
+    copies: JSON.stringify(normalizeGameCopies(game.copies)),
     developers: JSON.stringify(game.developers ?? []),
     franchises: JSON.stringify(game.franchises ?? []),
     genres: JSON.stringify(game.genres ?? []),

@@ -46,6 +46,7 @@ import {
   normalizeTagIds,
   normalizeTheGamesDbUrl,
 } from './game-shelf-normalization';
+import { normalizeGameCopies } from '../data/game-copies';
 import { isGameOnDiscount } from '../utils/game-filter-utils';
 import { pickLibraryStatus } from '../utils/series-timeline.util';
 import { SeriesService } from './series.service';
@@ -707,14 +708,15 @@ export class GameShelfService {
       }
     }
 
-    // Manual copies belong to the user, not the IGDB match: carry them over.
+    // Manual copies belong to the user, not the IGDB match: carry them over with their dates.
     let withCopies = withNotes;
-    for (const copy of current.copies ?? []) {
+    for (const copy of normalizeGameCopies(current.copies)) {
       const next = await this.repository.setGameCopy(
         withCopies.igdbGameId,
         withCopies.platformIgdbId,
         copy.locationId,
-        true
+        true,
+        copy.addedAt
       );
       if (next) {
         withCopies = next;
@@ -1565,13 +1567,15 @@ export class GameShelfService {
     igdbGameId: string,
     platformIgdbId: number,
     locationId: string,
-    present: boolean
+    present: boolean,
+    addedAt?: string
   ): Promise<GameEntry> {
     const updated = await this.repository.setGameCopy(
       igdbGameId,
       platformIgdbId,
       locationId,
-      present
+      present,
+      addedAt
     );
 
     if (!updated) {

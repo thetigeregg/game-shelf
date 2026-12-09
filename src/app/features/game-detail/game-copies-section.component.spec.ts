@@ -203,6 +203,32 @@ describe('GameCopiesSectionComponent', () => {
     expect(alertControllerMock.create).not.toHaveBeenCalled();
   });
 
+  it('shows copies saved before a later one fails', async () => {
+    gameShelfMock.setGameCopy
+      .mockResolvedValueOnce(game({ copies: [{ locationId: 'ps-vita', addedAt: 'now' }] }))
+      .mockRejectedValueOnce(new Error('gone'));
+    const component = create(game());
+    alertValues = ['ps-vita', 'psp'];
+
+    await component.addCopy();
+
+    expect(component.manualChips.map((chip) => chip.locationId)).toEqual(['ps-vita']);
+    expect(toastControllerMock.create).toHaveBeenCalledWith(
+      expect.objectContaining({ color: 'danger' })
+    );
+  });
+
+  it('opens one dialog at a time', async () => {
+    const component = create(game({ sourceCopies: [SOURCE] }));
+    const [row] = component.sourceRows;
+    const first = component.addCopy();
+    await component.addCopy();
+    await component.rejectSourceCopy(row);
+    await first;
+    expect(alertControllerMock.create).toHaveBeenCalledTimes(1);
+    expect(component.busy).toBe(false);
+  });
+
   it('reports a failed copy update', async () => {
     gameShelfMock.setGameCopy.mockRejectedValue(new Error('gone'));
     const component = create(game());

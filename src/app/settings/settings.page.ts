@@ -38,6 +38,7 @@ import {
   GameCatalogResult,
   GameGroupByField,
   GameListFilters,
+  GameCopy,
   GamePriority,
   GameRating,
   GameStatus,
@@ -185,6 +186,7 @@ import {
   albums,
 } from 'ionicons/icons';
 import { normalizeGamePriority } from '../core/utils/game-priority.util';
+import { normalizeGameCopies } from '../core/data/game-copies';
 
 const LEGACY_PRIMARY_COLOR_STORAGE_KEY = 'game-shelf-primary-color';
 
@@ -196,6 +198,7 @@ interface ParsedGameImportRow {
   status: GameStatus | null;
   rating: GameRating | null;
   priority: GamePriority | null;
+  copies: GameCopy[];
   customTitle: string | null;
   customPlatform: { name: string; igdbId: number } | null;
   customCoverUrl: string | null;
@@ -1585,6 +1588,16 @@ export class SettingsPage {
             gamePrioritiesApplied += 1;
           }
 
+          for (const copy of gameRow.copies) {
+            await this.gameShelfService.setGameCopy(
+              gameRow.catalog.igdbGameId,
+              platformIgdbId,
+              copy.locationId,
+              true,
+              copy.addedAt
+            );
+          }
+
           if (gameRow.notes !== null) {
             await this.gameShelfService.setGameNotes(
               gameRow.catalog.igdbGameId,
@@ -2626,6 +2639,7 @@ export class SettingsPage {
         status: '',
         rating: '',
         priority: '',
+        copies: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -2680,6 +2694,7 @@ export class SettingsPage {
         status: '',
         rating: '',
         priority: '',
+        copies: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -2734,6 +2749,7 @@ export class SettingsPage {
         status: '',
         rating: '',
         priority: '',
+        copies: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -3153,6 +3169,14 @@ export class SettingsPage {
       releaseYear: parseOptionalNumber(record.releaseYear),
     };
 
+    // Lenient like the other list columns: a bad cell imports no copies rather than failing.
+    let copiesValue: unknown = null;
+    try {
+      copiesValue = record.copies.trim() ? JSON.parse(record.copies) : null;
+    } catch {
+      copiesValue = null;
+    }
+    const copies = normalizeGameCopies(copiesValue);
     const tagNames = parseStringArray(record.tags);
     const tagIds = parsePositiveIntegerArray(record.gameTagIds);
     const notes = this.normalizeImportedNotes(record.notes);
@@ -3178,6 +3202,7 @@ export class SettingsPage {
         status,
         rating,
         priority,
+        copies,
         customTitle,
         customPlatform,
         customCoverUrl,
@@ -3315,6 +3340,7 @@ export class SettingsPage {
       status: getValue('status'),
       rating: getValue('rating'),
       priority: getValue('priority'),
+      copies: getValue('copies'),
       developers: getValue('developers'),
       franchises: getValue('franchises'),
       genres: getValue('genres'),

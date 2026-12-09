@@ -6,6 +6,7 @@ import {
   setLaunchboxMatchDecision,
   type LaunchboxMatchPair,
 } from '../launchbox/decisions.js';
+import { resendLaunchboxSourceCopies } from '../launchbox/copies.js';
 import { runConfiguredLaunchboxScan } from '../launchbox/job.js';
 
 type Flags = Record<string, string | undefined>;
@@ -251,6 +252,11 @@ async function main(): Promise<void> {
       case 'clear':
         await runClear(pool, flags);
         break;
+      case 'resend-copies':
+        console.log(
+          `Sent LaunchBox copies again for ${String(await resendLaunchboxSourceCopies(pool))} games.`
+        );
+        break;
       default:
         console.error(
           [
@@ -260,6 +266,7 @@ async function main(): Promise<void> {
             '  list [--view=unmatched|review|launchboxOnly|fileMissing] [--platform=<igdbId>] [--limit=<n>]',
             '  matches --game=<igdbGameId> [--platform=<igdbId>]',
             '  confirm|reject|clear --game=<igdbGameId> --platform=<igdbId> --entry=<launchboxGameId>',
+            '  resend-copies   (once, after every device runs a build with the Copies section)',
           ].join('\n')
         );
         process.exitCode = 1;

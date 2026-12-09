@@ -30,7 +30,7 @@ const PLATFORMS = PLATFORM_CATALOG.filter(
 );
 const PLATFORM_NAMES = new Map(PLATFORMS.map((platform) => [platform.id, platform.name]));
 
-/** Platform names for display, in catalog order where known. */
+/** Platform names for display, in the order given; unknown ids show their number. */
 export function describePlatformIds(platformIgdbIds: readonly number[]): string {
   if (platformIgdbIds.length === 0) {
     return 'No platforms';

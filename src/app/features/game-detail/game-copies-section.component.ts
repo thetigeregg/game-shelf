@@ -107,10 +107,12 @@ export class GameCopiesSectionComponent implements OnChanges {
 
   async addCopy(): Promise<void> {
     const addable = addableCopyLocations(this.locations, this.platformIgdbId, this.copies);
-    if (addable.length === 0) {
+    if (addable.length === 0 || this.busy) {
       return;
     }
 
+    // Busy while the dialog is open too, so a double tap can't stack two of them.
+    this.setBusy(true);
     const alert = await this.alertController.create({
       header: 'Add copy',
       message: 'Where do you have this game?',
@@ -126,6 +128,7 @@ export class GameCopiesSectionComponent implements OnChanges {
     });
     await alert.present();
     const { role, data } = await alert.onDidDismiss<{ values?: unknown }>();
+    this.setBusy(false);
     const selected = Array.isArray(data?.values)
       ? data.values.filter((value): value is string => typeof value === 'string')
       : [];
@@ -141,6 +144,10 @@ export class GameCopiesSectionComponent implements OnChanges {
   }
 
   async rejectSourceCopy(row: SourceCopyRow): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.setBusy(true);
     const alert = await this.alertController.create({
       header: 'Not this copy?',
       message: `"${row.copy.title}" (${row.copy.label}) will no longer count as a copy of this game, and LaunchBox scans won't match it again.`,
@@ -152,10 +159,10 @@ export class GameCopiesSectionComponent implements OnChanges {
     await alert.present();
     const { role } = await alert.onDidDismiss();
     if (role !== 'confirm') {
+      this.setBusy(false);
       return;
     }
 
-    this.setBusy(true);
     try {
       await this.launchboxMatchService.rejectMatch(
         this.game.igdbGameId,
@@ -179,16 +186,14 @@ export class GameCopiesSectionComponent implements OnChanges {
   private async updateCopies(locationIds: string[], present: boolean): Promise<void> {
     this.setBusy(true);
     try {
-      let updated: GameEntry | null = null;
       for (const locationId of locationIds) {
-        updated = await this.gameShelfService.setGameCopy(
+        const updated = await this.gameShelfService.setGameCopy(
           this.game.igdbGameId,
           this.game.platformIgdbId,
           locationId,
           present
         );
-      }
-      if (updated) {
+        // Show each saved copy right away, so a later failure doesn't hide the earlier ones.
         this.copies = normalizeGameCopies(updated.copies);
         this.rebuild();
       }

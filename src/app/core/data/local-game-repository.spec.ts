@@ -831,6 +831,11 @@ describe('LocalGameRepository', () => {
       'ps-vita',
     ]);
 
+    const dated = await repository.setGameCopy('101', 18, 'psp', true, '2025-01-02T00:00:00.000Z');
+    expect(dated?.copies?.find((copy) => copy.locationId === 'psp')?.addedAt).toBe(
+      '2025-01-02T00:00:00.000Z'
+    );
+
     expect(await repository.setGameCopy('999', 999, 'shelf', true)).toBeUndefined();
   });
 

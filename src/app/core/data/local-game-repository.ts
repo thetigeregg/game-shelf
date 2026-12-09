@@ -658,7 +658,8 @@ export class LocalGameRepository implements GameRepository {
     igdbGameId: string,
     platformIgdbId: number,
     locationId: string,
-    present: boolean
+    present: boolean,
+    addedAt?: string
   ): Promise<GameEntry | undefined> {
     // Read and write in one transaction, so a sync pull can't change the copies in between.
     return this.withOutboxTransaction(['games'], async () => {
@@ -678,7 +679,7 @@ export class LocalGameRepository implements GameRepository {
       const updated: GameEntry = {
         ...existing,
         copies: present
-          ? [...current, { locationId, addedAt: new Date().toISOString() }]
+          ? [...current, { locationId, addedAt: addedAt ?? new Date().toISOString() }]
           : current.filter((copy) => copy.locationId !== locationId),
         updatedAt: new Date().toISOString(),
       };

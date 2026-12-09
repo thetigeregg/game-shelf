@@ -3378,7 +3378,13 @@ describe('GameShelfService', () => {
     expect(repository.setGameRating).toHaveBeenCalledWith('456', 130, 4);
     expect(repository.setGameTags).toHaveBeenCalledWith('456', 130, [1, 2]);
     expect(repository.setGameNotes).toHaveBeenCalledWith('456', 130, 'remember to try hard mode');
-    expect(repository.setGameCopy).toHaveBeenCalledWith('456', 130, 'nintendo-switch', true);
+    expect(repository.setGameCopy).toHaveBeenCalledWith(
+      '456',
+      130,
+      'nintendo-switch',
+      true,
+      '2026-03-01T00:00:00.000Z'
+    );
     expect(result.tags?.map((tag) => tag.name)).toEqual(['Backlog', 'Favorite']);
     expect(result.notes).toBe('remember to try hard mode');
     expect(result.copies?.map((copy) => copy.locationId)).toEqual(['nintendo-switch']);
@@ -3544,7 +3550,7 @@ describe('GameShelfService', () => {
       copies: [{ locationId: 'ps-vita', addedAt: '2026-12-09T00:00:00.000Z' }],
     });
     const copied = await service.setGameCopy('123', 130, 'ps-vita', true);
-    expect(repository.setGameCopy).toHaveBeenCalledWith('123', 130, 'ps-vita', true);
+    expect(repository.setGameCopy).toHaveBeenCalledWith('123', 130, 'ps-vita', true, undefined);
     expect(copied.copies?.map((copy) => copy.locationId)).toEqual(['ps-vita']);
 
     expect(tagged.tags?.map((tag) => tag.name)).toEqual(['Backlog', 'Co-op']);

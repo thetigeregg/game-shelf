@@ -1070,7 +1070,7 @@ void test('sync game upsert SQL preserves unified pricing fields on conflict', a
   assert.equal(capturedInsertSql.includes("EXCLUDED.payload -> 'sourceCopies'"), false);
   assert.match(
     capturedInsertSql.replace(/\s+/g, ' '),
-    /\|\| CASE WHEN NOT games\.payload \? 'sourceCopies' THEN '\{\}'::jsonb WHEN EXCLUDED\.payload ->> 'listType' = 'collection' THEN jsonb_build_object\('sourceCopies', games\.payload -> 'sourceCopies'\) ELSE jsonb_build_object\('sourceCopies', 'null'::jsonb\) END \), updated_at = NOW\(\)/
+    /\|\| CASE WHEN EXCLUDED\.payload ->> 'listType' = 'collection' AND games\.payload \? 'sourceCopies' THEN jsonb_build_object\('sourceCopies', games\.payload -> 'sourceCopies'\) ELSE jsonb_build_object\('sourceCopies', 'null'::jsonb\) END \), updated_at = NOW\(\)/
   );
 
   await app.close();

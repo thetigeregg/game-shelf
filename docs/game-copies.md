@@ -1,6 +1,6 @@
 # Game Copies (Design)
 
-Status: phases 1 and 2 shipped. Phase 3 in progress: the Copies filter and bulk Set copies are built; the per-location filter and the review page are not.
+Status: phases 1 and 2 shipped. Phase 3 in progress: the Copies filter, the Copy location filter and bulk Set copies are built; the review page is not.
 
 ## Goal
 
@@ -121,7 +121,8 @@ interface CopyLocation {
   - Automatic copies are shown read-only with their LaunchBox title and status, e.g. "LaunchBox · file found", "Steam · owned", "PC · on PC".
   - Each automatic copy has a "Not this copy" action. It asks for confirmation, then rejects that match through the API.
   - Manual copies are shown as chips, with add and remove actions limited to locations that fit the game's platform.
-- **Game list filter:** a Copies filter on the Collection with All, "Has a copy" and "No known copy". A game has a copy when it has any manual copy, or an automatic copy that counts (file not missing, platform not manual-only, using the custom platform when set). It's stored in saved views and list preferences. A filter per location (manual locations plus LaunchBox, storefronts, and PC emulators) is still to do.
+- **Game list filter:** a Copies filter on the Collection with All, "Has a copy" and "No known copy". A game has a copy when it has any manual copy, or an automatic copy that counts (file not missing, platform not manual-only, using the custom platform when set). It's stored in saved views and list preferences.
+- **Copy location filter:** a multi-select next to it: LaunchBox (NAS), LaunchBox (PC), Storefronts, then each copy location. A game matches when it has a manual copy at a selected location, or an automatic copy of a selected kind that counts. Stored as `copyLocations` (manual location ids, or `auto:nas`, `auto:pc`, `auto:store`).
 - **Bulk Set copies:** multi-select on the Collection offers Set copies. It lists the locations covering at least one selected game; Add or Remove applies each location only to games whose platform it covers, and the toast reports games no chosen location covers.
 - **Bulk actions:** in multi-select, "Add copy at…" and "Remove copy at…", reusing the bulk-tag modal pattern. This is the practical way to mark a whole Vita or 3DS library at once.
 - **Settings:**

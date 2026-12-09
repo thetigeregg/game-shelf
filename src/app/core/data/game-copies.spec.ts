@@ -9,6 +9,7 @@ import {
   describeSourceCopy,
   effectivePlatformIgdbId,
   hasCountedCopy,
+  matchesCopyLocationFilter,
   isManualOnlyPlatform,
   isSourceCopyCounted,
   locationFitsPlatform,
@@ -137,6 +138,22 @@ describe('game copies', () => {
     ).toBe(false);
     expect(hasCountedCopy({ ...base, sourceCopies: null }, [])).toBe(false);
     expect(hasCountedCopy(base, [])).toBe(false);
+  });
+
+  it('matches a copy location filter by manual location or automatic kind', () => {
+    const base = { platformIgdbId: 38, customPlatformIgdbId: null };
+    const game = {
+      ...base,
+      copies: [{ locationId: 'ps-vita', addedAt: 'x' }],
+      sourceCopies: [COPY],
+    };
+    expect(matchesCopyLocationFilter(game, ['ps-vita'], [])).toBe(true);
+    expect(matchesCopyLocationFilter(game, ['psp'], [])).toBe(false);
+    expect(matchesCopyLocationFilter(game, ['auto:pc'], [])).toBe(true);
+    expect(matchesCopyLocationFilter(game, ['auto:nas'], [])).toBe(false);
+    // An automatic copy on a manual-only platform doesn't count.
+    expect(matchesCopyLocationFilter(game, ['auto:pc'], [38])).toBe(false);
+    expect(matchesCopyLocationFilter(base, ['auto:pc', 'psp'], [])).toBe(false);
   });
 
   it('describes an automatic copy by place and status', () => {

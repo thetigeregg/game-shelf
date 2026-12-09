@@ -181,10 +181,26 @@ describe('GameFiltersMenuComponent', () => {
     component.ngOnChanges();
     expect(component.draftFilters.copyStatus).toBe('hasCopy');
 
+    component.copyLocations = [
+      { id: 'ps-vita', name: 'PS Vita', kind: 'hardware', platformIgdbIds: [46] },
+    ];
+    expect(component.copyLocationOptions.map((option) => option.label)).toEqual([
+      'LaunchBox (NAS)',
+      'LaunchBox (PC)',
+      'Storefronts',
+      'PS Vita',
+    ]);
+    component.onCopyLocationSelectionChange(['ps-vita', 'auto:nas']);
+    expect(emitSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ copyLocations: ['ps-vita', 'auto:nas'] })
+    );
+
+    component.filters = { ...component.draftFilters };
     component.listType = 'wishlist';
     expect(component.showCopyStatusFilter).toBe(false);
     component.ngOnChanges();
     expect(component.draftFilters.copyStatus).toBe('all');
+    expect(component.draftFilters.copyLocations).toEqual([]);
     expect(emitSpy).toHaveBeenLastCalledWith(expect.objectContaining({ copyStatus: 'all' }));
   });
 

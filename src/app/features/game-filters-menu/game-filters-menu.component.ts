@@ -44,6 +44,7 @@ import {
   ListType,
   ReleaseStatusFilterOption,
   CopyStatusFilterOption,
+  CopyLocation,
 } from '../../core/models/game.models';
 import {
   normalizeBooleanFilter,
@@ -87,6 +88,7 @@ type SortOption =
 
 type FiltersPresentation = 'menu' | 'split';
 
+import { COPY_SOURCE_FILTER_OPTIONS } from '../../core/data/game-copies';
 @Component({
   selector: 'app-game-filters-menu',
   templateUrl: './game-filters-menu.component.html',
@@ -173,6 +175,8 @@ export class GameFiltersMenuComponent implements OnChanges {
   @Input() presentation: FiltersPresentation = 'menu';
   @Input() listType: ListType = 'collection';
   @Input() platformOptions: string[] = [];
+  /** The user's copy locations, for the Copy location filter. */
+  @Input() copyLocations: CopyLocation[] = [];
   @Input() collectionOptions: string[] = [];
   @Input() gameTypeOptions: GameType[] = [];
   @Input() genreOptions: string[] = [];
@@ -213,6 +217,9 @@ export class GameFiltersMenuComponent implements OnChanges {
       copyStatus: this.showCopyStatusFilter
         ? normalizeCopyStatusFilter(this.filters.copyStatus)
         : 'all',
+      copyLocations: this.showCopyStatusFilter
+        ? normalizeStringList(this.filters.copyLocations)
+        : [],
     };
     this.draftFilters = normalizedFilters;
     this.sortOption =
@@ -223,7 +230,8 @@ export class GameFiltersMenuComponent implements OnChanges {
       this.filters.sortDirection !== normalizedFilters.sortDirection ||
       this.filters.discounted !== normalizedFilters.discounted ||
       this.filters.releaseStatus !== normalizedFilters.releaseStatus ||
-      this.filters.copyStatus !== normalizedFilters.copyStatus
+      this.filters.copyStatus !== normalizedFilters.copyStatus ||
+      this.filters.copyLocations.join(',') !== normalizedFilters.copyLocations.join(',')
     ) {
       this.filtersChange.emit({ ...normalizedFilters });
     }
@@ -292,6 +300,22 @@ export class GameFiltersMenuComponent implements OnChanges {
     this.draftFilters = {
       ...this.draftFilters,
       discounted: value,
+    };
+    this.updateFilters();
+  }
+
+  /** Automatic sources, then the user's copy locations. */
+  get copyLocationOptions(): { value: string; label: string }[] {
+    return [
+      ...COPY_SOURCE_FILTER_OPTIONS,
+      ...this.copyLocations.map((location) => ({ value: location.id, label: location.name })),
+    ];
+  }
+
+  onCopyLocationSelectionChange(value: string[] | string | null | undefined): void {
+    this.draftFilters = {
+      ...this.draftFilters,
+      copyLocations: this.normalizeSelection(value),
     };
     this.updateFilters();
   }

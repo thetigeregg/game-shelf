@@ -1975,6 +1975,7 @@ export class LocalGameRepository implements GameRepository {
       releaseStatus:
         listType === 'wishlist' ? normalizeReleaseStatusFilter(source.releaseStatus) : 'all',
       copyStatus: listType === 'collection' ? normalizeCopyStatusFilter(source.copyStatus) : 'all',
+      copyLocations: listType === 'collection' ? normalizeStringList(source.copyLocations) : [],
     };
   }
 

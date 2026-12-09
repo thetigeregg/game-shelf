@@ -214,6 +214,34 @@ export function hasCountedCopy(
   return sourceCopies.some((copy) => isSourceCopyCounted(copy, manualOnly));
 }
 
+/** Copy-location filter values for automatic copies, next to the manual location ids. */
+export const COPY_SOURCE_FILTER_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: 'auto:nas', label: 'LaunchBox (NAS)' },
+  { value: 'auto:pc', label: 'LaunchBox (PC)' },
+  { value: 'auto:store', label: 'Storefronts' },
+];
+
+/**
+ * Whether the game has a copy at any of the selected filter values: a manual copy at that
+ * location, or for `auto:<kind>` an automatic copy of that kind that counts.
+ */
+export function matchesCopyLocationFilter(
+  game: Pick<GameEntry, 'copies' | 'sourceCopies' | 'platformIgdbId' | 'customPlatformIgdbId'>,
+  selected: readonly string[],
+  manualOnlyPlatformIgdbIds: readonly number[]
+): boolean {
+  const manualIds = new Set(normalizeGameCopies(game.copies).map((copy) => copy.locationId));
+  const sourceCopies = normalizeSourceCopies(game.sourceCopies) ?? [];
+  const manualOnly = isManualOnlyPlatform(effectivePlatformIgdbId(game), manualOnlyPlatformIgdbIds);
+  return selected.some((value) =>
+    value.startsWith('auto:')
+      ? sourceCopies.some(
+          (copy) => `auto:${copy.kind}` === value && isSourceCopyCounted(copy, manualOnly)
+        )
+      : manualIds.has(value)
+  );
+}
+
 const STATUS_TEXT: Record<SourceCopyStatus, string> = {
   present: 'file found',
   installed: 'installed',

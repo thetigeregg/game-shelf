@@ -29,7 +29,7 @@ import {
   resolveGamePriorityRank,
 } from '../../core/utils/game-priority.util';
 import { isCompatTrackedPlatform } from '../../core/data/emulation-compat-platforms';
-import { hasCountedCopy } from '../../core/data/game-copies';
+import { hasCountedCopy, matchesCopyLocationFilter } from '../../core/data/game-copies';
 import { PLATFORM_CATALOG } from '../../core/data/platform-catalog';
 import {
   calculatePriceAdjustedTimeAdjustedScore,
@@ -294,6 +294,7 @@ export class GameListFilteringEngine {
       discounted: normalizeBooleanFilter(filters.discounted),
       releaseStatus: normalizeReleaseStatusFilter(filters.releaseStatus),
       copyStatus: normalizeCopyStatusFilter(filters.copyStatus),
+      copyLocations: normalizeStringList(filters.copyLocations),
     };
   }
 
@@ -713,6 +714,14 @@ export class GameListFilteringEngine {
       return false;
     }
 
+    if (
+      filters.copyLocations.length > 0 &&
+      game.listType === 'collection' &&
+      !matchesCopyLocationFilter(game, filters.copyLocations, this.manualOnlyPlatformIgdbIds)
+    ) {
+      return false;
+    }
+
     if (filters.releaseStatus !== 'all' && game.listType === 'wishlist') {
       // Games without a usable release date are treated as unreleased.
       const isReleased =
@@ -1020,7 +1029,8 @@ export class GameListFilteringEngine {
       !!filters.releaseDateTo ||
       filters.discounted ||
       filters.releaseStatus !== 'all' ||
-      filters.copyStatus !== 'all'
+      filters.copyStatus !== 'all' ||
+      filters.copyLocations.length > 0
     );
   }
 

@@ -218,6 +218,15 @@ describe('settings-import-export.utils', () => {
     expect(parse('hasCopy', 'collection')?.copyStatus).toBe('hasCopy');
     expect(parse('hasCopy', 'wishlist')?.copyStatus).toBe('all');
     expect(parse('maybe', 'collection')?.copyStatus).toBe('all');
+
+    const parseLocations = (listType: 'collection' | 'wishlist') =>
+      parseFilters(
+        JSON.stringify({ copyLocations: ['psp', 'psp', 'auto:pc'] }),
+        DEFAULT_GAME_LIST_FILTERS,
+        { listType }
+      )?.copyLocations;
+    expect(parseLocations('collection')).toEqual(['psp', 'auto:pc']);
+    expect(parseLocations('wishlist')).toEqual([]);
   });
 
   it('accepts release status only for wishlist views during import parsing', () => {

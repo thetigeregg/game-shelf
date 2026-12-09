@@ -99,6 +99,7 @@ describe('list-page-preferences', () => {
       discounted: false,
       releaseStatus: 'all',
       copyStatus: 'all',
+      copyLocations: [],
     });
   });
 
@@ -231,6 +232,15 @@ describe('list-page-preferences', () => {
         listType: 'collection',
       }).copyStatus
     ).toBe('all');
+
+    const locations = { copyLocations: ['ps-vita', ' ps-vita ', 'auto:nas', 3] };
+    expect(
+      normalizeListPageStoredFilters(locations, '__none__', { listType: 'collection' })
+        .copyLocations
+    ).toEqual(['ps-vita', 'auto:nas']);
+    expect(
+      normalizeListPageStoredFilters(locations, '__none__', { listType: 'wishlist' }).copyLocations
+    ).toEqual([]);
   });
 
   it('accepts release status only for wishlist stored preferences', () => {

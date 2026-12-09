@@ -798,6 +798,54 @@ describe('GameListFilteringEngine UI behavior', () => {
     expect(titlesFor('hasCopy')).toEqual(['LaunchBox', 'Manual', 'Vita emulated', 'Wishlist']);
   });
 
+  it('filters Collection games by copy location, counting only automatic copies that count', () => {
+    const copy = (kind: string, status = 'present') => ({
+      source: 'launchbox',
+      entryId: `lb-${kind}`,
+      title: 'X',
+      kind,
+      label: kind,
+      status,
+    });
+    const games: GameEntry[] = [
+      makeGame({
+        igdbGameId: '1',
+        platformIgdbId: 38,
+        title: 'On PSP',
+        copies: [{ locationId: 'psp', addedAt: 'x' }],
+      }),
+      makeGame({
+        igdbGameId: '2',
+        platformIgdbId: 130,
+        title: 'NAS file',
+        sourceCopies: [copy('nas')] as never,
+      }),
+      makeGame({
+        igdbGameId: '3',
+        platformIgdbId: 130,
+        title: 'NAS missing',
+        sourceCopies: [copy('nas', 'fileMissing')] as never,
+      }),
+      makeGame({
+        igdbGameId: '4',
+        platformIgdbId: 6,
+        title: 'Steam',
+        sourceCopies: [copy('store', 'owned')] as never,
+      }),
+      makeGame({ igdbGameId: '5', platformIgdbId: 130, title: 'Wishlist', listType: 'wishlist' }),
+    ];
+    const titlesFor = (copyLocations: string[]): string[] =>
+      engine
+        .applyFiltersAndSort(games, { ...DEFAULT_GAME_LIST_FILTERS, copyLocations }, '')
+        .map((game) => game.title);
+
+    engine.setManualOnlyPlatformIds([]);
+    expect(titlesFor(['psp'])).toEqual(['On PSP', 'Wishlist']);
+    expect(titlesFor(['auto:nas'])).toEqual(['NAS file', 'Wishlist']);
+    expect(titlesFor(['psp', 'auto:store'])).toEqual(['On PSP', 'Steam', 'Wishlist']);
+    expect(titlesFor([])).toHaveLength(games.length);
+  });
+
   it('re-evaluates release status when the local date rolls over', () => {
     vi.useFakeTimers();
 

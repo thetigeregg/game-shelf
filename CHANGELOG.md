@@ -4548,3 +4548,7 @@
 ## v1.113.1 - 2026-12-09
 
 - c7af7fad fix(launchbox): keep CLI output plain (#751)
+
+## v1.114.0 - 2026-12-09
+
+- 739f52d9 feat(copies): add Copies section and copy settings to the app (#752)

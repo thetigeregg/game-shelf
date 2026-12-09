@@ -63,6 +63,11 @@ vi.mock('@ionic/angular', () => {
 });
 
 vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
+// The Copies section of game detail is covered by its own spec.
+vi.mock('../game-detail/game-copies-section.component', () => ({
+  GameCopiesSectionComponent: {},
+}));
+
 vi.mock('ionicons/icons', () => ({
   star: {},
   ellipsisHorizontal: {},

@@ -813,6 +813,32 @@ describe('LocalGameRepository', () => {
     expect(cleared?.notes).toBeNull();
   });
 
+  it('adds and removes one manual copy per location', async () => {
+    await repository.upsertFromCatalog(mario, 'collection');
+
+    const added = await repository.setGameCopy('101', 18, 'shelf', true);
+    expect(added?.copies?.map((copy) => copy.locationId)).toEqual(['shelf']);
+    const addedAt = added?.copies?.[0]?.addedAt;
+
+    // Adding again keeps the original copy and date.
+    const again = await repository.setGameCopy('101', 18, 'shelf', true);
+    expect(again?.copies).toEqual([{ locationId: 'shelf', addedAt }]);
+
+    await repository.setGameCopy('101', 18, 'ps-vita', true);
+    const removed = await repository.setGameCopy('101', 18, 'shelf', false);
+    expect(removed?.copies?.map((copy) => copy.locationId)).toEqual(['ps-vita']);
+    expect((await repository.exists('101', 18))?.copies?.map((copy) => copy.locationId)).toEqual([
+      'ps-vita',
+    ]);
+
+    const dated = await repository.setGameCopy('101', 18, 'psp', true, '2025-01-02T00:00:00.000Z');
+    expect(dated?.copies?.find((copy) => copy.locationId === 'psp')?.addedAt).toBe(
+      '2025-01-02T00:00:00.000Z'
+    );
+
+    expect(await repository.setGameCopy('999', 999, 'shelf', true)).toBeUndefined();
+  });
+
   it('covers private normalizers for custom cover urls and group by fallbacks', () => {
     const repositoryPrivate = repository as unknown as {
       normalizeCustomCoverUrl: (value: string | null | undefined) => string | null;

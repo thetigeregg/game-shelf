@@ -406,10 +406,44 @@ export interface GameEntry {
   rating?: GameRating | null;
   priority?: GamePriority | null;
   compatStatus?: CompatibilityStatus | null;
+  /** Manual copies (real hardware, console libraries). Client-owned, synced like tags. */
+  copies?: GameCopy[];
+  /** Automatic copies from LaunchBox. Server-owned: written by the scan, never pushed. */
+  sourceCopies?: SourceCopy[] | null;
   listType: ListType;
   enteredCollectionAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A manual copy at one of the user's copy locations (one per location). */
+export interface GameCopy {
+  locationId: string;
+  addedAt: string;
+}
+
+export type SourceCopyKind = 'nas' | 'pc' | 'store';
+export type SourceCopyStatus = 'present' | 'installed' | 'owned' | 'unverified' | 'fileMissing';
+
+/** A matched LaunchBox entry, written by the server's LaunchBox scan. */
+export interface SourceCopy {
+  source: 'launchbox';
+  entryId: string;
+  title: string;
+  kind: SourceCopyKind;
+  label: string;
+  status: SourceCopyStatus;
+}
+
+export type CopyLocationKind = 'hardware' | 'consoleLibrary' | 'other';
+
+/** A place manual copies live, from the synced copy-locations setting. */
+export interface CopyLocation {
+  id: string;
+  name: string;
+  kind: CopyLocationKind;
+  /** Platforms this location can hold; matched by platform group. */
+  platformIgdbIds: number[];
 }
 
 export interface HltbCompletionTimes {

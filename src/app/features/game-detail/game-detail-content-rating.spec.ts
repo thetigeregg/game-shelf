@@ -40,6 +40,9 @@ vi.mock('ionicons/icons', () => ({
 vi.mock('../../series/game-series-section.component', () => ({
   GameSeriesSectionComponent: {},
 }));
+vi.mock('./game-copies-section.component', () => ({
+  GameCopiesSectionComponent: {},
+}));
 
 vi.mock('swiper', () => ({
   default: function SwiperMock(this: unknown, ...args: unknown[]) {

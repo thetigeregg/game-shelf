@@ -62,6 +62,7 @@ vi.mock('ionicons/icons', () => ({
   server: {},
   heart: {},
   gameController: {},
+  albums: {},
 }));
 
 const { nativeExportLogsSpy, nativeClearLogsSpy } = vi.hoisted(() => ({
@@ -118,6 +119,10 @@ import {
 } from '../core/services/game-row-release-date-display.service';
 import { RECOMMENDATION_IGNORED_STORAGE_KEY } from '../core/services/recommendation-ignore.service';
 import {
+  COPY_LOCATIONS_STORAGE_KEY,
+  COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY,
+} from '../core/services/copy-settings.service';
+import {
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
 } from '../core/services/series.service';
@@ -158,6 +163,7 @@ function makeGameRow(overrides: Record<string, string> = {}): Record<string, str
     metacriticScore: '',
     metacriticUrl: '',
     priority: '',
+    copies: '',
     similarGameIgdbIds: '[]',
     status: '',
     rating: '',
@@ -842,6 +848,43 @@ describe('SettingsPage CSV review fields', () => {
     expect(setGamePriority).toHaveBeenCalledWith('1234', 19, 'high');
   });
 
+  it('imports manual copies with their dates, leniently', async () => {
+    const page = createPage();
+    const parse = async (
+      row: Record<string, string>
+    ): Promise<{ error: string | null; parsed: Record<string, unknown> | null }> => {
+      const csv = [Object.keys(row).join(','), Object.values(row).join(',')].join('\n');
+      return ((await page['parseImportCsv'](csv)) as never[])[0];
+    };
+
+    expect(await parse(makeGameRow())).toMatchObject({ error: null, parsed: { copies: [] } });
+    expect(await parse(makeGameRow({ copies: 'not json' }))).toMatchObject({
+      error: null,
+      parsed: { copies: [] },
+    });
+    const preview = await parse(
+      makeGameRow({
+        copies: '"[{""locationId"":""psp"",""addedAt"":""2025-01-02T00:00:00.000Z""}]"',
+      })
+    );
+    expect(preview).toMatchObject({
+      error: null,
+      parsed: { copies: [{ locationId: 'psp', addedAt: '2025-01-02T00:00:00.000Z' }] },
+    });
+
+    const setGameCopy = vi.fn().mockResolvedValue(undefined);
+    page['gameShelfService'] = {
+      addGame: vi.fn().mockResolvedValue(undefined),
+      setGameCopy,
+      setGameTimestamps: vi.fn().mockResolvedValue(undefined),
+    };
+    page.importPreviewRows = [preview] as never;
+
+    await page.applyImport();
+
+    expect(setGameCopy).toHaveBeenCalledWith('1234', 19, 'psp', true, '2025-01-02T00:00:00.000Z');
+  });
+
   it('includes release date display settings in exported settings even when defaults are not stored', () => {
     const page = createPage();
 
@@ -1290,6 +1333,38 @@ describe('SettingsPage CSV review fields', () => {
         value: '33',
       },
     });
+  });
+
+  it('normalizes imported copy settings before persisting and syncing', async () => {
+    const page = createPage();
+
+    await page['applyImportedSettings']([
+      {
+        kind: 'setting',
+        key: COPY_LOCATIONS_STORAGE_KEY,
+        value: JSON.stringify([
+          { id: 'shelf', name: ' Shelf ', kind: 'other', platformIgdbIds: [7, 7] },
+          { id: 'shelf', name: 'Duplicate' },
+        ]),
+      },
+      { kind: 'setting', key: COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY, value: '[46, 46, -1]' },
+    ]);
+
+    const locations = '[{"id":"shelf","name":"Shelf","kind":"other","platformIgdbIds":[7]}]';
+    expect(localStorage.getItem(COPY_LOCATIONS_STORAGE_KEY)).toBe(locations);
+    expect(localStorage.getItem(COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY)).toBe('[46]');
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: COPY_LOCATIONS_STORAGE_KEY, value: locations },
+    });
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY, value: '[46]' },
+    });
+    localStorage.removeItem(COPY_LOCATIONS_STORAGE_KEY);
+    localStorage.removeItem(COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY);
   });
 
   it('normalizes imported ignored recommendations before persisting and syncing', async () => {

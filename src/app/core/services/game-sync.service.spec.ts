@@ -1106,6 +1106,67 @@ describe('GameSyncService', () => {
     expect(stored?.compatStatus).toBe('playable');
   });
 
+  it('stores pulled copies and keeps local ones when a pulled upsert omits them', async () => {
+    const sourceCopy = {
+      source: 'launchbox',
+      entryId: 'lb-1',
+      title: 'Stored',
+      kind: 'nas',
+      label: 'LaunchBox',
+      status: 'present',
+    };
+    await servicePrivate.applyGameChange({
+      eventId: '4e2-copies',
+      entityType: 'game',
+      operation: 'upsert',
+      payload: createBaseGame({
+        copies: [{ locationId: 'ps-vita', addedAt: '2026-12-09T00:00:00.000Z' }],
+        sourceCopies: [sourceCopy],
+      }),
+      serverTimestamp: '2026-01-01T00:00:00.000Z',
+    });
+    const read = () => db.games.where('[igdbGameId+platformIgdbId]').equals(['123', 130]).first();
+    expect((await read())?.copies).toEqual([
+      { locationId: 'ps-vita', addedAt: '2026-12-09T00:00:00.000Z' },
+    ]);
+    expect((await read())?.sourceCopies).toEqual([sourceCopy]);
+
+    // A device on an older build pushes the game without either field.
+    await servicePrivate.applyGameChange({
+      eventId: '4e2-copies-omitted',
+      entityType: 'game',
+      operation: 'upsert',
+      payload: createBaseGame({ title: 'Updated Title' }),
+      serverTimestamp: '2026-01-01T00:00:01.000Z',
+    });
+    expect((await read())?.copies).toHaveLength(1);
+    expect((await read())?.sourceCopies).toEqual([sourceCopy]);
+
+    // The server clears source copies explicitly; the user removed every manual copy.
+    await servicePrivate.applyGameChange({
+      eventId: '4e2-copies-cleared',
+      entityType: 'game',
+      operation: 'upsert',
+      payload: createBaseGame({ copies: [], sourceCopies: null }),
+      serverTimestamp: '2026-01-01T00:00:02.000Z',
+    });
+    expect((await read())?.copies).toEqual([]);
+    expect((await read())?.sourceCopies).toBeNull();
+  });
+
+  it('leaves copies absent when neither side has them', async () => {
+    await servicePrivate.applyGameChange({
+      eventId: '4e2-no-copies',
+      entityType: 'game',
+      operation: 'upsert',
+      payload: createBaseGame({}),
+      serverTimestamp: '2026-01-01T00:00:00.000Z',
+    });
+    const stored = await db.games.where('[igdbGameId+platformIgdbId]').equals(['123', 130]).first();
+    expect(stored && 'copies' in stored).toBe(false);
+    expect(stored?.sourceCopies).toBeNull();
+  });
+
   it('discards an invalid compatStatus from a pulled upsert', async () => {
     await servicePrivate.applyGameChange({
       eventId: '4e3-invalid-compat-status',

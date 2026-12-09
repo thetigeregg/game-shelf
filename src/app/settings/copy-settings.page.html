@@ -1,0 +1,47 @@
+<ion-header [translucent]="true">
+  <ion-toolbar>
+    <ion-buttons slot="start" [collapse]="true">
+      <ion-back-button defaultHref="/settings"></ion-back-button>
+    </ion-buttons>
+    <ion-title>Copies</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content [fullscreen]="true">
+  <ion-list lines="full">
+    <ion-list-header>
+      <ion-label>Copy Locations</ion-label>
+    </ion-list-header>
+    @if (locations$ | async; as locations) {
+      @for (location of locations; track location.id) {
+        <ion-item button detail="true" (click)="editLocation(location)">
+          <ion-label>
+            <h3>{{ location.name }}</h3>
+            <p>{{ describePlatforms(location.platformIgdbIds) }}</p>
+          </ion-label>
+        </ion-item>
+      }
+    }
+    <ion-item button detail="false" (click)="addLocation()">
+      <ion-icon slot="start" color="primary" name="add"></ion-icon>
+      <ion-label>Add Location</ion-label>
+    </ion-item>
+  </ion-list>
+  <ion-note class="ion-padding-horizontal">
+    A game offers the locations whose platforms include its platform.
+  </ion-note>
+
+  <ion-list lines="full">
+    <ion-list-header>
+      <ion-label>Manual-Only Platforms</ion-label>
+    </ion-list-header>
+    <ion-item button detail="true" (click)="editManualOnlyPlatforms()">
+      <ion-label class="ion-text-wrap">
+        {{ describePlatforms((manualOnlyPlatformIds$ | async) ?? []) }}
+      </ion-label>
+    </ion-item>
+  </ion-list>
+  <ion-note class="ion-padding-horizontal">
+    On these platforms only copies you add yourself count. LaunchBox copies still show, dimmed.
+  </ion-note>
+</ion-content>

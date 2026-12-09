@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import {
   buildLaunchboxSourceCopy,
   canonicalJson,
+  resendLaunchboxSourceCopies,
   syncLaunchboxSourceCopies,
   withLaunchboxScanLock,
   type LaunchboxCopyEntryRow,
@@ -224,6 +225,23 @@ void test('syncLaunchboxSourceCopies can target one game', async () => {
   );
   assert.deepEqual(pool.selects[0]?.params, ['15', 6]);
   assert.match(pool.selects[0]?.sql ?? '', /g\.igdb_game_id = \$1 AND g\.platform_igdb_id = \$2/);
+});
+
+void test('resendLaunchboxSourceCopies appends one event per game with copies, changing nothing', async () => {
+  const queries: string[] = [];
+  const pool = {
+    query: (sql: string) => {
+      queries.push(sql.replace(/\s+/g, ' '));
+      return Promise.resolve({ rows: [], rowCount: 3 });
+    },
+  };
+  assert.equal(await resendLaunchboxSourceCopies(pool as unknown as Pool), 3);
+  assert.equal(queries.length, 1);
+  assert.match(
+    queries[0] ?? '',
+    /^ INSERT INTO sync_events .* SELECT 'game', igdb_game_id \|\| '::' \|\| platform_igdb_id::text, 'upsert', payload, NOW\(\) FROM games WHERE jsonb_typeof\(payload -> 'sourceCopies'\) = 'array'/
+  );
+  assert.doesNotMatch(queries[0] ?? '', /UPDATE games/);
 });
 
 class LockPool {

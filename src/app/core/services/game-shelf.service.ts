@@ -46,6 +46,7 @@ import {
   normalizeTagIds,
   normalizeTheGamesDbUrl,
 } from './game-shelf-normalization';
+import { normalizeGameCopies } from '../data/game-copies';
 import { isGameOnDiscount } from '../utils/game-filter-utils';
 import { pickLibraryStatus } from '../utils/series-timeline.util';
 import { SeriesService } from './series.service';
@@ -707,11 +708,26 @@ export class GameShelfService {
       }
     }
 
+    // Manual copies belong to the user, not the IGDB match: carry them over with their dates.
+    let withCopies = withNotes;
+    for (const copy of normalizeGameCopies(current.copies)) {
+      const next = await this.repository.setGameCopy(
+        withCopies.igdbGameId,
+        withCopies.platformIgdbId,
+        copy.locationId,
+        true,
+        copy.addedAt
+      );
+      if (next) {
+        withCopies = next;
+      }
+    }
+
     this.listRefresh$.next();
     void this.enrichCatalogWithMetadataInBackground(normalizedReplacement, current.listType);
 
     const tags = await this.repository.listTags();
-    return this.attachTags([withNotes], tags)[0];
+    return this.attachTags([withCopies], tags)[0];
   }
 
   async refreshGameMetadata(igdbGameId: string, platformIgdbId: number): Promise<GameEntry> {
@@ -1536,6 +1552,31 @@ export class GameShelfService {
     notes: string | null
   ): Promise<GameEntry> {
     const updated = await this.repository.setGameNotes(igdbGameId, platformIgdbId, notes);
+
+    if (!updated) {
+      throw new Error('Game entry no longer exists.');
+    }
+
+    const tags = await this.repository.listTags();
+    this.listRefresh$.next();
+    return this.attachTags([updated], tags)[0];
+  }
+
+  /** Adds or removes the manual copy at a location (one copy per location). */
+  async setGameCopy(
+    igdbGameId: string,
+    platformIgdbId: number,
+    locationId: string,
+    present: boolean,
+    addedAt?: string
+  ): Promise<GameEntry> {
+    const updated = await this.repository.setGameCopy(
+      igdbGameId,
+      platformIgdbId,
+      locationId,
+      present,
+      addedAt
+    );
 
     if (!updated) {
       throw new Error('Game entry no longer exists.');

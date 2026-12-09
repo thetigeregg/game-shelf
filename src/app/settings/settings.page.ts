@@ -38,6 +38,7 @@ import {
   GameCatalogResult,
   GameGroupByField,
   GameListFilters,
+  GameCopy,
   GamePriority,
   GameRating,
   GameStatus,
@@ -142,6 +143,11 @@ import {
   RecommendationIgnoreService,
 } from '../core/services/recommendation-ignore.service';
 import {
+  COPY_LOCATIONS_STORAGE_KEY,
+  COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY,
+  CopySettingsService,
+} from '../core/services/copy-settings.service';
+import {
   SERIES_LIST_ORDER_STORAGE_KEY,
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
@@ -177,8 +183,10 @@ import {
   server,
   heart,
   gameController,
+  albums,
 } from 'ionicons/icons';
 import { normalizeGamePriority } from '../core/utils/game-priority.util';
+import { normalizeGameCopies } from '../core/data/game-copies';
 
 const LEGACY_PRIMARY_COLOR_STORAGE_KEY = 'game-shelf-primary-color';
 
@@ -190,6 +198,7 @@ interface ParsedGameImportRow {
   status: GameStatus | null;
   rating: GameRating | null;
   priority: GamePriority | null;
+  copies: GameCopy[];
   customTitle: string | null;
   customPlatform: { name: string; igdbId: number } | null;
   customCoverUrl: string | null;
@@ -365,6 +374,7 @@ export class SettingsPage {
   private readonly debugLogService = inject(DebugLogService);
   private readonly clientWriteAuthService = inject(ClientWriteAuthService);
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
+  private readonly copySettingsService = inject(CopySettingsService);
   private readonly seriesService = inject(SeriesService);
   private readonly notificationService = inject(NotificationService);
   private readonly timePreferenceService = inject(TimePreferenceService);
@@ -403,6 +413,7 @@ export class SettingsPage {
       server,
       heart,
       gameController,
+      albums,
     });
   }
 
@@ -1050,6 +1061,10 @@ export class SettingsPage {
     void this.router.navigateByUrl('/admin/discovery-matches');
   }
 
+  openCopySettings(): void {
+    void this.router.navigateByUrl('/settings/copies');
+  }
+
   openIgnoredRecommendations(): void {
     void this.router.navigateByUrl('/settings/ignored-recommendations');
   }
@@ -1571,6 +1586,16 @@ export class SettingsPage {
               gameRow.priority
             );
             gamePrioritiesApplied += 1;
+          }
+
+          for (const copy of gameRow.copies) {
+            await this.gameShelfService.setGameCopy(
+              gameRow.catalog.igdbGameId,
+              platformIgdbId,
+              copy.locationId,
+              true,
+              copy.addedAt
+            );
           }
 
           if (gameRow.notes !== null) {
@@ -2614,6 +2639,7 @@ export class SettingsPage {
         status: '',
         rating: '',
         priority: '',
+        copies: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -2668,6 +2694,7 @@ export class SettingsPage {
         status: '',
         rating: '',
         priority: '',
+        copies: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -2722,6 +2749,7 @@ export class SettingsPage {
         status: '',
         rating: '',
         priority: '',
+        copies: '',
         developers: '',
         franchises: '',
         genres: '',
@@ -3141,6 +3169,14 @@ export class SettingsPage {
       releaseYear: parseOptionalNumber(record.releaseYear),
     };
 
+    // Lenient like the other list columns: a bad cell imports no copies rather than failing.
+    let copiesValue: unknown = null;
+    try {
+      copiesValue = record.copies.trim() ? JSON.parse(record.copies) : null;
+    } catch {
+      copiesValue = null;
+    }
+    const copies = normalizeGameCopies(copiesValue);
     const tagNames = parseStringArray(record.tags);
     const tagIds = parsePositiveIntegerArray(record.gameTagIds);
     const notes = this.normalizeImportedNotes(record.notes);
@@ -3166,6 +3202,7 @@ export class SettingsPage {
         status,
         rating,
         priority,
+        copies,
         customTitle,
         customPlatform,
         customCoverUrl,
@@ -3303,6 +3340,7 @@ export class SettingsPage {
       status: getValue('status'),
       rating: getValue('rating'),
       priority: getValue('priority'),
+      copies: getValue('copies'),
       developers: getValue('developers'),
       franchises: getValue('franchises'),
       genres: getValue('genres'),
@@ -3501,6 +3539,18 @@ export class SettingsPage {
         this.wishlistReleaseDateDisplay = normalizedValue;
 
         this.queueSettingUpsert(row.key, normalizedValue);
+      }
+
+      if (row.key === COPY_LOCATIONS_STORAGE_KEY) {
+        this.copySettingsService.refreshFromStorage();
+        this.copySettingsService.setLocations(this.copySettingsService.getLocations());
+      }
+
+      if (row.key === COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY) {
+        this.copySettingsService.refreshFromStorage();
+        this.copySettingsService.setManualOnlyPlatformIds(
+          this.copySettingsService.getManualOnlyPlatformIds()
+        );
       }
 
       if (row.key === RECOMMENDATION_IGNORED_STORAGE_KEY) {

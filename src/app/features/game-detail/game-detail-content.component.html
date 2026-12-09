@@ -388,6 +388,9 @@
             </ion-label>
           </ion-item>
         </ion-list>
+        @if (copiesGame; as copiesGameValue) {
+          <app-game-copies-section [game]="copiesGameValue"></app-game-copies-section>
+        }
         <app-game-series-section
           [igdbGameId]="game.igdbGameId"
           [collectionIds]="game.collectionIds"

@@ -69,6 +69,7 @@ import { DetailMediaSlideComponent } from './detail-media-slide.component';
 import { toDetailMediaRenderUrl } from './detail-media-url.utils';
 import { isDataOrBlobUrl } from '../../core/utils/image-url.utils';
 import { GameSeriesSectionComponent } from '../../series/game-series-section.component';
+import { GameCopiesSectionComponent } from './game-copies-section.component';
 
 type DetailContext = 'library' | 'explore';
 type DetailGame = GameCatalogResult | GameEntry;
@@ -113,6 +114,7 @@ const NO_PRIORITY_VALUE = 'none';
     IonIcon,
     IonToolbar,
     GameSeriesSectionComponent,
+    GameCopiesSectionComponent,
   ],
 })
 export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnDestroy {
@@ -410,6 +412,14 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
 
   get showLibrarySections(): boolean {
     return this.context === 'library';
+  }
+
+  /** The game for the Copies section: Collection games in the library only. */
+  get copiesGame(): GameEntry | null {
+    const entry = this.game as Partial<GameEntry>;
+    return this.showLibrarySections && entry.listType === 'collection'
+      ? (this.game as GameEntry)
+      : null;
   }
 
   get shouldEnableMetadataFilterLinks(): boolean {

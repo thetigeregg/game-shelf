@@ -336,6 +336,7 @@ describe('settings-import-export.utils', () => {
         mobyScore: 8.6,
         mobygamesGameId: 4501,
         priority: 'high',
+        copies: [{ locationId: 'psp', addedAt: '2025-01-02T00:00:00.000Z' }],
         metacriticScore: null,
         metacriticUrl: null,
       },
@@ -351,6 +352,11 @@ describe('settings-import-export.utils', () => {
     expect(gameLine).toContain(',mobygames,8.6,4501,');
     expect(gameLine.split(',')).toContain('high');
     expect(REQUIRED_CSV_HEADERS).not.toContain('priority');
+    expect(headerLine).toContain('copies');
+    expect(REQUIRED_CSV_HEADERS).not.toContain('copies');
+    expect(gameLine).toContain(
+      '"[{""locationId"":""psp"",""addedAt"":""2025-01-02T00:00:00.000Z""}]"'
+    );
     expect(gameLine).toContain('2025-08-05T00:00:00.000Z');
     expect(gameLine).toContain('Favorites');
     expect(gameLine).toContain('[1]');

@@ -159,6 +159,26 @@ export async function syncLaunchboxSourceCopies(
   return patched;
 }
 
+/**
+ * Appends a sync event with the current payload of every game that has LaunchBox copies, without
+ * changing any game. Builds before the app understood `sourceCopies` dropped the field from the
+ * events they pulled, and the scan only writes a game again when its copies change, so upgraded
+ * devices would never receive them. Run once after every device runs a build with the Copies
+ * section. Returns the number of events appended.
+ */
+export async function resendLaunchboxSourceCopies(pool: Pool): Promise<number> {
+  const result = await pool.query(
+    `
+    INSERT INTO sync_events (entity_type, entity_key, operation, payload, server_timestamp)
+    SELECT 'game', igdb_game_id || '::' || platform_igdb_id::text, 'upsert', payload, NOW()
+    FROM games
+    WHERE jsonb_typeof(payload -> 'sourceCopies') = 'array'
+    ORDER BY igdb_game_id, platform_igdb_id
+    `
+  );
+  return result.rowCount ?? 0;
+}
+
 /** JSON with sorted object keys: jsonb doesn't keep key order, so plain stringify can't compare. */
 export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>

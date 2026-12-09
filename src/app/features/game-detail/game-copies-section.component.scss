@@ -1,0 +1,112 @@
+:host {
+  display: block;
+}
+
+// Same look as the Series section and game detail's cards (colors come from game detail).
+.game-copies {
+  padding-top: 20px;
+}
+
+.game-copies-title {
+  margin: 0 20px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.game-copies-card {
+  margin: 8px 16px 0;
+  overflow: hidden;
+  border: 1px solid var(--detail-border);
+  border-radius: 16px;
+  background: var(--detail-surface);
+}
+
+.game-copies-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.game-copies-chip,
+.game-copies-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  border-radius: 16px;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.game-copies-chip {
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--detail-border);
+  color: var(--ion-text-color);
+}
+
+.game-copies-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ion-color-medium);
+  cursor: pointer;
+}
+
+.game-copies-add {
+  padding: 0 12px 0 8px;
+  border: 1px dashed rgba(var(--ion-text-color-rgb, 0, 0, 0), 0.3);
+  background: transparent;
+  color: var(--ion-text-color);
+  cursor: pointer;
+}
+
+.game-copies-list {
+  padding: 0;
+  background: transparent;
+  border-top: 1px solid var(--detail-border);
+}
+
+.game-copies-chips:not(:empty) + .game-copies-empty {
+  padding-top: 0;
+}
+
+.game-copies-chips:empty + .game-copies-list {
+  border-top: none;
+}
+
+.game-copies-list ion-item {
+  --background: transparent;
+  --border-color: var(--detail-border);
+}
+
+.game-copies-label p {
+  white-space: normal;
+}
+
+.game-copies-not-counted .game-copies-label {
+  opacity: 0.55;
+}
+
+.game-copies-note {
+  font-style: italic;
+}
+
+.game-copies-empty {
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--ion-color-medium);
+  font-size: 0.875rem;
+}

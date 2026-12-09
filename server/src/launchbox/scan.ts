@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import {
+  findHiddenPlaylistDiscIds,
   launchboxMatchPairKey,
   matchLaunchboxEntries,
   type LaunchboxMatchCandidate,
@@ -86,6 +87,7 @@ interface StoredEntryRow {
   application_path: string;
   path_kind: LaunchboxPathKind;
   file_exists: boolean | null;
+  hidden: boolean;
 }
 
 interface StoredMatchRow {
@@ -122,6 +124,7 @@ interface SnapshotEntry {
   platformIgdbIds: number[];
   pathKind: LaunchboxPathKind;
   fileExists: boolean | null;
+  hidden: boolean;
 }
 
 interface ScannedEntry extends LaunchboxXmlEntry {
@@ -256,15 +259,18 @@ export async function runLaunchboxScan(
 async function matchSnapshot(pool: Queryable, entries: readonly SnapshotEntry[]) {
   const games = await loadCollectionGames(pool);
   const decisions = await loadManualDecisions(pool);
+  const playlistDiscIds = findHiddenPlaylistDiscIds(entries);
   const candidates = matchLaunchboxEntries(
     games,
-    entries.map((entry) => ({
-      id: entry.id,
-      title: entry.title,
-      alternateNames: entry.alternateNames,
-      applicationPath: entry.applicationPath,
-      platformIgdbIds: entry.platformIgdbIds,
-    })),
+    entries
+      .filter((entry) => !playlistDiscIds.has(entry.id))
+      .map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        alternateNames: entry.alternateNames,
+        applicationPath: entry.applicationPath,
+        platformIgdbIds: entry.platformIgdbIds,
+      })),
     { rejectedPairs: decisions.rejectedPairs }
   ).filter(
     (candidate) =>
@@ -613,7 +619,7 @@ async function loadCollectionGames(pool: Queryable): Promise<MatchableGame[]> {
 async function loadStoredEntries(pool: Queryable): Promise<SnapshotEntry[]> {
   const result = await pool.query<StoredEntryRow>(
     `SELECT launchbox_game_id, title, alternate_names, platform_igdb_ids, application_path,
-            path_kind, file_exists
+            path_kind, file_exists, hidden
      FROM launchbox_entries WHERE removed_at IS NULL`
   );
   return result.rows.map((row) => ({
@@ -624,6 +630,7 @@ async function loadStoredEntries(pool: Queryable): Promise<SnapshotEntry[]> {
     platformIgdbIds: row.platform_igdb_ids,
     pathKind: row.path_kind,
     fileExists: row.file_exists,
+    hidden: row.hidden,
   }));
 }
 

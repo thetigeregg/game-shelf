@@ -436,6 +436,7 @@ void test('runLaunchboxScan rematches the stored snapshot when the files are unc
       application_path: '',
       path_kind: 'nas',
       file_exists: false,
+      hidden: false,
     },
   ];
   // A game added to the Collection since the last full scan gets matched without new XML.
@@ -470,6 +471,48 @@ void test('runLaunchboxScan rematches the stored snapshot when the files are unc
   const again = await runLaunchboxScan(unchanged as unknown as Pool, options);
   assert.equal(again.matchesChanged, false);
   assert.equal(unchanged.sqlMatching(/DELETE FROM launchbox_matches/).length, 0);
+});
+
+void test('runLaunchboxScan leaves hidden discs of a visible playlist out of matching', async () => {
+  const { options } = await makeFixture();
+  const first = new FakePool();
+  await runLaunchboxScan(first as unknown as Pool, options);
+  const fingerprint = String(first.sqlMatching(/'success'/)[0].params[1]);
+
+  const pool = new FakePool();
+  pool.state = {
+    files_fingerprint: fingerprint,
+    last_full_scan_at: new Date('2026-12-08T06:00:00Z'),
+    active_entry_count: 3,
+  };
+  const stored = (id: string, title: string, file: string, hidden: boolean) => ({
+    launchbox_game_id: id,
+    title,
+    alternate_names: [],
+    platform_igdb_ids: [19],
+    application_path: `\\\\nas\\Games\\roms\\snes\\Brain Lord\\${file}`,
+    path_kind: 'nas',
+    file_exists: true,
+    hidden,
+  });
+  pool.storedEntries = [
+    stored('playlist', 'Brain Lord', 'Brain Lord.m3u', false),
+    stored('disc-1', 'Brain Lord (Disc 1)', 'Brain Lord (Disc 1).chd', true),
+    stored('disc-2', 'Brain Lord', 'Brain Lord (Disc 2).chd', true),
+  ];
+  pool.games = collectionGames();
+
+  await runLaunchboxScan(pool as unknown as Pool, options);
+  const [matchInsert] = pool.sqlMatching(/INSERT INTO launchbox_matches/);
+  const matches = JSON.parse(String(matchInsert.params[0])) as Array<Record<string, unknown>>;
+  assert.deepEqual(
+    matches.map((row) => row['launchbox_game_id']),
+    ['playlist']
+  );
+  assert.match(
+    pool.sqlMatching(/FROM launchbox_entries WHERE removed_at IS NULL/)[0].sql,
+    /hidden/
+  );
 });
 
 void test('confirmed matches are not duplicated and only count while the game and entry exist', async () => {

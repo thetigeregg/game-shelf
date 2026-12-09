@@ -212,6 +212,68 @@ export function stripEditionSuffix(normalized: string): string {
   }
 }
 
+/** Folder part of a Windows or POSIX path, lowercased (Windows paths ignore case). */
+function folderKeyOf(applicationPath: string): string {
+  const trimmed = applicationPath.trim();
+  if (!trimmed || URI_SCHEME_PATTERN.test(trimmed)) {
+    return '';
+  }
+  const slash = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
+  return slash > 0 ? trimmed.slice(0, slash).toLowerCase() : '';
+}
+
+/**
+ * File name without extension or disc marker, lowercased: "Xenogears (USA) (Disc 2).chd" and
+ * "Xenogears (USA).m3u" both give "xenogears (usa)".
+ */
+function playlistStemOf(applicationPath: string): string {
+  return fileNameOf(applicationPath)
+    .replace(/\.[^.]*$/, '')
+    .replace(/\s*[([]\s*(?:disc|disk|cd|side)\s*[\w]+(?:\s*of\s*\d+)?\s*[)\]]/gi, '')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Ids of hidden entries that are discs of a multi-disc game: hidden, in the same folder as a
+ * visible `.m3u` entry on the same platforms, with the same file name once the disc marker is
+ * removed (so other hidden games in a shared folder still count). The user launches the playlist
+ * and hides each disc, so the discs are not copies of their own and are left out of matching.
+ */
+export function findHiddenPlaylistDiscIds(
+  entries: readonly {
+    id: string;
+    applicationPath: string;
+    platformIgdbIds: readonly number[];
+    hidden: boolean;
+  }[]
+): Set<string> {
+  const keyOf = (entry: (typeof entries)[number]): string => {
+    const folder = folderKeyOf(entry.applicationPath);
+    const stem = playlistStemOf(entry.applicationPath);
+    return folder && stem
+      ? `${[...entry.platformIgdbIds].sort((a, b) => a - b).join(',')}|${folder}|${stem}`
+      : '';
+  };
+  const playlistFolders = new Set(
+    entries
+      .filter((entry) => !entry.hidden && /\.m3u8?$/i.test(entry.applicationPath.trim()))
+      .map(keyOf)
+      .filter(Boolean)
+  );
+  return new Set(
+    entries
+      .filter((entry) => {
+        if (!entry.hidden) {
+          return false;
+        }
+        const key = keyOf(entry);
+        return key !== '' && playlistFolders.has(key);
+      })
+      .map((entry) => entry.id)
+  );
+}
+
 function fileNameOf(applicationPath: string): string {
   const trimmed = applicationPath.trim();
   if (!trimmed || URI_SCHEME_PATTERN.test(trimmed)) {

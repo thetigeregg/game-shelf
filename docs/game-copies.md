@@ -48,6 +48,7 @@ A game has a copy when it has at least one manual copy, or at least one automati
 | LaunchBox storefront entry, installed or only owned  | Yes     |
 | LaunchBox entry in a PC emulator (can't be verified) | Yes     |
 | LaunchBox entry marked hidden in LaunchBox           | Yes     |
+| Hidden disc of a multi-disc game (see below)         | No      |
 | LaunchBox entry whose NAS file is missing            | No      |
 | Any automatic copy on a manual-only platform         | No      |
 
@@ -165,7 +166,7 @@ The LaunchBox folder is backed up to the NAS with Syncthing. Game Shelf reads th
 | `ApplicationPath`                                       | File-existence check, `__pid-N` platform hint, file-name match fallback.                                        |
 | `InstallationState`                                     | `Installed`, `NotInstalled`, `Unknown`, `NeedsUpdating`: used for storefront games.                             |
 | `Source`                                                | Storefront name for imported games (Steam, GOG, Amazon Games, …). Used as the copy label.                       |
-| `Hide`                                                  | Stored for the review UI. Hidden entries still count as copies.                                                 |
+| `Hide`                                                  | Stored for the review UI. Hidden entries still count as copies, except hidden playlist discs (not matched).     |
 | `Broken`                                                | Stored only. Set manually by the user to mean "emulator runs this poorly". It is **not** a missing-file signal. |
 | `PlayCount`, `PlayTime`, `LastPlayedDate`               | Stored for a possible later phase (not displayed in v1).                                                        |
 
@@ -422,7 +423,7 @@ LaunchBox data sizes: the whole `Data` folder is about 21 MB, and a full parse t
 
 - Game Boy and Game Boy Color are separate platforms. So are TurboGrafx-16 and TurboGrafx-CD.
 - Storefront games count as copies whether installed or only owned.
-- Hidden LaunchBox entries count as copies.
+- Hidden LaunchBox entries count as copies, except hidden discs of a multi-disc game: a hidden entry in the same folder as a visible `.m3u` (or `.m3u8`) entry on the same platform is left out of matching. The user launches the playlist and hides each disc.
 - PS Vita, 3DS, PSP, and DS are manual-only platforms: only a copy on the real hardware counts.
 - Physical and digital copies are not distinguished.
 - No other automatic sources (such as PSN) are planned.

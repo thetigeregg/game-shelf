@@ -212,6 +212,52 @@ export function stripEditionSuffix(normalized: string): string {
   }
 }
 
+/** Folder part of a Windows or POSIX path, lowercased (Windows paths ignore case). */
+function folderKeyOf(applicationPath: string): string {
+  const trimmed = applicationPath.trim();
+  if (!trimmed || URI_SCHEME_PATTERN.test(trimmed)) {
+    return '';
+  }
+  const slash = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
+  return slash > 0 ? trimmed.slice(0, slash).toLowerCase() : '';
+}
+
+/**
+ * Ids of hidden entries that are discs of a multi-disc game: hidden, and in the same folder as a
+ * visible `.m3u` entry on the same platforms. The user launches the playlist and hides each
+ * disc, so the discs are not copies of their own and are left out of matching.
+ */
+export function findHiddenPlaylistDiscIds(
+  entries: readonly {
+    id: string;
+    applicationPath: string;
+    platformIgdbIds: readonly number[];
+    hidden: boolean;
+  }[]
+): Set<string> {
+  const keyOf = (entry: (typeof entries)[number]): string => {
+    const folder = folderKeyOf(entry.applicationPath);
+    return folder ? `${[...entry.platformIgdbIds].sort((a, b) => a - b).join(',')}|${folder}` : '';
+  };
+  const playlistFolders = new Set(
+    entries
+      .filter((entry) => !entry.hidden && /\.m3u8?$/i.test(entry.applicationPath.trim()))
+      .map(keyOf)
+      .filter(Boolean)
+  );
+  return new Set(
+    entries
+      .filter((entry) => {
+        if (!entry.hidden) {
+          return false;
+        }
+        const key = keyOf(entry);
+        return key !== '' && playlistFolders.has(key);
+      })
+      .map((entry) => entry.id)
+  );
+}
+
 function fileNameOf(applicationPath: string): string {
   const trimmed = applicationPath.trim();
   if (!trimmed || URI_SCHEME_PATTERN.test(trimmed)) {

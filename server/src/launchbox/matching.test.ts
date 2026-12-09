@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   compactMatchTitle,
+  findHiddenPlaylistDiscIds,
   launchboxMatchPairKey,
   matchLaunchboxEntries,
   normalizeMatchTitle,
@@ -268,5 +269,49 @@ void test('a lone-X review claim does not hide a real edition match', () => {
   assert.deepEqual(
     results.map((r) => [r.launchboxGameId, r.tier]),
     [['ffxi', 'strong']]
+  );
+});
+
+void test('findHiddenPlaylistDiscIds skips hidden discs next to a visible playlist only', () => {
+  const folder = '\\\\nas\\Games\\roms\\psx\\Xenogears';
+  const disc = (
+    id: string,
+    path: string,
+    extra: { hidden?: boolean; platformIgdbIds?: number[] } = {}
+  ) => ({
+    id,
+    applicationPath: path,
+    platformIgdbIds: extra.platformIgdbIds ?? [7],
+    hidden: extra.hidden ?? true,
+  });
+  const ids = findHiddenPlaylistDiscIds([
+    disc('m3u', `${folder}\\Xenogears (USA).m3u`, { hidden: false }),
+    disc('d1', `${folder}\\Xenogears (USA) (Disc 1).chd`),
+    // Windows paths ignore case.
+    disc('d2', `${folder.toUpperCase()}\\Xenogears (USA) (Disc 2).chd`),
+    // Visible discs, other folders, other platforms and hidden games elsewhere still count.
+    disc('visible', `${folder}\\Xenogears (USA) (Disc 1).cue`, { hidden: false }),
+    disc('elsewhere', '\\\\nas\\Games\\roms\\psx\\Other\\Other.chd'),
+    disc('saturn', `${folder}\\Xenogears.chd`, { platformIgdbIds: [32] }),
+    disc('no-path', ''),
+  ]);
+  assert.deepEqual([...ids].sort(), ['d1', 'd2']);
+
+  // A hidden playlist doesn't hide its discs, and no playlist means nothing is skipped.
+  assert.equal(
+    findHiddenPlaylistDiscIds([
+      disc('m3u', `${folder}\\Xenogears (USA).m3u`),
+      disc('d1', `${folder}\\Xenogears (USA) (Disc 1).chd`),
+    ]).size,
+    0
+  );
+  assert.deepEqual(
+    [
+      ...findHiddenPlaylistDiscIds([
+        disc('m3u8', '/data/roms/psx/X/X.M3U8', { hidden: false }),
+        disc('d1', '/data/roms/psx/X/X (Disc 1).chd'),
+      ]),
+    ],
+    ['d1']
   );
 });

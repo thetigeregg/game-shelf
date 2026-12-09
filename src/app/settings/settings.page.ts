@@ -142,6 +142,11 @@ import {
   RecommendationIgnoreService,
 } from '../core/services/recommendation-ignore.service';
 import {
+  COPY_LOCATIONS_STORAGE_KEY,
+  COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY,
+  CopySettingsService,
+} from '../core/services/copy-settings.service';
+import {
   SERIES_LIST_ORDER_STORAGE_KEY,
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
@@ -177,6 +182,7 @@ import {
   server,
   heart,
   gameController,
+  albums,
 } from 'ionicons/icons';
 import { normalizeGamePriority } from '../core/utils/game-priority.util';
 
@@ -365,6 +371,7 @@ export class SettingsPage {
   private readonly debugLogService = inject(DebugLogService);
   private readonly clientWriteAuthService = inject(ClientWriteAuthService);
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
+  private readonly copySettingsService = inject(CopySettingsService);
   private readonly seriesService = inject(SeriesService);
   private readonly notificationService = inject(NotificationService);
   private readonly timePreferenceService = inject(TimePreferenceService);
@@ -403,6 +410,7 @@ export class SettingsPage {
       server,
       heart,
       gameController,
+      albums,
     });
   }
 
@@ -1048,6 +1056,10 @@ export class SettingsPage {
 
   openAdminDiscoveryMatches(): void {
     void this.router.navigateByUrl('/admin/discovery-matches');
+  }
+
+  openCopySettings(): void {
+    void this.router.navigateByUrl('/settings/copies');
   }
 
   openIgnoredRecommendations(): void {
@@ -3501,6 +3513,18 @@ export class SettingsPage {
         this.wishlistReleaseDateDisplay = normalizedValue;
 
         this.queueSettingUpsert(row.key, normalizedValue);
+      }
+
+      if (row.key === COPY_LOCATIONS_STORAGE_KEY) {
+        this.copySettingsService.refreshFromStorage();
+        this.copySettingsService.setLocations(this.copySettingsService.getLocations());
+      }
+
+      if (row.key === COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY) {
+        this.copySettingsService.refreshFromStorage();
+        this.copySettingsService.setManualOnlyPlatformIds(
+          this.copySettingsService.getManualOnlyPlatformIds()
+        );
       }
 
       if (row.key === RECOMMENDATION_IGNORED_STORAGE_KEY) {

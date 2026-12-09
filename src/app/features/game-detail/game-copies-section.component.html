@@ -1,0 +1,63 @@
+<section class="game-copies" aria-label="Copies">
+  <h2 class="game-copies-title">Copies</h2>
+  <div class="game-copies-card">
+    <div class="game-copies-chips">
+      @for (chip of manualChips; track chip.locationId) {
+        <span class="game-copies-chip">
+          {{ chip.name }}
+          <button
+            type="button"
+            class="game-copies-chip-remove"
+            [disabled]="busy"
+            [attr.aria-label]="'Remove copy on ' + chip.name"
+            (click)="removeCopy(chip)"
+          >
+            <ion-icon name="close" aria-hidden="true"></ion-icon>
+          </button>
+        </span>
+      }
+      @if (canAddCopy) {
+        <button type="button" class="game-copies-add" [disabled]="busy" (click)="addCopy()">
+          <ion-icon name="add" aria-hidden="true"></ion-icon>
+          Add copy
+        </button>
+      }
+    </div>
+
+    @if (sourceRows.length > 0) {
+      <ion-list class="game-copies-list" lines="full">
+        @for (row of sourceRows; track row.copy.entryId) {
+          <ion-item [class.game-copies-not-counted]="!row.counted">
+            <ion-label class="game-copies-label">
+              <h3>{{ row.copy.title }}</h3>
+              <p>{{ row.description }}</p>
+              @if (!row.counted) {
+                <p class="game-copies-note">
+                  {{
+                    manualOnly
+                      ? 'Not counted: only copies on your devices count for this platform'
+                      : 'Not counted: the file is missing'
+                  }}
+                </p>
+              }
+            </ion-label>
+            <ion-button
+              slot="end"
+              fill="clear"
+              size="small"
+              color="medium"
+              [disabled]="busy"
+              (click)="rejectSourceCopy(row)"
+            >
+              Not this copy
+            </ion-button>
+          </ion-item>
+        }
+      </ion-list>
+    }
+
+    @if (isEmpty) {
+      <p class="game-copies-empty">No known copy.</p>
+    }
+  </div>
+</section>

@@ -62,6 +62,16 @@ export interface GameRepository {
     platformIgdbId: number,
     notes: string | null
   ): Promise<GameEntry | undefined>;
+  /**
+   * Adds (`present: true`) or removes the manual copy at a location. Resolves to the game as
+   * stored afterwards, or undefined if it no longer exists.
+   */
+  setGameCopy(
+    igdbGameId: string,
+    platformIgdbId: number,
+    locationId: string,
+    present: boolean
+  ): Promise<GameEntry | undefined>;
   setGameCustomCover(
     igdbGameId: string,
     platformIgdbId: number,

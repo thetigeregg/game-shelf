@@ -45,6 +45,7 @@ describe('GameShelfService', () => {
       setGameTags: vi.fn(),
       updateGameTags: vi.fn(),
       setGameNotes: vi.fn(),
+      setGameCopy: vi.fn(),
       setGameCustomCover: vi.fn(),
       promoteLegacyCoverToCustomCover: vi.fn(),
       setGameCustomMetadata: vi.fn(),
@@ -3282,6 +3283,7 @@ describe('GameShelfService', () => {
       status: 'playing',
       rating: 4,
       notes: 'remember to try hard mode',
+      copies: [{ locationId: 'nintendo-switch', addedAt: '2026-03-01T00:00:00.000Z' }],
       listType: 'collection',
       enteredCollectionAt: '2026-02-01T00:00:00.000Z',
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -3335,6 +3337,14 @@ describe('GameShelfService', () => {
       tagIds: [1, 2],
       notes: 'remember to try hard mode',
     });
+    repository.setGameCopy.mockResolvedValue({
+      ...upserted,
+      status: 'playing',
+      rating: 4,
+      tagIds: [1, 2],
+      notes: 'remember to try hard mode',
+      copies: [{ locationId: 'nintendo-switch', addedAt: '2026-12-09T00:00:00.000Z' }],
+    });
     repository.listTags.mockResolvedValue([
       { id: 1, name: 'Backlog', color: '#111111', createdAt: 'x', updatedAt: 'x' },
       { id: 2, name: 'Favorite', color: '#222222', createdAt: 'x', updatedAt: 'x' },
@@ -3368,8 +3378,10 @@ describe('GameShelfService', () => {
     expect(repository.setGameRating).toHaveBeenCalledWith('456', 130, 4);
     expect(repository.setGameTags).toHaveBeenCalledWith('456', 130, [1, 2]);
     expect(repository.setGameNotes).toHaveBeenCalledWith('456', 130, 'remember to try hard mode');
+    expect(repository.setGameCopy).toHaveBeenCalledWith('456', 130, 'nintendo-switch', true);
     expect(result.tags?.map((tag) => tag.name)).toEqual(['Backlog', 'Favorite']);
     expect(result.notes).toBe('remember to try hard mode');
+    expect(result.copies?.map((copy) => copy.locationId)).toEqual(['nintendo-switch']);
   });
 
   it('does not remove entry during rematch when identity is unchanged', async () => {
@@ -3527,6 +3539,13 @@ describe('GameShelfService', () => {
     const statused = await service.setGameStatus('123', 130, 'playing');
     const rated = await service.setGameRating('123', 130, 3.5);
     const noted = await service.setGameNotes('123', 130, 'checkpoint before boss');
+    repository.setGameCopy.mockResolvedValue({
+      ...base,
+      copies: [{ locationId: 'ps-vita', addedAt: '2026-12-09T00:00:00.000Z' }],
+    });
+    const copied = await service.setGameCopy('123', 130, 'ps-vita', true);
+    expect(repository.setGameCopy).toHaveBeenCalledWith('123', 130, 'ps-vita', true);
+    expect(copied.copies?.map((copy) => copy.locationId)).toEqual(['ps-vita']);
 
     expect(tagged.tags?.map((tag) => tag.name)).toEqual(['Backlog', 'Co-op']);
     expect(statused.status).toBe('playing');
@@ -3569,6 +3588,10 @@ describe('GameShelfService', () => {
       'Game entry no longer exists.'
     );
     await expect(service.setGameNotes('123', 130, 'a note')).rejects.toThrow(
+      'Game entry no longer exists.'
+    );
+    repository.setGameCopy.mockResolvedValue(undefined);
+    await expect(service.setGameCopy('123', 130, 'ps-vita', true)).rejects.toThrow(
       'Game entry no longer exists.'
     );
   });

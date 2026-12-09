@@ -39,6 +39,7 @@ import { HtmlSanitizerService } from '../security/html-sanitizer.service';
 import { normalizeGameScreenshots, normalizeGameVideos } from '../utils/game-media-normalization';
 import { buildOutboxEntry, generateOperationId } from './outbox-entry.util';
 import { isTasFeatureEnabled } from '../config/runtime-config';
+import { normalizeGameCopies } from './game-copies';
 
 @Injectable({ providedIn: 'root' })
 export class LocalGameRepository implements GameRepository {
@@ -651,6 +652,40 @@ export class LocalGameRepository implements GameRepository {
       this.engine.putGame(updated).then(() => this.queueGameUpsert(updated))
     );
     return updated;
+  }
+
+  async setGameCopy(
+    igdbGameId: string,
+    platformIgdbId: number,
+    locationId: string,
+    present: boolean
+  ): Promise<GameEntry | undefined> {
+    // Read and write in one transaction, so a sync pull can't change the copies in between.
+    return this.withOutboxTransaction(['games'], async () => {
+      const existing = await this.exists(igdbGameId, platformIgdbId);
+
+      if (existing?.id === undefined) {
+        return undefined;
+      }
+
+      const current = normalizeGameCopies(existing.copies);
+      const hasCopy = current.some((copy) => copy.locationId === locationId);
+
+      if (hasCopy === present) {
+        return existing;
+      }
+
+      const updated: GameEntry = {
+        ...existing,
+        copies: present
+          ? [...current, { locationId, addedAt: new Date().toISOString() }]
+          : current.filter((copy) => copy.locationId !== locationId),
+        updatedAt: new Date().toISOString(),
+      };
+      await this.engine.putGame(updated);
+      await this.queueGameUpsert(updated);
+      return updated;
+    });
   }
 
   async setGameCustomCover(

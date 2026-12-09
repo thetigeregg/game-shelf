@@ -62,6 +62,7 @@ vi.mock('ionicons/icons', () => ({
   server: {},
   heart: {},
   gameController: {},
+  albums: {},
 }));
 
 const { nativeExportLogsSpy, nativeClearLogsSpy } = vi.hoisted(() => ({
@@ -117,6 +118,10 @@ import {
   WISHLIST_RELEASE_DATE_DISPLAY_STORAGE_KEY,
 } from '../core/services/game-row-release-date-display.service';
 import { RECOMMENDATION_IGNORED_STORAGE_KEY } from '../core/services/recommendation-ignore.service';
+import {
+  COPY_LOCATIONS_STORAGE_KEY,
+  COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY,
+} from '../core/services/copy-settings.service';
 import {
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
@@ -1290,6 +1295,38 @@ describe('SettingsPage CSV review fields', () => {
         value: '33',
       },
     });
+  });
+
+  it('normalizes imported copy settings before persisting and syncing', async () => {
+    const page = createPage();
+
+    await page['applyImportedSettings']([
+      {
+        kind: 'setting',
+        key: COPY_LOCATIONS_STORAGE_KEY,
+        value: JSON.stringify([
+          { id: 'shelf', name: ' Shelf ', kind: 'other', platformIgdbIds: [7, 7] },
+          { id: 'shelf', name: 'Duplicate' },
+        ]),
+      },
+      { kind: 'setting', key: COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY, value: '[46, 46, -1]' },
+    ]);
+
+    const locations = '[{"id":"shelf","name":"Shelf","kind":"other","platformIgdbIds":[7]}]';
+    expect(localStorage.getItem(COPY_LOCATIONS_STORAGE_KEY)).toBe(locations);
+    expect(localStorage.getItem(COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY)).toBe('[46]');
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: COPY_LOCATIONS_STORAGE_KEY, value: locations },
+    });
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY, value: '[46]' },
+    });
+    localStorage.removeItem(COPY_LOCATIONS_STORAGE_KEY);
+    localStorage.removeItem(COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY);
   });
 
   it('normalizes imported ignored recommendations before persisting and syncing', async () => {

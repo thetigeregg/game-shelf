@@ -1,6 +1,6 @@
 # Game Copies (Design)
 
-Status: phase 1 (LaunchBox ingestion and matching) shipped; phase 2 server side in progress.
+Status: phase 1 (LaunchBox ingestion and matching) and the phase 2 server side shipped; phase 2 app side in progress.
 
 ## Goal
 
@@ -89,6 +89,7 @@ interface SourceCopy {
 ```
 
 - "Has a copy" is derived on the client from these two fields. It isn't stored.
+- `copies` is merged like `priority`: the sync upsert keeps the stored `copies` underneath the incoming payload, so a device on an older build that omits the field can't clear it, and a pull without the field keeps the local list. Removing every copy pushes `[]`.
 - `sourceCopies` is written through `applyGamePayloadPatch`, which also writes the `sync_events` row.
 - **Server-owned guard:** the sync upsert in `server/src/sync.ts` always keeps the server's `sourceCopies` and ignores the value a client sends: it's dropped from a new game's payload and the stored value wins on update. Otherwise a device pushing a stale payload would overwrite or clear it. This is stricter than the existing `compatStatus` rule, which keeps the server value only when the client sends `null`.
 - Each Collection game gets one `SourceCopy` per active `auto` or `confirmed` match, or `null` when it has none. A game a device moves out of the Collection has its `sourceCopies` cleared to `null` by the sync push itself. A game added to the Collection (or deleted and re-added, which also deletes its decisions) gets its copies on the next scan, within `LAUNCHBOX_SCAN_INTERVAL_MINUTES`.
@@ -122,9 +123,9 @@ interface CopyLocation {
 - **Game list filter:** "Has a copy", "No known copy", and a filter per location (manual locations plus LaunchBox, storefronts, and PC emulators). Modeled on the compatibility filter in `game-list-filtering.ts`.
 - **Bulk actions:** in multi-select, "Add copy at…" and "Remove copy at…", reusing the bulk-tag modal pattern. This is the practical way to mark a whole Vita or 3DS library at once.
 - **Settings:**
-  - manage copy locations and manual-only platforms
+  - Settings → Data → Copies (`/settings/copies`) manages copy locations (add, rename, platforms, delete) and manual-only platforms
   - open the validation and review page, structured like `/admin/discovery-matches`: source health and staleness, the validation lists, and LaunchBox match review
-- The feature is hidden behind a runtime feature flag until the server side is verified.
+- No runtime feature flag: the server side shipped first and was verified in production, and the UI is reviewed in the dev server before merging.
 
 ### Validation lists
 

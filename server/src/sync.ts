@@ -237,8 +237,9 @@ async function applyGameOperation(
     existingPayloadResult.rows[0]?.payload
   );
 
-  // priority is merged in underneath the incoming payload rather than with COALESCE, which
-  // would write a null when neither side has the key: clients push that back as a clear.
+  // priority and copies (manual copies) are merged in underneath the incoming payload rather
+  // than with COALESCE, which would write a null when neither side has the key: clients push
+  // that back as a clear. A device on an older build omits them, so the stored value stays.
   // sourceCopies is server-owned (written only by the LaunchBox scan): the client's value is
   // dropped on insert and the stored one wins on update, so a stale device can't clear it. A game
   // the push moves out of the Collection has it cleared, as the scan would. A game added to the
@@ -252,6 +253,10 @@ async function applyGameOperation(
       CASE
         WHEN games.payload ? 'priority'
           THEN jsonb_build_object('priority', games.payload -> 'priority')
+        ELSE '{}'::jsonb
+      END || CASE
+        WHEN games.payload ? 'copies'
+          THEN jsonb_build_object('copies', games.payload -> 'copies')
         ELSE '{}'::jsonb
       END || EXCLUDED.payload || jsonb_build_object(
         'themes', COALESCE(EXCLUDED.payload -> 'themes', games.payload -> 'themes'),

@@ -16,6 +16,7 @@ import {
   isGameRating,
 } from '../models/game.models';
 import { isCompatibilityStatus } from '../utils/game-filter-utils';
+import { normalizeGameCopies, normalizeSourceCopies } from '../data/game-copies';
 import { normalizeGamePriority } from '../utils/game-priority.util';
 import { environment } from '../../../environments/environment';
 import { SyncEventsService } from './sync-events.service';
@@ -1375,6 +1376,21 @@ export class GameSyncService implements SyncOutboxWriter {
     return existing?.priority !== undefined ? { priority: existing.priority } : {};
   }
 
+  /**
+   * Manual copies are client-owned. A payload without them (from a device on an older build)
+   * says nothing, so the local list stays, and an unknown one stays absent.
+   */
+  private resolvePulledCopies(
+    payload: Partial<GameEntry>,
+    existing: GameEntry | undefined
+  ): Pick<GameEntry, 'copies'> {
+    if (payload.copies !== undefined) {
+      return { copies: normalizeGameCopies(payload.copies) };
+    }
+
+    return existing?.copies !== undefined ? { copies: existing.copies } : {};
+  }
+
   private normalizeIsoTimestamp(value: unknown): string {
     if (typeof value === 'string' && Number.isFinite(Date.parse(value))) {
       return value;
@@ -1822,6 +1838,11 @@ export class GameSyncService implements SyncOutboxWriter {
           : isCompatibilityStatus(payload.compatStatus)
             ? payload.compatStatus
             : null,
+      sourceCopies:
+        payload.sourceCopies === undefined
+          ? (existingByIdentity?.sourceCopies ?? null)
+          : normalizeSourceCopies(payload.sourceCopies),
+      ...this.resolvePulledCopies(payload, existingByIdentity),
       similarGameIgdbIds: this.normalizeGameIdList(payload.similarGameIgdbIds),
       collections: this.normalizeStringList(payload.collections),
       collectionIds: this.resolveCollectionIds(

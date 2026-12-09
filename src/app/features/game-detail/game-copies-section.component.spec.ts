@@ -21,7 +21,7 @@ vi.mock('@ionic/angular', () => {
   };
 });
 vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
-vi.mock('ionicons/icons', () => ({ add: {}, close: {} }));
+vi.mock('ionicons/icons', () => ({ add: {}, ban: {}, close: {} }));
 
 import { AlertController, ToastController } from '@ionic/angular';
 import type { CopyLocation, GameEntry, SourceCopy } from '../../core/models/game.models';

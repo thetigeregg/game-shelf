@@ -18,7 +18,7 @@ import {
   ToastController,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { add, close } from 'ionicons/icons';
+import { add, ban, close } from 'ionicons/icons';
 import { combineLatest } from 'rxjs';
 import {
   addableCopyLocations,
@@ -33,7 +33,7 @@ import { CopySettingsService } from '../../core/services/copy-settings.service';
 import { GameShelfService } from '../../core/services/game-shelf.service';
 import { LaunchboxMatchService } from '../../core/services/launchbox-match.service';
 
-addIcons({ add, close });
+addIcons({ add, ban, close });
 
 export interface ManualCopyChip {
   locationId: string;

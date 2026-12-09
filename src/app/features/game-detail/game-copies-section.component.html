@@ -47,9 +47,11 @@
               size="small"
               color="medium"
               [disabled]="busy"
+              [attr.aria-label]="'Not this copy: ' + row.copy.title"
+              title="Not this copy"
               (click)="rejectSourceCopy(row)"
             >
-              Not this copy
+              <ion-icon slot="icon-only" name="ban" aria-hidden="true"></ion-icon>
             </ion-button>
           </ion-item>
         }

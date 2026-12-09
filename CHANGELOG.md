@@ -4552,3 +4552,7 @@
 ## v1.114.0 - 2026-12-09
 
 - 739f52d9 feat(copies): add Copies section and copy settings to the app (#752)
+
+## v1.114.1 - 2026-12-09
+
+- 804d6c94 fix(launchbox): skip hidden discs of a visible m3u playlist (#753)

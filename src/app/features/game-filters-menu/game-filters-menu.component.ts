@@ -231,7 +231,9 @@ export class GameFiltersMenuComponent implements OnChanges {
       this.filters.discounted !== normalizedFilters.discounted ||
       this.filters.releaseStatus !== normalizedFilters.releaseStatus ||
       this.filters.copyStatus !== normalizedFilters.copyStatus ||
-      this.filters.copyLocations.join(',') !== normalizedFilters.copyLocations.join(',')
+      // Filters saved before copyLocations existed lack the field; treat that as changed.
+      (this.filters.copyLocations as string[] | undefined)?.join(',') !==
+        normalizedFilters.copyLocations.join(',')
     ) {
       this.filtersChange.emit({ ...normalizedFilters });
     }

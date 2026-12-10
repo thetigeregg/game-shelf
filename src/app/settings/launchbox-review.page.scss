@@ -1,0 +1,26 @@
+.launchbox-note {
+  display: block;
+  padding: 12px 16px 4px;
+}
+
+.launchbox-state {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  color: var(--ion-color-medium);
+  text-align: center;
+}
+
+.launchbox-file {
+  overflow-wrap: anywhere;
+  font-family: var(--ion-font-family-monospace, ui-monospace, monospace);
+  font-size: 0.85em;
+}
+
+.launchbox-warning {
+  color: var(--ion-color-warning-shade);
+}
+
+.launchbox-error {
+  color: var(--ion-color-danger);
+}

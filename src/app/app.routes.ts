@@ -30,6 +30,11 @@ export const routes: Routes = [
     loadComponent: () => import('./settings/copy-settings.page').then((m) => m.CopySettingsPage),
   },
   {
+    path: 'settings/copies/launchbox',
+    loadComponent: () =>
+      import('./settings/launchbox-review.page').then((m) => m.LaunchboxReviewPage),
+  },
+  {
     path: 'settings/ignored-recommendations',
     loadComponent: () =>
       import('./settings/ignored-recommendations.page').then((m) => m.IgnoredRecommendationsPage),

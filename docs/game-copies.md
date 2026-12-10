@@ -1,6 +1,6 @@
 # Game Copies (Design)
 
-Status: phases 1 and 2 shipped. Phase 3 in progress: the Copies filter, the Copy location filter and bulk Set copies are built; the review page is not.
+Status: phases 1 and 2 shipped. Phase 3 in progress: the Copies filter, the Copy location filter, bulk Set copies and the LaunchBox review page are built. Still open: a forced scan from the app, and matching from the game page.
 
 ## Goal
 
@@ -127,7 +127,12 @@ interface CopyLocation {
 - **Bulk actions:** in multi-select, "Add copy at…" and "Remove copy at…", reusing the bulk-tag modal pattern. This is the practical way to mark a whole Vita or 3DS library at once.
 - **Settings:**
   - Settings → Data → Copies (`/settings/copies`) manages copy locations (add, rename, platforms, delete) and manual-only platforms
-  - open the validation and review page, structured like `/admin/discovery-matches`: source health and staleness, the validation lists, and LaunchBox match review
+  - Review LaunchBox opens Settings → Copies → LaunchBox (`/settings/copies/launchbox`): source health and staleness, then a segment with the three LaunchBox lists below
+    - **Review**: confirm or reject each suggestion
+    - **File missing**: read only; the fix is in LaunchBox or on the NAS, and the next scan picks it up
+    - **LaunchBox only**: search, then match an entry to a Collection game picked from those on its platform group, closest title first
+    - every decision shows a toast with Undo, which removes the decision again
+    - manual-only platforms are left out of all three lists
 - No runtime feature flag: the server side shipped first and was verified in production, and the UI is reviewed in the dev server before merging.
 
 ### Validation lists
@@ -139,7 +144,7 @@ interface CopyLocation {
 | LaunchBox only         | LaunchBox entries not matched to any Game Shelf game                     |
 | Review                 | Suggested LaunchBox matches awaiting confirmation                        |
 
-The Wishlist is excluded from validation.
+The Wishlist is excluded from validation. "No known copy" is the Copies filter on the Collection, not a list on the review page. LaunchBox only leaves out hidden entries: they are mostly discs of a playlist, which are never matched on their own.
 
 ## Source: LaunchBox
 
@@ -364,16 +369,18 @@ CREATE TABLE IF NOT EXISTS launchbox_source_state (
 
 All endpoints use the existing mutating-request authorization (bearer token or device write token), like Discovery Match Admin.
 
-| Method   | Path                                                                          | Purpose                                              |
-| -------- | ----------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `GET`    | `/v1/admin/copies/summary`                                                    | Source health, staleness, counts per status and tier |
-| `GET`    | `/v1/admin/copies/validation?view=noCopy\|fileMissing\|launchboxOnly\|review` | Validation lists (Collection only)                   |
-| `GET`    | `/v1/admin/launchbox/entries?search=&platform=`                               | Search entries for a manual match                    |
-| `POST`   | `/v1/admin/launchbox/matches`                                                 | Confirm, reject, or manually add a match             |
-| `DELETE` | `/v1/admin/launchbox/matches`                                                 | Remove a manual decision                             |
-| `POST`   | `/v1/admin/launchbox/scan`                                                    | Enqueue a forced `launchbox_scan` job                |
+| Method   | Path                                                                       | Purpose                                       |
+| -------- | -------------------------------------------------------------------------- | --------------------------------------------- |
+| `GET`    | `/v1/admin/launchbox/status`                                               | Source health and staleness                   |
+| `GET`    | `/v1/admin/launchbox/suggestions?excludePlatformIds=&limit=`               | Review list                                   |
+| `GET`    | `/v1/admin/launchbox/file-missing?excludePlatformIds=&limit=`              | LaunchBox file missing list                   |
+| `GET`    | `/v1/admin/launchbox/unmatched-entries?search=&excludePlatformIds=&limit=` | LaunchBox only list                           |
+| `GET`    | `/v1/admin/launchbox/entries/:launchboxGameId/candidates?search=&limit=`   | Collection games an entry could be matched to |
+| `POST`   | `/v1/admin/launchbox/matches`                                              | Confirm, reject, or manually add a match      |
+| `DELETE` | `/v1/admin/launchbox/matches`                                              | Remove a manual decision                      |
+| `POST`   | `/v1/admin/launchbox/scan`                                                 | Enqueue a forced `launchbox_scan` job         |
 
-The two `/v1/admin/launchbox/matches` routes ship in phase 2 (`server/src/admin-launchbox-routes.ts`). Both take a JSON body `{ igdbGameId, platformIgdbId, launchboxGameId }`, and `POST` adds `decision: 'confirmed' | 'rejected'`. A pair that isn't a Collection game and an active entry on the same platform is refused with `400`.
+The `GET` routes and the review page ship in phase 3 (`server/src/launchbox/review.ts`). List routes return `{ total, items }`; `limit` defaults to 200 and is capped at 500, and `excludePlatformIds` is the app's manual-only platforms. Entries carry their file name only, never the folder. The forced scan route isn't built yet. The two `/v1/admin/launchbox/matches` routes ship in phase 2 (`server/src/admin-launchbox-routes.ts`). Both take a JSON body `{ igdbGameId, platformIgdbId, launchboxGameId }`, and `POST` adds `decision: 'confirmed' | 'rejected'`. A pair that isn't a Collection game and an active entry on the same platform is refused with `400`.
 
 `npm run launchbox:report` (`server/src/scripts/launchbox-cli.ts`) checks match quality and records decisions in production before any UI exists:
 

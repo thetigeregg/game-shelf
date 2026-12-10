@@ -251,7 +251,7 @@ const STATUS_TEXT: Record<SourceCopyStatus, string> = {
 };
 
 /** Display text for an automatic copy, e.g. "Steam · owned" or "PC · not checked". */
-export function describeSourceCopy(copy: SourceCopy): string {
+export function describeSourceCopy(copy: Pick<SourceCopy, 'label' | 'status'>): string {
   return `${copy.label} · ${STATUS_TEXT[copy.status]}`;
 }
 

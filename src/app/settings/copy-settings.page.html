@@ -12,6 +12,15 @@
     <ion-list-header>
       <ion-label>Copy Locations</ion-label>
     </ion-list-header>
+    <ion-item>
+      <ion-label class="ion-text-wrap">
+        <p>
+          <ion-text color="dark">
+            A game offers the locations whose platforms include its platform.
+          </ion-text>
+        </p>
+      </ion-label>
+    </ion-item>
     @if (locations$ | async; as locations) {
       @for (location of locations; track location.id) {
         <ion-item button detail="true" (click)="editLocation(location)">
@@ -27,21 +36,37 @@
       <ion-label>Add Location</ion-label>
     </ion-item>
   </ion-list>
-  <ion-note class="ion-padding-horizontal">
-    A game offers the locations whose platforms include its platform.
-  </ion-note>
 
   <ion-list lines="full">
     <ion-list-header>
       <ion-label>Manual-Only Platforms</ion-label>
     </ion-list-header>
+    <ion-item>
+      <ion-label class="ion-text-wrap">
+        <p>
+          <ion-text color="dark">
+            On these platforms only copies you add yourself count. LaunchBox copies still show,
+            dimmed.
+          </ion-text>
+        </p>
+      </ion-label>
+    </ion-item>
     <ion-item button detail="true" (click)="editManualOnlyPlatforms()">
       <ion-label class="ion-text-wrap">
         {{ describePlatforms((manualOnlyPlatformIds$ | async) ?? []) }}
       </ion-label>
     </ion-item>
   </ion-list>
-  <ion-note class="ion-padding-horizontal">
-    On these platforms only copies you add yourself count. LaunchBox copies still show, dimmed.
-  </ion-note>
+
+  <ion-list lines="full">
+    <ion-list-header>
+      <ion-label>LaunchBox</ion-label>
+    </ion-list-header>
+    <ion-item button detail="true" (click)="openLaunchboxReview()">
+      <ion-label>
+        <h3>Review LaunchBox</h3>
+        <p>Scan status, matches to review, missing files</p>
+      </ion-label>
+    </ion-item>
+  </ion-list>
 </ion-content>

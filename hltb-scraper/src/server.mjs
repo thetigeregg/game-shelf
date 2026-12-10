@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { installSingleLineConsole } from './single-line-console.mjs';
+import { ScraperBlockedError, createBlockTracker } from './block-detection.mjs';
 
 function readEnvOrFile(name) {
   const filePath = String(process.env[`${name}_FILE`] ?? '').trim();
@@ -539,6 +540,8 @@ function rankCandidateEntries(
 async function searchHltbInBrowser(page, title, releaseYear, platform) {
   const capturedEntries = [];
   const networkEvents = [];
+  // Fails the search only when a block was seen and nothing was captured.
+  const blocks = createBlockTracker('HLTB');
   const responseListener = async (response) => {
     const request = response.request();
     const resourceType = request.resourceType();
@@ -564,6 +567,9 @@ async function searchHltbInBrowser(page, title, releaseYear, platform) {
         parsedUrl.pathname.includes('/_next/data/') ||
         parsedUrl.pathname.includes('/search');
       shouldParsePayload = isHltbDomain && isLikelySearchPayload && status >= 200 && status < 300;
+      if (isHltbDomain && isLikelySearchPayload) {
+        blocks.noteResponse(response, url, { subRequest: true });
+      }
     } catch {
       shouldParsePayload = false;
     }
@@ -599,10 +605,13 @@ async function searchHltbInBrowser(page, title, releaseYear, platform) {
 
   try {
     // Load the shell first without collecting data so homepage preloads don't pollute candidates.
-    await page.goto('https://howlongtobeat.com/', {
+    const homeUrl = 'https://howlongtobeat.com/';
+    const homeResponse = await page.goto(homeUrl, {
       waitUntil: 'domcontentloaded',
       timeout: browserTimeoutMs,
     });
+    // A blocked shell has no search box; the direct URLs below are still tried.
+    blocks.noteResponse(homeResponse, homeUrl);
 
     const searchInput = page.locator('input[name="site-search"]').first();
 
@@ -636,7 +645,11 @@ async function searchHltbInBrowser(page, title, releaseYear, platform) {
 
       for (const directUrl of directUrls) {
         page.on('response', responseListener);
-        await page.goto(directUrl, { waitUntil: 'domcontentloaded', timeout: browserTimeoutMs });
+        const directResponse = await page.goto(directUrl, {
+          waitUntil: 'domcontentloaded',
+          timeout: browserTimeoutMs,
+        });
+        blocks.noteResponse(directResponse, directUrl);
         try {
           await page.waitForLoadState('networkidle', { timeout: 5000 });
         } catch {
@@ -659,6 +672,8 @@ async function searchHltbInBrowser(page, title, releaseYear, platform) {
         }
       }
     }
+
+    blocks.throwIfNothingFound(capturedEntries.length);
 
     const relevantEntries = filterEntriesByTitle(capturedEntries, title);
     const entriesForMatch = relevantEntries;
@@ -765,38 +780,40 @@ app.get('/v1/hltb/search', async (req, res) => {
       userAgent:
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     });
-    const page = await context.newPage();
     let item = null;
     let candidates = [];
+    try {
+      const page = await context.newPage();
 
-    for (const variant of titleVariants) {
-      const result = await searchHltbInBrowser(page, variant, releaseYear, platform);
+      for (const variant of titleVariants) {
+        const result = await searchHltbInBrowser(page, variant, releaseYear, platform);
 
-      if (debugLogsEnabled) {
-        console.info('[hltb-scraper] search_attempt', {
-          query,
-          variant,
-          releaseYear,
-          platform: platform || null,
-          status: result.diagnostic.status,
-          ok: result.diagnostic.ok,
-          candidates: result.diagnostic.candidates,
-          matched: result.item !== null,
-          sampledTimes: result.diagnostic.sampledTimes,
-          matchedItem: result.item,
-          finalUrl: result.diagnostic.finalUrl,
-        });
+        if (debugLogsEnabled) {
+          console.info('[hltb-scraper] search_attempt', {
+            query,
+            variant,
+            releaseYear,
+            platform: platform || null,
+            status: result.diagnostic.status,
+            ok: result.diagnostic.ok,
+            candidates: result.diagnostic.candidates,
+            matched: result.item !== null,
+            sampledTimes: result.diagnostic.sampledTimes,
+            matchedItem: result.item,
+            finalUrl: result.diagnostic.finalUrl,
+          });
+        }
+
+        if (result.item !== null) {
+          item = result.item;
+          candidates = result.candidates;
+          break;
+        }
       }
-
-      if (result.item !== null) {
-        item = result.item;
-        candidates = result.candidates;
-        break;
-      }
+    } finally {
+      await context.close().catch(() => undefined);
+      scheduleBrowserIdleClose();
     }
-
-    await context.close();
-    scheduleBrowserIdleClose();
 
     res.json(includeCandidates ? { item, candidates } : { item });
   } catch (error) {
@@ -804,7 +821,13 @@ app.get('/v1/hltb/search', async (req, res) => {
       query,
       message: error instanceof Error ? error.message : String(error),
     });
-    res.status(502).json({ error: 'Unable to fetch HLTB data.' });
+    // The health check shows this message, so a block reads differently from a scraper fault.
+    res.status(502).json({
+      error:
+        error instanceof ScraperBlockedError
+          ? 'HLTB blocked the request.'
+          : 'Unable to fetch HLTB data.',
+    });
   }
 });
 

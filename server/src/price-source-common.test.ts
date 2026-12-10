@@ -18,8 +18,9 @@ function discoveryPayloadWaitingOn(retryKey: string): Record<string, unknown> {
   return {
     listType: 'discovery',
     enrichmentRetry: {
+      // No failed attempts yet, so only the backoff decides, whatever the configured max.
       [retryKey]: {
-        attempts: 1,
+        attempts: 0,
         lastTriedAt: '2026-12-10T11:00:00.000Z',
         nextTryAt: '2026-12-11T12:00:00.000Z',
       },

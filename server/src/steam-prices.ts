@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool } from 'pg';
 import { incrementSteamPriceMetric } from './cache-metrics.js';
 import { config } from './config.js';
 import { isDiscoveryListType } from './list-type.js';
@@ -15,7 +15,9 @@ import {
   normalizePayloadObject,
   normalizePositiveInteger,
   normalizeTtlSeconds,
+  readGamePayload,
 } from './price-source-common.js';
+import { round2 } from './utils/round.js';
 
 interface SteamPricesRouteOptions {
   fetchImpl?: typeof fetch;
@@ -25,10 +27,6 @@ interface SteamPricesRouteOptions {
   enableStaleWhileRevalidate?: boolean;
   freshTtlSeconds?: number;
   staleTtlSeconds?: number;
-}
-
-interface GamePayloadRow extends QueryResultRow {
-  payload: unknown;
 }
 
 type SteamRouteStatus = 'ok' | 'unsupported_platform' | 'missing_steam_app_id' | 'unavailable';
@@ -142,11 +140,7 @@ export async function registerSteamPricesRoute(
 
       let payload: Record<string, unknown> | null = null;
       try {
-        const row = await pool.query<GamePayloadRow>(
-          'SELECT payload FROM games WHERE igdb_game_id = $1 AND platform_igdb_id = $2 LIMIT 1',
-          [igdbGameId, platformIgdbId]
-        );
-        payload = normalizePayloadObject(row.rows[0]?.payload);
+        payload = await readGamePayload(pool, igdbGameId, platformIgdbId);
       } catch (error) {
         incrementSteamPriceMetric('readErrors');
         request.log.warn({
@@ -328,10 +322,6 @@ function asMoneyFromMinorUnits(value: unknown): number | null {
     return null;
   }
   return round2(minor / 100);
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 function readSteamSnapshotFromPayload(
@@ -667,11 +657,7 @@ export async function processQueuedSteamPriceRevalidation(
     throw new Error('Invalid steam price revalidation payload.');
   }
 
-  const row = await pool.query<GamePayloadRow>(
-    'SELECT payload FROM games WHERE igdb_game_id = $1 AND platform_igdb_id = $2 LIMIT 1',
-    [igdbGameId, platformIgdbId]
-  );
-  const gamePayload = normalizePayloadObject(row.rows[0]?.payload);
+  const gamePayload = await readGamePayload(pool, igdbGameId, platformIgdbId);
   if (!gamePayload) {
     throw new Error('Steam price revalidation game row not found.');
   }

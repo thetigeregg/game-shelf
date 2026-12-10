@@ -257,6 +257,8 @@ export class ExplorePage implements OnInit {
   isHeaderActionsPopoverOpen = false;
   headerActionsPopoverEvent: Event | undefined = undefined;
   activeDetailRecommendation: RecommendationItem | null = null;
+  /** The Popularity row whose detail is open, so it can be ignored like a recommendation. */
+  activeDetailPopularityItem: PopularityFeedItem | null = null;
   detailNavigationStack: RecommendationItem[] = [];
   isRatingModalOpen = false;
   isVideosModalOpen = false;
@@ -339,6 +341,15 @@ export class ExplorePage implements OnInit {
         this.ignoredRecommendationGameIds = ignoredIds;
         this.invalidateRecommendationVisibility();
         this.invalidateSimilarVisibility();
+        this.invalidatePopularityVisibility();
+
+        if (
+          this.activeDetailPopularityItem &&
+          this.ignoredRecommendationGameIds.has(this.activeDetailPopularityItem.id)
+        ) {
+          this.closeGameDetailModal();
+          return;
+        }
 
         if (
           this.activeDetailRecommendation &&
@@ -839,6 +850,7 @@ export class ExplorePage implements OnInit {
     this.isSelectedGameInLibrary = Boolean(local);
     this.isAddToLibraryLoading = false;
     this.activeDetailRecommendation = null;
+    this.activeDetailPopularityItem = item;
     this.similarRecommendationItems = [];
     this.similarRecommendationsPage = null;
     this.similarRecommendationsError = '';
@@ -946,6 +958,7 @@ export class ExplorePage implements OnInit {
     this.isSelectedGameInLibrary = Boolean(local);
     this.isAddToLibraryLoading = false;
     this.activeDetailRecommendation = item;
+    this.activeDetailPopularityItem = null;
     this.similarRecommendationItems = [];
     this.similarRecommendationsPage = null;
     this.invalidateSimilarVisibility();
@@ -1041,6 +1054,7 @@ export class ExplorePage implements OnInit {
     this.isSelectedGameInLibrary = false;
     this.isAddToLibraryLoading = false;
     this.activeDetailRecommendation = null;
+    this.activeDetailPopularityItem = null;
     this.detailNavigationStack = [];
     this.isLoadingSimilar = false;
     this.similarRecommendationsError = '';
@@ -1122,7 +1136,7 @@ export class ExplorePage implements OnInit {
     const escapedTitle = this.escapeAlertMessageText(displayTitle);
     const alert = await this.alertController.create({
       header: 'Ignore Recommendation',
-      message: `Hide "${escapedTitle}" from recommendation lists?`,
+      message: `Hide "${escapedTitle}" from Discover?`,
       buttons: [
         { text: 'Cancel', role: 'cancel' },
         { text: 'Ignore', role: 'confirm' },
@@ -1376,11 +1390,15 @@ export class ExplorePage implements OnInit {
     return this.detailVideos.some((video) => isValidYouTubeVideoId(video.videoId));
   }
 
+  /** Whether the open detail came from a recommendation lane or the Popularity feed. */
+  get canIgnoreActiveDetail(): boolean {
+    return !!this.activeDetailRecommendation || !!this.activeDetailPopularityItem;
+  }
+
   get isActiveDetailIgnored(): boolean {
-    return (
-      !!this.activeDetailRecommendation &&
-      this.ignoredRecommendationGameIds.has(this.activeDetailRecommendation.igdbGameId)
-    );
+    const igdbGameId =
+      this.activeDetailRecommendation?.igdbGameId ?? this.activeDetailPopularityItem?.id ?? null;
+    return igdbGameId !== null && this.ignoredRecommendationGameIds.has(igdbGameId);
   }
 
   openVideosModal(): void {
@@ -3038,14 +3056,15 @@ export class ExplorePage implements OnInit {
       return this.cachedVisiblePopularityItems;
     }
 
-    if (this.libraryOwnedGameIds.size === 0) {
+    if (this.libraryOwnedGameIds.size === 0 && this.ignoredRecommendationGameIds.size === 0) {
       this.cachedVisiblePopularityItems = this.activePopularityItems;
       this.cachedVisiblePopularityItemsRevision = this.popularityVisibilityRevision;
       return this.cachedVisiblePopularityItems;
     }
 
     this.cachedVisiblePopularityItems = this.activePopularityItems.filter(
-      (item) => !this.libraryOwnedGameIds.has(item.id)
+      (item) =>
+        !this.libraryOwnedGameIds.has(item.id) && !this.ignoredRecommendationGameIds.has(item.id)
     );
     this.cachedVisiblePopularityItemsRevision = this.popularityVisibilityRevision;
     return this.cachedVisiblePopularityItems;

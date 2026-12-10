@@ -2529,6 +2529,106 @@ describe('ExplorePage explore modes UX', () => {
     expect(closeGameDetailModal).toHaveBeenCalledTimes(1);
   });
 
+  it('hides ignored games from the popularity feed and refreshes when the ignore list changes', () => {
+    const ignoredIds$ = new Subject<Set<string>>();
+    recommendationIgnoreServiceMock.ignoredIds$ = ignoredIds$;
+
+    const page = createPage() as unknown as {
+      activePopularityItems: Array<{ id: string }>;
+      libraryOwnedGameIds: Set<string>;
+      getVisiblePopularityItems: () => Array<{ id: string }>;
+    };
+    page.libraryOwnedGameIds.clear();
+    page.activePopularityItems = [{ id: '400' }, { id: '401' }, { id: '402' }];
+    expect(page.getVisiblePopularityItems()).toEqual([{ id: '400' }, { id: '401' }, { id: '402' }]);
+
+    ignoredIds$.next(new Set(['401']));
+    expect(page.getVisiblePopularityItems()).toEqual([{ id: '400' }, { id: '402' }]);
+
+    page.libraryOwnedGameIds.add('400');
+    page.activePopularityItems = [{ id: '400' }, { id: '401' }, { id: '402' }];
+    expect(page.getVisiblePopularityItems()).toEqual([{ id: '402' }]);
+
+    ignoredIds$.next(new Set());
+    expect(page.getVisiblePopularityItems()).toEqual([{ id: '401' }, { id: '402' }]);
+  });
+
+  it('offers ignore on popularity detail and closes the detail once it is ignored', async () => {
+    const ignoredIds$ = new Subject<Set<string>>();
+    recommendationIgnoreServiceMock.ignoredIds$ = ignoredIds$;
+
+    const page = createPage() as unknown as {
+      openPopularityGameDetail: (item: {
+        id: string;
+        name: string;
+        platformIgdbId: number;
+        popularityScore: number;
+        coverUrl: string | null;
+        rating: number | null;
+        firstReleaseDate: number | null;
+        platforms: Array<{ id: number; name: string }>;
+      }) => Promise<void>;
+      fetchCatalogResult: (igdbGameId: string) => Promise<unknown>;
+      closeGameDetailModal: () => void;
+      canIgnoreActiveDetail: boolean;
+      isActiveDetailIgnored: boolean;
+      activeDetailPopularityItem: { id: string } | null;
+    };
+    vi.spyOn(page, 'fetchCatalogResult').mockResolvedValue({
+      igdbGameId: '940',
+      platformIgdbId: 6,
+      platform: 'PC',
+      title: 'Popular Ignore',
+    });
+
+    expect(page.canIgnoreActiveDetail).toBe(false);
+    await page.openPopularityGameDetail({
+      id: '940',
+      name: 'Popular Ignore',
+      platformIgdbId: 6,
+      popularityScore: 98,
+      coverUrl: null,
+      rating: null,
+      firstReleaseDate: null,
+      platforms: [{ id: 6, name: 'PC' }],
+    });
+    expect(page.canIgnoreActiveDetail).toBe(true);
+    expect(page.isActiveDetailIgnored).toBe(false);
+
+    const closeGameDetailModal = vi.spyOn(page, 'closeGameDetailModal');
+    ignoredIds$.next(new Set(['999']));
+    expect(closeGameDetailModal).not.toHaveBeenCalled();
+
+    ignoredIds$.next(new Set(['940']));
+    expect(closeGameDetailModal).toHaveBeenCalledTimes(1);
+    expect(page.activeDetailPopularityItem).toBeNull();
+    expect(page.canIgnoreActiveDetail).toBe(false);
+  });
+
+  it('ignores the open popularity game after confirmation', async () => {
+    alertControllerMock.create.mockResolvedValueOnce({
+      present: vi.fn().mockResolvedValue(undefined),
+      onDidDismiss: vi.fn().mockResolvedValue({ role: 'confirm' }),
+    });
+    const page = createPage() as unknown as {
+      activeDetailPopularityItem: { id: string } | null;
+      selectedGameDetail: { igdbGameId: string; title: string; platformIgdbId: number } | null;
+      confirmIgnoreSelectedGameRecommendation: () => Promise<void>;
+    };
+    page.activeDetailPopularityItem = { id: '950' };
+    page.selectedGameDetail = { igdbGameId: '950', title: 'Popular Game', platformIgdbId: 6 };
+
+    await page.confirmIgnoreSelectedGameRecommendation();
+
+    expect(alertControllerMock.create).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Hide "Popular Game" from Discover?' })
+    );
+    expect(recommendationIgnoreServiceMock.ignoreGame).toHaveBeenCalledWith({
+      igdbGameId: '950',
+      title: 'Popular Game',
+    });
+  });
+
   it('shows the lane-specific empty-state message when filtering removes selected lane items', () => {
     const page = createPage() as unknown as {
       selectedTarget: 'BACKLOG' | 'WISHLIST' | 'DISCOVERY';

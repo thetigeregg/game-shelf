@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool } from 'pg';
 import { incrementNintendoEshopPriceMetric } from './cache-metrics.js';
 import { config } from './config.js';
 import { isDiscoveryListType } from './list-type.js';
@@ -24,9 +24,25 @@ import {
   maybeRearmProviderRetryState,
   nextProviderRetryState,
   parseProviderRetryState,
-  shouldAttemptProvider,
 } from './recommendations/provider-retry-state.js';
 import { round2 } from './utils/round.js';
+import {
+  getAgeSeconds,
+  isAvailablePriceSnapshot,
+  isPriceRetryDue,
+  normalizeBooleanOrNull,
+  normalizeBooleanQuery,
+  normalizeConfidence,
+  normalizeGameId,
+  normalizeNonEmptyString,
+  normalizeNumberOrNull,
+  normalizePayloadObject,
+  normalizePositiveInteger,
+  normalizeTtlSeconds,
+  readGamePayload,
+  readPriceRetryState,
+  readReleaseYear,
+} from './price-source-common.js';
 
 interface NintendoEshopPricesRouteOptions {
   fetchImpl?: typeof fetch;
@@ -36,10 +52,6 @@ interface NintendoEshopPricesRouteOptions {
   enableStaleWhileRevalidate?: boolean;
   freshTtlSeconds?: number;
   staleTtlSeconds?: number;
-}
-
-interface GamePayloadRow extends QueryResultRow {
-  payload: unknown;
 }
 
 type RouteStatus = 'ok' | 'unsupported_platform' | 'unavailable';
@@ -261,7 +273,9 @@ export async function registerNintendoEshopPricesRoute(
       if (!hasLookupOverride && isManualPriceLock(payload)) {
         const manual: NintendoEshopRouteResponse = {
           status:
-            cachedSnapshot && isAvailableSnapshot(cachedSnapshot.snapshot) ? 'ok' : 'unavailable',
+            cachedSnapshot && isAvailablePriceSnapshot(cachedSnapshot.snapshot)
+              ? 'ok'
+              : 'unavailable',
           ...baseResponse(platform),
           cached: true,
           bestPrice: cachedSnapshot?.snapshot ?? null,
@@ -276,7 +290,7 @@ export async function registerNintendoEshopPricesRoute(
 
       if (cachedSnapshot) {
         const ageSeconds = getAgeSeconds(cachedSnapshot.fetchedAt, nowProvider());
-        const status: RouteStatus = isAvailableSnapshot(cachedSnapshot.snapshot)
+        const status: RouteStatus = isAvailablePriceSnapshot(cachedSnapshot.snapshot)
           ? 'ok'
           : 'unavailable';
         const cachedResponse: NintendoEshopRouteResponse = {
@@ -565,7 +579,7 @@ export function buildNintendoEshopRefreshJob(params: {
   if (isManualPriceLock(params.payload)) {
     return { kind: 'skip', reason: 'manual-price' };
   }
-  if (!isRetryDue(params.payload, params.nowMs ?? Date.now())) {
+  if (!isPriceRetryDue(params.payload, params.nowMs ?? Date.now(), 'nintendoEshop')) {
     return { kind: 'skip', reason: 'backoff' };
   }
   const title = resolveLookupTitle(params.payload);
@@ -588,43 +602,6 @@ export function buildNintendoEshopRefreshJob(params: {
   };
 }
 
-function readRetryState(payload: Record<string, unknown>): unknown {
-  const retry = payload['enrichmentRetry'];
-  return retry && typeof retry === 'object' && !Array.isArray(retry)
-    ? (retry as Record<string, unknown>)['nintendoEshop']
-    : null;
-}
-
-function readReleaseYear(payload: Record<string, unknown>): number | null {
-  const value = payload['releaseYear'];
-  if (typeof value === 'number') {
-    return Number.isInteger(value) ? value : null;
-  }
-  return typeof value === 'string' && /^\d{4}$/.test(value.trim())
-    ? Number.parseInt(value.trim(), 10)
-    : null;
-}
-
-/** Only discovery games track retries; others are always due. */
-function isRetryDue(payload: Record<string, unknown>, nowMs: number): boolean {
-  if (!isDiscoveryListType(payload['listType'])) {
-    return true;
-  }
-  const state = maybeRearmProviderRetryState({
-    state: parseProviderRetryState(readRetryState(payload)),
-    nowMs,
-    releaseYear: readReleaseYear(payload),
-    rearmAfterDays: config.recommendationsDiscoveryEnrichRearmAfterDays,
-    rearmRecentReleaseYears: config.recommendationsDiscoveryEnrichRearmRecentReleaseYears,
-    maxAttempts: config.recommendationsDiscoveryEnrichMaxAttempts,
-  });
-  return shouldAttemptProvider({
-    state,
-    nowMs,
-    maxAttempts: config.recommendationsDiscoveryEnrichMaxAttempts,
-  });
-}
-
 function resolvePinnedNsuid(payload: Record<string, unknown>): string | null {
   return parseNintendoEshopNsuid(payload['nintendoEshopNsuid']);
 }
@@ -634,18 +611,6 @@ function resolvePinnedTitle(payload: Record<string, unknown>): string | null {
   return resolvePinnedNsuid(payload)
     ? normalizeNonEmptyString(payload['nintendoEshopTitle'])
     : null;
-}
-
-async function readGamePayload(
-  pool: Pool,
-  igdbGameId: string,
-  platformIgdbId: number
-): Promise<Record<string, unknown> | null> {
-  const row = await pool.query<GamePayloadRow>(
-    'SELECT payload FROM games WHERE igdb_game_id = $1 AND platform_igdb_id = $2 LIMIT 1',
-    [igdbGameId, platformIgdbId]
-  );
-  return normalizePayloadObject(row.rows[0]?.payload);
 }
 
 function buildCacheKey(params: {
@@ -738,10 +703,6 @@ function normalizeCachedCandidate(value: unknown): NintendoEshopCandidate | null
     imageUrl: normalizeNonEmptyString(record['imageUrl']),
     score: round2(normalizeNumberOrNull(record['score']) ?? 0),
   };
-}
-
-function isAvailableSnapshot(snapshot: NintendoEshopPriceSnapshot): boolean {
-  return snapshot.amount !== null || snapshot.isFree === true;
 }
 
 function scheduleNintendoEshopPriceRevalidation(params: {
@@ -1075,7 +1036,7 @@ export async function processQueuedNintendoEshopPriceRevalidation(
     ? nextProviderRetryState({
         current: maybeRearmProviderRetryState({
           // The same retry state and release year the refresh job was scheduled from.
-          state: parseProviderRetryState(readRetryState(gamePayload)),
+          state: parseProviderRetryState(readPriceRetryState(gamePayload, 'nintendoEshop')),
           nowMs: Date.now(),
           releaseYear: readReleaseYear(gamePayload),
           rearmAfterDays: config.recommendationsDiscoveryEnrichRearmAfterDays,
@@ -1099,85 +1060,6 @@ export async function processQueuedNintendoEshopPriceRevalidation(
     lookup,
     retryState: isDiscoveryGame ? retryState : undefined,
   });
-}
-
-function normalizeConfidence(value: unknown): TitleMatchInfo['confidence'] | null {
-  return value === 'high' || value === 'low' || value === 'none' ? value : null;
-}
-
-function normalizePayloadObject(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return null;
-  }
-  return value as Record<string, unknown>;
-}
-
-function normalizeGameId(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function normalizePositiveInteger(value: unknown): number | null {
-  if (typeof value === 'number') {
-    return Number.isInteger(value) && value > 0 ? value : null;
-  }
-  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
-    const parsed = Number.parseInt(value.trim(), 10);
-    return parsed > 0 ? parsed : null;
-  }
-  return null;
-}
-
-function normalizeNonEmptyString(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function normalizeNumberOrNull(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === 'string' && value.trim().length > 0) {
-    const parsed = Number.parseFloat(value.trim());
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
-
-function normalizeBooleanOrNull(value: unknown): boolean | null {
-  return typeof value === 'boolean' ? value : null;
-}
-
-function normalizeBooleanQuery(value: unknown): boolean {
-  if (typeof value !== 'string') {
-    return false;
-  }
-  const normalized = value.trim().toLowerCase();
-  return normalized === '1' || normalized === 'true' || normalized === 'yes';
-}
-
-function normalizeTtlSeconds(
-  input: number | undefined,
-  configured: number,
-  fallback: number
-): number {
-  if (Number.isInteger(input) && (input as number) > 0) {
-    return input as number;
-  }
-  if (Number.isInteger(configured) && configured > 0) {
-    return configured;
-  }
-  return fallback;
-}
-
-function getAgeSeconds(updatedAt: string, nowMs: number): number {
-  const updatedMs = Date.parse(updatedAt);
-  if (!Number.isFinite(updatedMs)) {
-    return Number.POSITIVE_INFINITY;
-  }
-  return Math.max(0, (nowMs - updatedMs) / 1000);
 }
 
 /**

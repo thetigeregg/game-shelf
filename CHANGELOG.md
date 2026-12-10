@@ -4573,3 +4573,23 @@
 ## v1.118.0 - 2026-12-10
 
 - 126f58a3 feat(copies): add LaunchBox review page (#758)
+
+## v1.118.1 - 2026-12-10
+
+- 0e9bff0d test(e2e): run Playwright with 2 workers locally (#759)
+
+## v1.118.2 - 2026-12-10
+
+- cb7fe453 fix(scrapers): fail HLTB/Metacritic lookups on a block (#760)
+
+## v1.119.0 - 2026-12-10
+
+- a5a6c623 feat(discover): ignore games from the Popularity lane (#761)
+
+## v1.120.0 - 2026-12-10
+
+- a5a2318d feat(series): add Include mobile & browser games toggle (#762)
+
+## v1.120.1 - 2026-12-10
+
+- 6c2222dc refactor(pricing): share store price route helpers (#763)

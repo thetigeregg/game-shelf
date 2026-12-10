@@ -75,6 +75,14 @@
                     Include remasters
                   </ion-toggle>
                 </ion-item>
+                <ion-item>
+                  <ion-toggle
+                    [checked]="overview.list.showMobileGames"
+                    (ionChange)="onShowMobileGamesChange(overview, $any($event).detail.checked)"
+                  >
+                    Include mobile &amp; browser games
+                  </ion-toggle>
+                </ion-item>
               }
               <ion-item button detail="false" (click)="openRename(overview)">
                 <ion-label>Rename</ion-label>

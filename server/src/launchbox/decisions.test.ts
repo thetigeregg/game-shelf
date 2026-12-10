@@ -20,6 +20,7 @@ class FakePool {
     platform_igdb_ids: [6],
   };
   deleted = 1;
+  restored = 0;
   released = 0;
   destroyed = 0;
   failCopies = false;
@@ -40,6 +41,9 @@ class FakePool {
         rows: this.entry ? [this.entry] : [],
         rowCount: this.entry ? 1 : 0,
       });
+    }
+    if (sql.includes('UPDATE launchbox_matches')) {
+      return Promise.resolve({ rows: [], rowCount: this.restored });
     }
     if (sql.includes('DELETE FROM launchbox_matches')) {
       return Promise.resolve({ rows: [], rowCount: this.deleted });
@@ -159,11 +163,23 @@ void test('setLaunchboxMatchDecision refuses bad pairs', async () => {
   await assertRefused(otherPlatform, /is on SNES, not the game's platform/);
 });
 
-void test('clearLaunchboxMatchDecision deletes only manual decisions, under the scan lock', async () => {
+void test('clearLaunchboxMatchDecision deletes manual decisions, under the scan lock', async () => {
   const pool = new FakePool();
   assert.equal(await clearLaunchboxMatchDecision(pool as unknown as Pool, PAIR), true);
-  assert.ok(pool.ran(/state IN \('confirmed', 'rejected'\)/));
+  assert.ok(pool.ran(/DELETE FROM launchbox_matches[\s\S]*tier = 'manual'/));
   assertCopiesRewrittenUnderLock(pool);
+
+  // A pair the scan matched goes back to the scan's state instead of being deleted.
+  const restored = new FakePool();
+  restored.deleted = 0;
+  restored.restored = 1;
+  assert.equal(await clearLaunchboxMatchDecision(restored as unknown as Pool, PAIR), true);
+  assert.ok(
+    restored.ran(
+      /UPDATE launchbox_matches[\s\S]*WHEN tier = 'review' THEN 'suggested' ELSE 'auto'[\s\S]*tier <> 'manual'/
+    )
+  );
+  assertCopiesRewrittenUnderLock(restored);
 
   const none = new FakePool();
   none.deleted = 0;

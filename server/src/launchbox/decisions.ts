@@ -69,21 +69,31 @@ export async function setLaunchboxMatchDecision(
 }
 
 /**
- * Removes a decision and rewrites the game's `sourceCopies`. The next scan treats the pair like
- * any other. Returns false if there was none.
+ * Removes a decision and rewrites the game's `sourceCopies`. A pair the scan matched goes back to
+ * the state the scan gave it (`suggested` for a review-tier match, else `auto`), so undoing a
+ * decision brings the suggestion back; a manual pair is deleted. The next scan treats the pair
+ * like any other. Returns false if there was none.
  */
 export async function clearLaunchboxMatchDecision(
   pool: Pool,
   pair: LaunchboxMatchPair
 ): Promise<boolean> {
   return withDecisionLock(pool, pair, async (client) => {
-    const result = await client.query(
+    const params = [pair.igdbGameId, pair.platformIgdbId, pair.launchboxGameId];
+    const restored = await client.query(
+      `UPDATE launchbox_matches
+       SET state = CASE WHEN tier = 'review' THEN 'suggested' ELSE 'auto' END
+       WHERE igdb_game_id = $1 AND platform_igdb_id = $2 AND launchbox_game_id = $3
+         AND state IN ('confirmed', 'rejected') AND tier <> 'manual'`,
+      params
+    );
+    const deleted = await client.query(
       `DELETE FROM launchbox_matches
        WHERE igdb_game_id = $1 AND platform_igdb_id = $2 AND launchbox_game_id = $3
-         AND state IN ('confirmed', 'rejected')`,
-      [pair.igdbGameId, pair.platformIgdbId, pair.launchboxGameId]
+         AND state IN ('confirmed', 'rejected') AND tier = 'manual'`,
+      params
     );
-    const cleared = (result.rowCount ?? 0) > 0;
+    const cleared = (restored.rowCount ?? 0) + (deleted.rowCount ?? 0) > 0;
     return { result: cleared, changed: cleared };
   });
 }

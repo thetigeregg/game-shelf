@@ -274,7 +274,8 @@ export function findHiddenPlaylistDiscIds(
   );
 }
 
-function fileNameOf(applicationPath: string): string {
+/** The file name of a non-URI application path, or an empty string. */
+export function fileNameOf(applicationPath: string): string {
   const trimmed = applicationPath.trim();
   if (!trimmed || URI_SCHEME_PATTERN.test(trimmed)) {
     return '';

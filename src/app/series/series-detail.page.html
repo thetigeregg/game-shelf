@@ -305,9 +305,15 @@
     }
   </ion-content>
 
-  <!-- One row's year and pills, the same in view and edit mode; progress badges only in view mode. -->
+  <!-- One row's year and pills, the same in view and edit mode; progress badges only in view mode,
+       with Next up on its own line above the rest. -->
   <ng-template #entryPills let-entry>
     <p>{{ getYearLabel(entry) }}</p>
+    @if (!editing && entry.state === 'nextUp') {
+      <div class="entry-badges">
+        <ion-badge color="primary">Next up</ion-badge>
+      </div>
+    }
     <div class="entry-badges">
       <ion-badge class="entry-pill" [ngClass]="getLibraryPillClass(entry)">
         {{ getLibraryLabel(entry) }}
@@ -315,9 +321,6 @@
       @if (!editing) {
         @if (isNew(entry)) {
           <ion-badge color="success">New</ion-badge>
-        }
-        @if (entry.state === 'nextUp') {
-          <ion-badge color="primary">Next up</ion-badge>
         }
         @if (entry.state === 'upcoming') {
           <ion-badge color="medium">Upcoming</ion-badge>

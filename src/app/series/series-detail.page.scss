@@ -98,6 +98,11 @@
   }
 }
 
+// Next up sits on its own line, as close to the other pills as a wrapped line.
+.entry-badges + .entry-badges {
+  margin-top: 4px;
+}
+
 // Light tints of the label's own color, readable in light and dark mode.
 .entry-pill {
   --background: color-mix(in srgb, var(--entry-pill-color) 18%, transparent);
@@ -127,7 +132,7 @@
 }
 
 .entry-pill-hidden-by-user {
-  --background: color-mix(in srgb, var(--ion-color-medium) 38%, transparent);
+  --background: color-mix(in srgb, var(--ion-color-medium) 55%, transparent);
 }
 
 // An inset shadow rather than a border, so the cover lines up with the other rows.

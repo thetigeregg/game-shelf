@@ -4577,3 +4577,7 @@
 ## v1.118.1 - 2026-12-10
 
 - 0e9bff0d test(e2e): run Playwright with 2 workers locally (#759)
+
+## v1.118.2 - 2026-12-10
+
+- cb7fe453 fix(scrapers): fail HLTB/Metacritic lookups on a block (#760)

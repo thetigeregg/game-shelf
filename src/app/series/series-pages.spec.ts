@@ -684,6 +684,7 @@ describe('Series pages', () => {
       expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'expanded_game' }))).toBe(
         'Expanded'
       );
+      expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'dlc' }))).toBe('DLC');
       expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'standalone_thing' }))).toBe(
         'Standalone thing'
       );

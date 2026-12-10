@@ -5,7 +5,7 @@ import {
   ViewChild,
   inject,
 } from '@angular/core';
-import { AsyncPipe, NgClass } from '@angular/common';
+import { AsyncPipe, NgClass, NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   ActionSheetController,
@@ -118,6 +118,7 @@ addIcons({
   imports: [
     AsyncPipe,
     NgClass,
+    NgTemplateOutlet,
     IonHeader,
     IonToolbar,
     IonButtons,

@@ -120,10 +120,14 @@
   --entry-pill-color: var(--ion-color-warning);
 }
 
-// A game hidden by hand: a darker gray than the rule-hidden "light" badge.
-.entry-pill-hidden-by-user {
-  --background: color-mix(in srgb, var(--ion-color-medium) 35%, transparent);
+// Hidden games: light gray when a rule hides them, a darker gray when hidden by hand.
+.entry-pill-hidden {
+  --background: color-mix(in srgb, var(--ion-color-medium) 22%, transparent);
   --color: var(--ion-text-color, #000);
+}
+
+.entry-pill-hidden-by-user {
+  --background: color-mix(in srgb, var(--ion-color-medium) 38%, transparent);
 }
 
 // An inset shadow rather than a border, so the cover lines up with the other rows.

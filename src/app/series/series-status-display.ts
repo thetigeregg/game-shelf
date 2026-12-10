@@ -64,6 +64,7 @@ const GAME_TYPE_LABELS: Record<string, string> = {
   expanded_game: 'Expanded',
   port: 'Port',
   bundle: 'Bundle',
+  dlc: 'DLC',
   dlc_addon: 'DLC',
   dlcaddon: 'DLC',
   expansion: 'Expansion',

@@ -149,6 +149,7 @@ function buildConfig(listType: ListType): ListPageConfig {
   };
 }
 
+import { CopySettingsService } from '../core/services/copy-settings.service';
 @Component({
   selector: 'app-list-page',
   templateUrl: './list-page.component.html',
@@ -250,6 +251,7 @@ export class ListPageComponent {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly gameShelfService = inject(GameShelfService);
+  readonly copyLocations$ = inject(CopySettingsService).locations$;
   readonly syncBootstrapProgress = inject(SyncBootstrapProgressService);
   private readonly igdbProxyService = inject(IgdbProxyService);
   private readonly addToLibraryWorkflow = inject(AddToLibraryWorkflowService);
@@ -1030,6 +1032,10 @@ export class ListPageComponent {
     }
 
     if (this.filters.copyStatus !== 'all') {
+      count += 1;
+    }
+
+    if (this.filters.copyLocations.length > 0) {
       count += 1;
     }
 

@@ -98,6 +98,8 @@ export function normalizeListPageStoredFilters(
         : 'all',
     copyStatus:
       options.listType === 'collection' ? normalizeCopyStatusFilter(parsed['copyStatus']) : 'all',
+    copyLocations:
+      options.listType === 'collection' ? normalizeStringList(parsed['copyLocations']) : [],
   };
 }
 

@@ -641,6 +641,11 @@ export interface GameListFilters {
   releaseStatus: ReleaseStatusFilterOption;
   /** Collection only: games with a copy that counts, or with none. */
   copyStatus: CopyStatusFilterOption;
+  /**
+   * Collection only: games with a copy at any of these. Manual location ids, or `auto:<kind>` for
+   * automatic copies that count (see COPY_SOURCE_FILTER_OPTIONS).
+   */
+  copyLocations: string[];
 }
 
 export type ReleaseStatusFilterOption = 'all' | 'released' | 'unreleased';
@@ -674,6 +679,7 @@ export const DEFAULT_GAME_LIST_FILTERS: GameListFilters = {
   discounted: false,
   releaseStatus: 'all',
   copyStatus: 'all',
+  copyLocations: [],
 };
 
 export interface GameListView {

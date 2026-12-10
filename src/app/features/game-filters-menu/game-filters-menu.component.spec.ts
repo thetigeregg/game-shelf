@@ -181,11 +181,46 @@ describe('GameFiltersMenuComponent', () => {
     component.ngOnChanges();
     expect(component.draftFilters.copyStatus).toBe('hasCopy');
 
+    component.copyLocations = [
+      { id: 'ps-vita', name: 'PS Vita', kind: 'hardware', platformIgdbIds: [46] },
+    ];
+    expect(component.copyLocationOptions.map((option) => option.label)).toEqual([
+      'LaunchBox (NAS)',
+      'LaunchBox (PC)',
+      'Storefronts',
+      'PS Vita',
+    ]);
+    component.onCopyLocationSelectionChange(['ps-vita', 'auto:nas']);
+    expect(emitSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ copyLocations: ['ps-vita', 'auto:nas'] })
+    );
+
+    component.filters = { ...component.draftFilters };
     component.listType = 'wishlist';
     expect(component.showCopyStatusFilter).toBe(false);
     component.ngOnChanges();
     expect(component.draftFilters.copyStatus).toBe('all');
+    expect(component.draftFilters.copyLocations).toEqual([]);
     expect(emitSpy).toHaveBeenLastCalledWith(expect.objectContaining({ copyStatus: 'all' }));
+  });
+
+  it('fills in copy filters missing from filters saved before they existed', () => {
+    const component = createComponent();
+    const emitSpy = vi.spyOn(component.filtersChange, 'emit');
+    const legacy: Partial<GameListFilters> = { ...DEFAULT_GAME_LIST_FILTERS };
+    delete legacy.copyStatus;
+    delete legacy.copyLocations;
+
+    component.listType = 'collection';
+    component.filters = legacy as GameListFilters;
+    expect(() => {
+      component.ngOnChanges();
+    }).not.toThrow();
+
+    expect(component.draftFilters.copyLocations).toEqual([]);
+    expect(emitSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ copyStatus: 'all', copyLocations: [] })
+    );
   });
 
   it('keeps the release status on wishlist without re-emitting', () => {

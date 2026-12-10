@@ -153,6 +153,22 @@
           }
         </ion-select>
       </ion-item>
+      <ion-item>
+        <ion-select
+          label="Copy location"
+          labelPlacement="stacked"
+          placeholder="Any location"
+          [multiple]="true"
+          [ngModel]="draftFilters.copyLocations"
+          (ngModelChange)="onCopyLocationSelectionChange($event)"
+        >
+          @for (option of copyLocationOptions; track option.value) {
+            <ion-select-option [value]="option.value">
+              {{ option.label }}
+            </ion-select-option>
+          }
+        </ion-select>
+      </ion-item>
     }
 
     @if (showReleaseStatusFilter) {

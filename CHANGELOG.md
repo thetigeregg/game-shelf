@@ -4560,3 +4560,7 @@
 ## v1.115.0 - 2026-12-09
 
 - d1db613e feat(copies): add Copies filter and bulk Set copies (#754)
+
+## v1.116.0 - 2026-12-10
+
+- 0f49c252 feat(copies): add Copy location filter (#755)

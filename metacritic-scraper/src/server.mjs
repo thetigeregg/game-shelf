@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { installSingleLineConsole } from './single-line-console.mjs';
+import { ScraperBlockedError, assertNotBlocked } from './block-detection.mjs';
 import { rankCandidate } from './metacritic-candidate-ranking.mjs';
 import { parsePositiveEnvInt } from './env-utils.mjs';
 import {
@@ -110,7 +111,12 @@ async function searchMetacriticInBrowser(page, query) {
   const readyTimeoutMs = Math.max(0, Math.min(browserTimeoutMs, 5_000));
   const settleDelayMs = Math.max(0, Math.min(Math.floor(browserTimeoutMs / 100), 300));
 
-  await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: browserTimeoutMs });
+  const response = await page.goto(searchUrl, {
+    waitUntil: 'domcontentloaded',
+    timeout: browserTimeoutMs,
+  });
+  // A blocked page has no results either: fail the request rather than report no match.
+  assertNotBlocked(response, searchUrl, 'Metacritic');
   if (readyTimeoutMs > 0) {
     await page
       .waitForSelector(METACRITIC_SEARCH_RESULTS_READY_SELECTOR, { timeout: readyTimeoutMs })
@@ -244,7 +250,13 @@ app.get('/v1/metacritic/search', async (req, res) => {
       query,
       message: error instanceof Error ? error.message : String(error),
     });
-    res.status(502).json({ error: 'Unable to fetch Metacritic data.' });
+    // The health check shows this message, so a block reads differently from a scraper fault.
+    res.status(502).json({
+      error:
+        error instanceof ScraperBlockedError
+          ? 'Metacritic blocked the request.'
+          : 'Unable to fetch Metacritic data.',
+    });
   }
 });
 

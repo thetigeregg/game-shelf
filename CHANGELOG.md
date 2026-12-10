@@ -4556,3 +4556,7 @@
 ## v1.114.1 - 2026-12-09
 
 - 804d6c94 fix(launchbox): skip hidden discs of a visible m3u playlist (#753)
+
+## v1.115.0 - 2026-12-09
+
+- d1db613e feat(copies): add Copies filter and bulk Set copies (#754)

@@ -4593,3 +4593,7 @@
 ## v1.120.1 - 2026-12-10
 
 - 6c2222dc refactor(pricing): share store price route helpers (#763)
+
+## v1.121.0 - 2026-12-10
+
+- d5f2ba95 feat(copies): match LaunchBox entries from the game page (#764)

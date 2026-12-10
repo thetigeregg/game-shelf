@@ -96,9 +96,13 @@ void test('listLaunchboxSuggestions maps rows and passes the limit and excluded 
       total: '3',
     },
   ]);
-  const result = await listLaunchboxSuggestions(pool, { limit: 10, excludePlatformIds: [46] });
+  const result = await listLaunchboxSuggestions(pool, { limit: 10, excludePlatformIds: [46, 58] });
 
-  assert.deepEqual(calls[0].params, [10, [46]]);
+  // A manual-only platform also leaves out its equivalents: Super Famicom (58) brings SNES (19).
+  assert.equal(calls[0].params[0], 10);
+  assert.deepEqual(new Set(calls[0].params[1] as number[]), new Set([46, 58, 19]));
+  // An entry already matched to a Collection game isn't suggested for another one.
+  assert.match(calls[0].sql, /om\.state IN \('auto', 'confirmed'\)/);
   assert.equal(result.total, 3);
   assert.deepEqual(result.items[0], {
     game: {
@@ -145,6 +149,7 @@ void test('listLaunchboxFileMissing returns the game and its missing entry', asy
   const result = await listLaunchboxFileMissing(pool, { limit: 50, excludePlatformIds: [] });
 
   assert.match(calls[0].sql, /file_exists IS FALSE/);
+  assert.deepEqual(calls[0].params, [50, []]);
   assert.equal(result.total, 1);
   assert.equal(result.items[0].game.title, 'Brain Lord');
   assert.equal(result.items[0].entry.status, 'fileMissing');
@@ -167,6 +172,10 @@ void test('listLaunchboxUnmatchedEntries escapes LIKE wildcards in the search', 
   });
 
   assert.deepEqual(calls[0].params, [20, [], '%100\\%\\_done%']);
+  // Only matches to Collection games count; unknown-platform entries ('{}' <@ anything) drop out.
+  assert.match(calls[0].sql, /JOIN games g[\s\S]*listType' = 'collection'/);
+  assert.match(calls[0].sql, /AND NOT \(e\.platform_igdb_ids <@ \$2::int\[\]\)/);
+  assert.doesNotMatch(calls[0].sql, /cardinality/);
   assert.deepEqual(result.items[0], {
     id: 'lb-1',
     title: 'Brain Lord',
@@ -188,7 +197,7 @@ void test('listLaunchboxCandidateGames returns null for an inactive entry', asyn
   assert.equal(calls.length, 1);
 });
 
-void test('listLaunchboxCandidateGames ranks games by title and filters by search', async () => {
+void test('listLaunchboxCandidateGames ranks games by title and searches in SQL', async () => {
   const { pool, calls } = fakePool(
     [{ ...ENTRY_ROW, platform_igdb_ids: [19] }],
     [
@@ -218,12 +227,9 @@ void test('listLaunchboxCandidateGames ranks games by title and filters by searc
       { ...GAME_ROW, igdb_game_id: '3', game_title: 'Aardvark', custom_title: 'Brain Lords' },
     ]
   );
-  const filtered = await listLaunchboxCandidateGames(searched.pool, 'lb-1', {
-    search: 'LORDS',
-    limit: 10,
-  });
-  assert.deepEqual(
-    filtered?.items.map((item) => item.title),
-    ['Brain Lords']
-  );
+  await listLaunchboxCandidateGames(searched.pool, 'lb-1', { search: ' 50%_off ', limit: 10 });
+  // The search runs in SQL, on both titles, with LIKE wildcards escaped.
+  assert.match(searched.calls[1].sql, /payload->>'customTitle' ILIKE \$3/);
+  assert.equal(searched.calls[1].params[2], '%50\\%\\_off%');
+  assert.equal(calls[1].params[2], '');
 });

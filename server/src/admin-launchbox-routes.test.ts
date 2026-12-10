@@ -13,6 +13,7 @@ class FakePool {
     platform_igdb_ids: [6],
   };
   deleted = 1;
+  restored = 0;
 
   query(sql: string) {
     this.queries.push(sql);
@@ -25,6 +26,9 @@ class FakePool {
     }
     if (sql.includes('FROM launchbox_entries')) {
       return Promise.resolve({ rows: this.entry ? [this.entry] : [], rowCount: 1 });
+    }
+    if (sql.includes('UPDATE launchbox_matches')) {
+      return Promise.resolve({ rows: [], rowCount: this.restored });
     }
     if (sql.includes('DELETE FROM launchbox_matches')) {
       return Promise.resolve({ rows: [], rowCount: this.deleted });

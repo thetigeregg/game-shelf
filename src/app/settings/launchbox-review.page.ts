@@ -96,8 +96,11 @@ export class LaunchboxReviewPage {
   readonly pickerEntry = signal<LaunchboxReviewEntry | null>(null);
   readonly candidates = signal<LaunchboxCandidateGame[] | null | 'error'>(null);
 
+  /** Kept in a signal so the searchbar shows it again when the tab is recreated. */
+  readonly unmatchedSearch = signal('');
+
   readonly describeEntry = describeSourceCopy;
-  private unmatchedSearch = '';
+  private unmatchedRequest = 0;
   private candidateRequest = 0;
 
   ionViewWillEnter(): void {
@@ -125,7 +128,7 @@ export class LaunchboxReviewPage {
   }
 
   onUnmatchedSearch(value: unknown): void {
-    this.unmatchedSearch = typeof value === 'string' ? value : '';
+    this.unmatchedSearch.set(typeof value === 'string' ? value : '');
     void this.loadUnmatched();
   }
 
@@ -145,7 +148,8 @@ export class LaunchboxReviewPage {
     return this.busy().has(key);
   }
 
-  suggestionKey(item: LaunchboxSuggestion): string {
+  /** Unique per game copy and entry; also used to track Missing rows. */
+  suggestionKey(item: Pick<LaunchboxSuggestion, 'game' | 'entry'>): string {
     return `${item.game.igdbGameId}:${String(item.game.platformIgdbId)}:${item.entry.id}`;
   }
 
@@ -195,17 +199,19 @@ export class LaunchboxReviewPage {
     this.setBusy(entry.id, true);
     try {
       await this.launchbox.confirmMatch(game.igdbGameId, game.platformIgdbId, entry.id);
-      this.closePicker();
-      this.unmatched.update((list) => removeItem(list, (item) => item.id === entry.id));
-      await this.showUndoToast(`Matched "${entry.title}" to ${game.title}.`, async () => {
-        await this.launchbox.clearDecision(game.igdbGameId, game.platformIgdbId, entry.id);
-        await this.loadUnmatched();
-      });
     } catch {
       await this.showError('Unable to match this entry. Try again.');
+      return;
     } finally {
       this.setBusy(entry.id, false);
     }
+    this.closePicker();
+    this.unmatched.update((list) => removeItem(list, (item) => item.id === entry.id));
+    void this.loadFileMissing();
+    await this.showUndoToast(`Matched "${entry.title}" to ${game.title}.`, async () => {
+      await this.launchbox.clearDecision(game.igdbGameId, game.platformIgdbId, entry.id);
+      await this.loadAll();
+    });
   }
 
   private async decide(
@@ -224,20 +230,24 @@ export class LaunchboxReviewPage {
       } else {
         await this.launchbox.rejectMatch(igdbGameId, platformIgdbId, item.entry.id);
       }
-      this.suggestions.update((list) => removeItem(list, (row) => this.suggestionKey(row) === key));
-      const verb = decision === 'confirmed' ? 'Confirmed' : 'Rejected';
-      await this.showUndoToast(
-        `${verb} "${item.entry.title}" for ${item.game.title}.`,
-        async () => {
-          await this.launchbox.clearDecision(igdbGameId, platformIgdbId, item.entry.id);
-          await this.loadSuggestions();
-        }
-      );
     } catch {
       await this.showError('Unable to save the decision. Try again.');
+      return;
     } finally {
       this.setBusy(key, false);
     }
+    if (decision === 'confirmed') {
+      // The entry now belongs to this game, so its other suggestions are no longer offered.
+      this.suggestions.update((list) => removeItem(list, (row) => row.entry.id === item.entry.id));
+      void Promise.all([this.loadFileMissing(), this.loadUnmatched()]);
+    } else {
+      this.suggestions.update((list) => removeItem(list, (row) => this.suggestionKey(row) === key));
+    }
+    const verb = decision === 'confirmed' ? 'Confirmed' : 'Rejected';
+    await this.showUndoToast(`${verb} "${item.entry.title}" for ${item.game.title}.`, async () => {
+      await this.launchbox.clearDecision(igdbGameId, platformIgdbId, item.entry.id);
+      await this.loadAll();
+    });
   }
 
   private async loadStatus(): Promise<void> {
@@ -261,9 +271,21 @@ export class LaunchboxReviewPage {
   }
 
   private async loadUnmatched(): Promise<void> {
-    await this.loadList(this.unmatched, () =>
-      this.launchbox.listUnmatchedEntries(this.excludedPlatformIds(), this.unmatchedSearch)
-    );
+    // Searches can overlap, so only the latest request may set the list.
+    const request = ++this.unmatchedRequest;
+    try {
+      const list = await this.launchbox.listUnmatchedEntries(
+        this.excludedPlatformIds(),
+        this.unmatchedSearch()
+      );
+      if (request === this.unmatchedRequest) {
+        this.unmatched.set(list);
+      }
+    } catch {
+      if (request === this.unmatchedRequest) {
+        this.unmatched.set('error');
+      }
+    }
   }
 
   private async loadList<T>(

@@ -63,7 +63,10 @@ export interface LaunchboxSourceStatus {
 
 export interface LaunchboxListOptions {
   limit: number;
-  /** Manual-only platforms, left out because their LaunchBox copies don't count. */
+  /**
+   * Manual-only platforms, left out because their LaunchBox copies don't count. Equivalent
+   * platforms are left out too, as the app compares platform groups.
+   */
   excludePlatformIds: readonly number[];
 }
 
@@ -122,7 +125,8 @@ const COUNTED_MATCH_EXISTS = `
       AND NOT (ce.path_kind = 'nas' AND ce.file_exists IS FALSE)
   )`;
 
-const CANDIDATE_SCAN_LIMIT = 5000;
+/** The game is in the Collection (the only list LaunchBox copies are counted on). */
+const IN_COLLECTION = `g.payload->>'listType' = 'collection'`;
 
 export async function loadLaunchboxSourceStatus(pool: Pool): Promise<LaunchboxSourceStatus | null> {
   const result = await pool.query<{
@@ -184,12 +188,19 @@ export async function listLaunchboxSuggestions(
     JOIN launchbox_entries e
       ON e.launchbox_game_id = m.launchbox_game_id AND e.removed_at IS NULL
     WHERE m.state = 'suggested'
-      AND g.payload->>'listType' = 'collection'
+      AND ${IN_COLLECTION}
       AND NOT (${GAME_EFFECTIVE_PLATFORM} = ANY($2::int[]))
+      AND NOT EXISTS (
+        SELECT 1 FROM launchbox_matches om
+        JOIN games og ON og.igdb_game_id = om.igdb_game_id
+          AND og.platform_igdb_id = om.platform_igdb_id
+        WHERE om.launchbox_game_id = m.launchbox_game_id AND om.state IN ('auto', 'confirmed')
+          AND og.payload->>'listType' = 'collection'
+      )
     ORDER BY m.score DESC NULLS LAST, g.payload->>'title', e.title
     LIMIT $1
     `,
-    [options.limit, options.excludePlatformIds]
+    [options.limit, expandPlatformGroups(options.excludePlatformIds)]
   );
   return {
     total: totalOf(result.rows),
@@ -220,13 +231,13 @@ export async function listLaunchboxFileMissing(
       ON e.launchbox_game_id = m.launchbox_game_id AND e.removed_at IS NULL
     WHERE m.state IN ('auto', 'confirmed')
       AND e.path_kind = 'nas' AND e.file_exists IS FALSE
-      AND g.payload->>'listType' = 'collection'
+      AND ${IN_COLLECTION}
       AND NOT (${GAME_EFFECTIVE_PLATFORM} = ANY($2::int[]))
       AND NOT ${COUNTED_MATCH_EXISTS}
     ORDER BY g.payload->>'platform', g.payload->>'title', e.title
     LIMIT $1
     `,
-    [options.limit, options.excludePlatformIds]
+    [options.limit, expandPlatformGroups(options.excludePlatformIds)]
   );
   return {
     total: totalOf(result.rows),
@@ -235,8 +246,10 @@ export async function listLaunchboxFileMissing(
 }
 
 /**
- * Active entries matched to no game, not even as a suggestion. Hidden entries are left out:
- * they are mostly discs of a playlist, which are never matched on their own.
+ * Active entries matched to no Collection game, not even as a suggestion. Hidden entries are
+ * left out: they are mostly discs of a playlist, which are never matched on their own. So are
+ * entries on unknown platforms, which can't be matched to a game (the Source status lists those
+ * platforms).
  */
 export async function listLaunchboxUnmatchedEntries(
   pool: Pool,
@@ -247,19 +260,25 @@ export async function listLaunchboxUnmatchedEntries(
     SELECT ${ENTRY_COLUMNS}, COUNT(*) OVER () AS total
     FROM launchbox_entries e
     WHERE e.removed_at IS NULL AND NOT e.hidden
-      AND (cardinality(e.platform_igdb_ids) = 0 OR NOT (e.platform_igdb_ids <@ $2::int[]))
+      AND NOT (e.platform_igdb_ids <@ $2::int[])
       AND ($3 = '' OR e.title ILIKE $3 OR EXISTS (
         SELECT 1 FROM unnest(e.alternate_names) AS alt(name) WHERE alt.name ILIKE $3
       ))
       AND NOT EXISTS (
         SELECT 1 FROM launchbox_matches m
+        JOIN games g ON g.igdb_game_id = m.igdb_game_id AND g.platform_igdb_id = m.platform_igdb_id
         WHERE m.launchbox_game_id = e.launchbox_game_id
           AND m.state IN ('auto', 'confirmed', 'suggested')
+          AND ${IN_COLLECTION}
       )
     ORDER BY e.platform_name, e.title
     LIMIT $1
     `,
-    [options.limit, options.excludePlatformIds, toIlikePattern(options.search)]
+    [
+      options.limit,
+      expandPlatformGroups(options.excludePlatformIds),
+      toIlikePattern(options.search),
+    ]
   );
   return { total: totalOf(result.rows), items: result.rows.map(toEntry) };
 }
@@ -284,32 +303,29 @@ export async function listLaunchboxCandidateGames(
     return null;
   }
 
-  const platformIds = [
-    ...new Set(entryRow.platform_igdb_ids.flatMap((id) => [...buildEquivalentPlatformIds(id)])),
-  ];
+  // The search runs in SQL so every game on the platform is searched; ranking by title
+  // similarity needs the JS scorer, so it runs on the rows that pass.
   const games = await pool.query<GameColumns>(
     `
     SELECT ${GAME_COLUMNS}
     FROM games g
-    WHERE g.payload->>'listType' = 'collection'
+    WHERE ${IN_COLLECTION}
       AND (g.platform_igdb_id = ANY($1::int[]) OR ${GAME_EFFECTIVE_PLATFORM} = ANY($1::int[]))
+      AND ($3 = '' OR g.payload->>'title' ILIKE $3 OR g.payload->>'customTitle' ILIKE $3)
       AND NOT EXISTS (
         SELECT 1 FROM launchbox_matches m
         WHERE m.igdb_game_id = g.igdb_game_id AND m.platform_igdb_id = g.platform_igdb_id
           AND m.launchbox_game_id = $2 AND m.state IN ('auto', 'confirmed')
       )
-    LIMIT $3
     `,
-    [platformIds, launchboxGameId, CANDIDATE_SCAN_LIMIT]
+    [
+      expandPlatformGroups(entryRow.platform_igdb_ids),
+      launchboxGameId,
+      toIlikePattern(options.search),
+    ]
   );
 
-  const search = options.search.trim().toLowerCase();
   const items = games.rows
-    .filter(
-      (row) =>
-        !search ||
-        [row.game_title, row.custom_title].some((title) => title?.toLowerCase().includes(search))
-    )
     .map((row) => ({
       ...toGame(row),
       score: Math.max(
@@ -353,6 +369,11 @@ function toGame(row: GameColumns): LaunchboxReviewGame {
     title: row.custom_title?.trim() || row.game_title || row.igdb_game_id,
     platform: row.game_platform,
   };
+}
+
+/** The ids plus every platform equivalent to one of them. */
+function expandPlatformGroups(platformIds: readonly number[]): number[] {
+  return [...new Set(platformIds.flatMap((id) => [...buildEquivalentPlatformIds(id)]))];
 }
 
 function totalOf(rows: readonly CountColumn[]): number {

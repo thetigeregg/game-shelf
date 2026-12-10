@@ -202,7 +202,7 @@
           @if (fileMissing(); as list) {
             @if (list !== 'error') {
               <ion-list lines="full">
-                @for (item of list.items; track item.game.igdbGameId + item.entry.id) {
+                @for (item of list.items; track suggestionKey(item)) {
                   <ion-item>
                     <ion-label class="ion-text-wrap">
                       <h3>{{ item.game.title }}</h3>
@@ -241,6 +241,7 @@
       </ion-item>
       <ion-searchbar
         placeholder="Search LaunchBox"
+        [value]="unmatchedSearch()"
         [debounce]="300"
         (ionInput)="onUnmatchedSearch($any($event).detail.value)"
       ></ion-searchbar>

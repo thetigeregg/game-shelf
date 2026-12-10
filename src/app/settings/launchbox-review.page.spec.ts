@@ -174,13 +174,22 @@ describe('LaunchboxReviewPage', () => {
     expect(page.shownLabel({ total: 1, items: [SUGGESTION] })).toBeNull();
   });
 
-  it('confirms a suggestion, removes it, and can undo', async () => {
+  it("confirms a suggestion, drops the entry's other suggestions, and can undo", async () => {
+    const otherGame = { ...SUGGESTION, game: { ...SUGGESTION.game, igdbGameId: '999' } };
+    const otherEntry = { ...SUGGESTION, entry: { ...ENTRY, id: 'lb-2' } };
+    launchbox.listSuggestions.mockResolvedValue({
+      total: 3,
+      items: [SUGGESTION, otherGame, otherEntry],
+    });
     const page = create();
     await page.loadAll();
     await page.confirm(SUGGESTION);
 
     expect(launchbox.confirmMatch).toHaveBeenCalledWith('428', 7, 'lb-1');
-    expect(page.suggestions()).toEqual({ total: 0, items: [] });
+    expect(page.suggestions()).toEqual({ total: 1, items: [otherEntry] });
+    // Missing and Unmatched can change once the entry counts, so they reload.
+    expect(launchbox.listFileMissing).toHaveBeenCalledTimes(2);
+    expect(launchbox.listUnmatchedEntries).toHaveBeenCalledTimes(2);
     expect(toasts[0].message).toBe(
       'Confirmed "Final Fantasy Tactics: The Lion War" for Final Fantasy Tactics.'
     );
@@ -190,6 +199,25 @@ describe('LaunchboxReviewPage', () => {
     await flush();
     expect(launchbox.clearDecision).toHaveBeenCalledWith('428', 7, 'lb-1');
     expect(launchbox.listSuggestions).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects only the one suggestion, leaving the entry's others", async () => {
+    const otherGame = { ...SUGGESTION, game: { ...SUGGESTION.game, igdbGameId: '999' } };
+    launchbox.listSuggestions.mockResolvedValue({ total: 2, items: [SUGGESTION, otherGame] });
+    const page = create();
+    await page.loadAll();
+    await page.reject(SUGGESTION);
+    expect(page.suggestions()).toEqual({ total: 1, items: [otherGame] });
+    expect(launchbox.listFileMissing).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a failed toast without calling the saved decision a failure', async () => {
+    const page = create();
+    await page.loadAll();
+    toastController.create.mockRejectedValueOnce(new Error('no toast'));
+    await expect(page.confirm(SUGGESTION)).rejects.toThrow('no toast');
+    expect(toasts).toEqual([]);
+    expect(page.isBusy(page.suggestionKey(SUGGESTION))).toBe(false);
   });
 
   it('rejects a suggestion and reports a failed undo', async () => {
@@ -230,14 +258,45 @@ describe('LaunchboxReviewPage', () => {
     });
   });
 
-  it('searches LaunchBox entries', async () => {
+  it('searches LaunchBox entries and keeps the term for the searchbar', async () => {
     const page = create();
     page.onUnmatchedSearch('clock');
     await flush();
     expect(launchbox.listUnmatchedEntries).toHaveBeenLastCalledWith([46], 'clock');
+    expect(page.unmatchedSearch()).toBe('clock');
     page.onUnmatchedSearch(undefined);
     await flush();
     expect(launchbox.listUnmatchedEntries).toHaveBeenLastCalledWith([46], '');
+    expect(page.unmatchedSearch()).toBe('');
+  });
+
+  it('drops LaunchBox search results that arrive after a newer search', async () => {
+    const resolvers: Array<(list: unknown) => void> = [];
+    const rejecters: Array<(error: Error) => void> = [];
+    launchbox.listUnmatchedEntries.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          resolvers.push(resolve);
+          rejecters.push(reject);
+        })
+    );
+    const newer = { total: 0, items: [] };
+    const page = create();
+    page.onUnmatchedSearch('mar');
+    page.onUnmatchedSearch('mario');
+    resolvers[1](newer);
+    await flush();
+    resolvers[0]({ total: 1, items: [ENTRY] });
+    rejecters[0](new Error('late'));
+    await flush();
+    expect(page.unmatched()).toBe(newer);
+
+    page.onUnmatchedSearch('zelda');
+    page.onUnmatchedSearch('zeldas');
+    rejecters[2](new Error('late'));
+    rejecters[3](new Error('down'));
+    await flush();
+    expect(page.unmatched()).toBe('error');
   });
 
   it('matches an entry to a picked game and can undo', async () => {
@@ -261,6 +320,8 @@ describe('LaunchboxReviewPage', () => {
     toasts[0].buttons?.[0].handler();
     await flush();
     expect(launchbox.clearDecision).toHaveBeenCalledWith('19287', 7, 'lb-1');
+    expect(launchbox.listUnmatchedEntries).toHaveBeenCalledTimes(2);
+    expect(launchbox.listFileMissing).toHaveBeenCalledTimes(3);
   });
 
   it('keeps the picker open when matching fails', async () => {

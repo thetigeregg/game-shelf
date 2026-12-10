@@ -128,11 +128,11 @@ interface CopyLocation {
 - **Settings:**
   - Settings → Data → Copies (`/settings/copies`) manages copy locations (add, rename, platforms, delete) and manual-only platforms
   - Review LaunchBox opens Settings → Copies → LaunchBox (`/settings/copies/launchbox`): source health and staleness, then a segment with the three LaunchBox lists below
-    - **Review**: confirm or reject each suggestion
+    - **Review**: confirm or reject each suggestion; once an entry is confirmed for one game, its other suggestions drop off the list
     - **File missing** (the Missing tab): read only; the fix is in LaunchBox or on the NAS, and the next scan picks it up
-    - **LaunchBox only** (the Unmatched tab): search, then match an entry to a Collection game picked from those on its platform group, closest title first
-    - every decision shows a toast with Undo, which removes the decision again
-    - manual-only platforms are left out of all three lists
+    - **LaunchBox only** (the Unmatched tab): search, then match an entry to a Collection game picked from those on its platform group, closest title first. Entries on unknown platforms are left out, since they can't be matched (the source status lists those platforms)
+    - every decision shows a toast with Undo: a pair the scan matched goes back to the state the scan gave it (so an undone suggestion is back on the Review list), and a manual match is removed
+    - manual-only platforms, and the platforms equivalent to them, are left out of all three lists
 - No runtime feature flag: the server side shipped first and was verified in production, and the UI is reviewed in the dev server before merging.
 
 ### Validation lists
@@ -377,7 +377,7 @@ All endpoints use the existing mutating-request authorization (bearer token or d
 | `GET`    | `/v1/admin/launchbox/unmatched-entries?search=&excludePlatformIds=&limit=` | LaunchBox only list                           |
 | `GET`    | `/v1/admin/launchbox/entries/:launchboxGameId/candidates?search=&limit=`   | Collection games an entry could be matched to |
 | `POST`   | `/v1/admin/launchbox/matches`                                              | Confirm, reject, or manually add a match      |
-| `DELETE` | `/v1/admin/launchbox/matches`                                              | Remove a manual decision                      |
+| `DELETE` | `/v1/admin/launchbox/matches`                                              | Undo a decision                               |
 | `POST`   | `/v1/admin/launchbox/scan`                                                 | Enqueue a forced `launchbox_scan` job         |
 
 The `GET` routes and the review page ship in phase 3 (`server/src/launchbox/review.ts`). List routes return `{ total, items }`; `limit` defaults to 200 and is capped at 500, and `excludePlatformIds` is the app's manual-only platforms. Entries carry their file name only, never the folder. The forced scan route isn't built yet. The two `/v1/admin/launchbox/matches` routes ship in phase 2 (`server/src/admin-launchbox-routes.ts`). Both take a JSON body `{ igdbGameId, platformIgdbId, launchboxGameId }`, and `POST` adds `decision: 'confirmed' | 'rejected'`. A pair that isn't a Collection game and an active entry on the same platform is refused with `400`.

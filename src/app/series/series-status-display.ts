@@ -90,6 +90,11 @@ export function getSeriesHiddenReason(entry: SeriesTimelineEntry): string | null
   if (entry.edition) {
     return 'Edition';
   }
+  // A main game hidden by the rules can only be hidden for its platforms; a mobile remake keeps
+  // its type label, since that rule hides it too.
+  if (entry.mobileOnly && entry.category === 'main') {
+    return 'Mobile & browser';
+  }
   return getSeriesGameTypeLabel(entry.gameType) ?? 'Other';
 }
 

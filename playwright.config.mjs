@@ -26,6 +26,9 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   retries: process.env.CI ? 2 : 0,
+  // Match CI's worker count locally: more workers on a busy machine starve the dev
+  // server and trip the 5s first-render waits.
+  workers: 2,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL,

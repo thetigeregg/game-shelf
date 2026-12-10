@@ -4569,3 +4569,15 @@
 
 - f39b9556 feat(series): add status pills to series detail rows (#757)
 - ece61f35 docs(ios): remove Capacitor 9 upgrade notes (#756)
+
+## v1.118.0 - 2026-12-10
+
+- 126f58a3 feat(copies): add LaunchBox review page (#758)
+
+## v1.118.1 - 2026-12-10
+
+- 0e9bff0d test(e2e): run Playwright with 2 workers locally (#759)
+
+## v1.118.2 - 2026-12-10
+
+- cb7fe453 fix(scrapers): fail HLTB/Metacritic lookups on a block (#760)

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { installSingleLineConsole } from './single-line-console.mjs';
+import { ScraperBlockedError, createBlockTracker } from './block-detection.mjs';
 import { rankCandidate } from './metacritic-candidate-ranking.mjs';
 import { parsePositiveEnvInt } from './env-utils.mjs';
 import {
@@ -105,12 +106,19 @@ function loadIgdbToMetacriticPlatformDisplayById() {
   }
 }
 
-async function searchMetacriticInBrowser(page, query) {
+async function searchMetacriticInBrowser(page, query, blocks) {
   const searchUrl = buildMetacriticSearchUrl(query);
   const readyTimeoutMs = Math.max(0, Math.min(browserTimeoutMs, 5_000));
   const settleDelayMs = Math.max(0, Math.min(Math.floor(browserTimeoutMs / 100), 300));
 
-  await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: browserTimeoutMs });
+  const response = await page.goto(searchUrl, {
+    waitUntil: 'domcontentloaded',
+    timeout: browserTimeoutMs,
+  });
+  // A blocked page has no results: skip it, and let the route decide once every variant ran.
+  if (blocks.noteResponse(response, searchUrl)) {
+    return [];
+  }
   if (readyTimeoutMs > 0) {
     await page
       .waitForSelector(METACRITIC_SEARCH_RESULTS_READY_SELECTOR, { timeout: readyTimeoutMs })
@@ -166,9 +174,10 @@ app.get('/v1/metacritic/search', async (req, res) => {
 
       const allCandidates = [];
       const seenCandidateKeys = new Set();
+      const blocks = createBlockTracker('Metacritic');
 
       for (const variant of titleVariants) {
-        const candidates = await searchMetacriticInBrowser(page, variant);
+        const candidates = await searchMetacriticInBrowser(page, variant, blocks);
         if (debugLogsEnabled) {
           console.info('[metacritic-scraper] search_attempt', {
             query,
@@ -196,6 +205,9 @@ app.get('/v1/metacritic/search', async (req, res) => {
           allCandidates.push(candidate);
         }
       }
+
+      // A block fails the request only when no variant found anything to rank.
+      blocks.throwIfNothingFound(allCandidates.length);
 
       const rankedWithScores = allCandidates
         .map((candidate) => ({
@@ -244,7 +256,13 @@ app.get('/v1/metacritic/search', async (req, res) => {
       query,
       message: error instanceof Error ? error.message : String(error),
     });
-    res.status(502).json({ error: 'Unable to fetch Metacritic data.' });
+    // The health check shows this message, so a block reads differently from a scraper fault.
+    res.status(502).json({
+      error:
+        error instanceof ScraperBlockedError
+          ? 'Metacritic blocked the request.'
+          : 'Unable to fetch Metacritic data.',
+    });
   }
 });
 

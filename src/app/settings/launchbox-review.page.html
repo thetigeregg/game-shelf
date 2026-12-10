@@ -335,6 +335,9 @@
                       <ion-label class="ion-text-wrap">
                         <h3>{{ game.title }}</h3>
                         <p>{{ game.platform }}</p>
+                        @if (game.rejected) {
+                          <p>You marked this as not a copy before.</p>
+                        }
                       </ion-label>
                     </ion-item>
                   } @empty {

@@ -209,7 +209,12 @@ export class LaunchboxReviewPage {
     this.unmatched.update((list) => removeItem(list, (item) => item.id === entry.id));
     void this.loadFileMissing();
     await this.showUndoToast(`Matched "${entry.title}" to ${game.title}.`, async () => {
-      await this.launchbox.clearDecision(game.igdbGameId, game.platformIgdbId, entry.id);
+      // A pair rejected before goes back to rejected; clearing would let the scan match it again.
+      if (game.rejected) {
+        await this.launchbox.rejectMatch(game.igdbGameId, game.platformIgdbId, entry.id);
+      } else {
+        await this.launchbox.clearDecision(game.igdbGameId, game.platformIgdbId, entry.id);
+      }
       await this.loadAll();
     });
   }

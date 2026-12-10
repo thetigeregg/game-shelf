@@ -9,6 +9,7 @@ import {
   type LaunchboxMatchPair,
 } from './launchbox/decisions.js';
 import {
+  listLaunchboxCandidateEntries,
   listLaunchboxCandidateGames,
   listLaunchboxFileMissing,
   listLaunchboxSuggestions,
@@ -98,6 +99,35 @@ export function registerAdminLaunchboxRoutes(app: FastifyInstance, pool: Pool): 
           : null;
       if (!result) {
         reply.code(404).send({ error: 'No active LaunchBox entry with that id.' });
+        return;
+      }
+      reply.send(result);
+    }
+  );
+
+  app.get<{ Params: { igdbGameId: string; platformIgdbId: string } }>(
+    '/v1/admin/launchbox/games/:igdbGameId/:platformIgdbId/candidates',
+    readConfig,
+    async (request, reply) => {
+      if (!isAuthorized(request, reply)) {
+        return;
+      }
+      const { igdbGameId, platformIgdbId } = request.params;
+      const platform = /^\d{1,9}$/.test(platformIgdbId) ? Number.parseInt(platformIgdbId, 10) : 0;
+      const query = (request.query ?? {}) as ListQuery;
+      const result =
+        /^\d{1,20}$/.test(igdbGameId) && platform > 0
+          ? await listLaunchboxCandidateEntries(
+              pool,
+              { igdbGameId, platformIgdbId: platform },
+              {
+                search: parseSearch(query.search),
+                limit: parseLimit(query.limit, DEFAULT_CANDIDATE_LIMIT),
+              }
+            )
+          : null;
+      if (!result) {
+        reply.code(404).send({ error: 'No Collection game with that id and platform.' });
         return;
       }
       reply.send(result);

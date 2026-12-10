@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { Pool } from 'pg';
 import { config } from '../config.js';
 import {
+  listLaunchboxCandidateEntries,
   listLaunchboxCandidateGames,
   listLaunchboxFileMissing,
   listLaunchboxSuggestions,
@@ -232,4 +233,100 @@ void test('listLaunchboxCandidateGames ranks games by title and searches in SQL'
   assert.match(searched.calls[1].sql, /payload->>'customTitle' ILIKE \$3/);
   assert.equal(searched.calls[1].params[2], '%50\\%\\_off%');
   assert.equal(calls[1].params[2], '');
+});
+
+void test('listLaunchboxCandidateGames flags pairs that were rejected before', async () => {
+  const { pool, calls } = fakePool(
+    [{ ...ENTRY_ROW, platform_igdb_ids: [19] }],
+    [{ ...GAME_ROW, rejected: true }]
+  );
+  const result = await listLaunchboxCandidateGames(pool, 'lb-1', { search: '', limit: 5 });
+  assert.equal(result?.items[0].rejected, true);
+  assert.match(calls[1].sql, /r\.state = 'rejected'/);
+});
+
+void test('listLaunchboxCandidateEntries returns null for a game outside the Collection', async () => {
+  const { pool, calls } = fakePool([]);
+  assert.equal(
+    await listLaunchboxCandidateEntries(
+      pool,
+      { igdbGameId: '42', platformIgdbId: 19 },
+      { search: '', limit: 10 }
+    ),
+    null
+  );
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].params, ['42', 19]);
+  assert.match(calls[0].sql, /listType' = 'collection'/);
+});
+
+void test('listLaunchboxCandidateEntries ranks entries by any name and lists other matches', async () => {
+  const { pool, calls } = fakePool(
+    [{ ...GAME_ROW, effective_platform_igdb_id: 80 }],
+    [
+      {
+        ...ENTRY_ROW,
+        launchbox_game_id: 'lb-far',
+        entry_title: 'Lufia',
+        alternate_names: null,
+        rejected: false,
+      },
+      {
+        ...ENTRY_ROW,
+        launchbox_game_id: 'lb-alt',
+        entry_title: 'Something Else',
+        alternate_names: ['Brain Lord'],
+        rejected: true,
+      },
+    ],
+    [
+      {
+        launchbox_game_id: 'lb-alt',
+        igdb_game_id: '7',
+        platform_igdb_id: 19,
+        game_title: 'Brain Lord Deluxe',
+        custom_title: null,
+        game_platform: 'Super Nintendo Entertainment System',
+      },
+    ]
+  );
+  const result = await listLaunchboxCandidateEntries(
+    pool,
+    { igdbGameId: '42', platformIgdbId: 19 },
+    { search: ' 50%_off ', limit: 10 }
+  );
+
+  // Both the stored and the custom platform are expanded to their groups.
+  assert.deepEqual(new Set(calls[1].params[0] as number[]), new Set([19, 58, 80, 79]));
+  assert.deepEqual(calls[1].params.slice(1), ['42', 19, '%50\\%\\_off%']);
+  assert.match(calls[1].sql, /NOT e\.hidden/);
+  assert.equal(result?.game.title, 'Brain Lord');
+  assert.deepEqual(
+    result.items.map((item) => item.id),
+    ['lb-alt', 'lb-far']
+  );
+  assert.equal(result.items[0].score, 1);
+  assert.equal(result.items[0].rejected, true);
+  assert.equal(result.items[0].fileName, 'Brain Lord (USA).sfc');
+  assert.deepEqual(result.items[0].matchedTo, [
+    {
+      igdbGameId: '7',
+      platformIgdbId: 19,
+      title: 'Brain Lord Deluxe',
+      platform: 'Super Nintendo Entertainment System',
+    },
+  ]);
+  assert.deepEqual(result.items[1].matchedTo, []);
+  // Other matches are looked up only for the entries kept, in one query.
+  assert.deepEqual(calls[2].params, [['lb-alt', 'lb-far']]);
+  assert.equal(calls.length, 3);
+
+  const none = fakePool([{ ...GAME_ROW, effective_platform_igdb_id: 19 }], []);
+  const empty = await listLaunchboxCandidateEntries(
+    none.pool,
+    { igdbGameId: '42', platformIgdbId: 19 },
+    { search: '', limit: 10 }
+  );
+  assert.deepEqual(empty?.items, []);
+  assert.equal(none.calls.length, 2);
 });

@@ -22,6 +22,13 @@
           Add copy
         </button>
       }
+      <!-- On manual-only platforms LaunchBox copies never count, so matching one is pointless. -->
+      @if (!manualOnly) {
+        <button type="button" class="game-copies-add" [disabled]="busy" (click)="openPicker()">
+          <ion-icon name="search" aria-hidden="true"></ion-icon>
+          Find in LaunchBox
+        </button>
+      }
     </div>
 
     @if (sourceRows.length > 0) {
@@ -31,6 +38,9 @@
             <ion-label class="game-copies-label">
               <h3>{{ row.copy.title }}</h3>
               <p>{{ row.description }}</p>
+              @if (row.copy.fileName) {
+                <p class="game-copies-file">{{ row.copy.fileName }}</p>
+              }
               @if (!row.counted) {
                 <p class="game-copies-note">
                   {{
@@ -62,4 +72,65 @@
       <p class="game-copies-empty">No known copy.</p>
     }
   </div>
+
+  <ion-modal [isOpen]="pickerOpen" (didDismiss)="closePicker()">
+    <ng-template>
+      <ion-header>
+        <ion-toolbar>
+          <ion-title>Find in LaunchBox</ion-title>
+          <ion-buttons slot="end">
+            <ion-button (click)="closePicker()">Cancel</ion-button>
+          </ion-buttons>
+        </ion-toolbar>
+        <ion-toolbar>
+          <ion-searchbar
+            placeholder="Search LaunchBox"
+            [debounce]="300"
+            (ionInput)="onCandidateSearch($any($event).detail.value)"
+          ></ion-searchbar>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content>
+        <ion-item lines="inset">
+          <ion-label class="ion-text-wrap">
+            <p class="game-copies-picker-note">
+              LaunchBox entries on this game's platform, closest name first.
+            </p>
+          </ion-label>
+        </ion-item>
+        @if (candidates === null) {
+          <div class="game-copies-picker-state"><ion-spinner name="crescent"></ion-spinner></div>
+        } @else if (candidates === 'error') {
+          <p class="game-copies-picker-state">Unable to load LaunchBox entries. Try again.</p>
+        } @else {
+          <ion-list lines="full">
+            @for (entry of candidates; track entry.id) {
+              <ion-item button detail="false" [disabled]="busy" (click)="matchEntry(entry)">
+                <ion-label class="ion-text-wrap game-copies-candidate">
+                  <h3>{{ entry.title }}</h3>
+                  <p>{{ entry.platformName }}</p>
+                  <p>{{ describeEntry(entry) }}</p>
+                  @if (entry.fileName) {
+                    <p class="game-copies-file">{{ entry.fileName }}</p>
+                  }
+                  @if (entry.matchedTo.length > 0) {
+                    <p class="game-copies-also">Also matched to {{ describeMatchedTo(entry) }}</p>
+                  }
+                  @if (entry.rejected) {
+                    <p class="game-copies-note">You marked this as not a copy before.</p>
+                  }
+                </ion-label>
+              </ion-item>
+            } @empty {
+              <ion-item lines="none">
+                <ion-label color="medium" class="ion-text-wrap">
+                  No LaunchBox entries on this platform match.
+                </ion-label>
+              </ion-item>
+            }
+          </ion-list>
+        }
+      </ion-content>
+    </ng-template>
+  </ion-modal>
 </section>

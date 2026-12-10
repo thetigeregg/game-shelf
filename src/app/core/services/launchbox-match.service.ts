@@ -45,6 +45,17 @@ export interface LaunchboxFileMissingItem {
 
 export interface LaunchboxCandidateGame extends LaunchboxReviewGame {
   score: number;
+  /** The pair was rejected before; undoing a match restores that rejection. */
+  rejected: boolean;
+}
+
+/** A LaunchBox entry a game could be matched to by hand, from the game's page. */
+export interface LaunchboxCandidateEntry extends LaunchboxReviewEntry {
+  score: number;
+  /** The pair was rejected before; undoing a match restores that rejection. */
+  rejected: boolean;
+  /** Other Collection games the entry already counts as a copy of. */
+  matchedTo: LaunchboxReviewGame[];
 }
 
 export interface LaunchboxReviewList<T> {
@@ -93,7 +104,10 @@ export class LaunchboxMatchService {
     await this.decide(igdbGameId, platformIgdbId, entryId, 'confirmed');
   }
 
-  /** Removes a decision, so the next scan treats the pair like any other (undo). */
+  /**
+   * Removes a decision (undo): a pair the scan matched goes back to the scan's state, and a
+   * manual pair is removed.
+   */
   async clearDecision(igdbGameId: string, platformIgdbId: number, entryId: string): Promise<void> {
     await firstValueFrom(
       this.httpClient.delete(this.url, {
@@ -136,6 +150,21 @@ export class LaunchboxMatchService {
     const response = await firstValueFrom(
       this.httpClient.get<{ items: LaunchboxCandidateGame[] }>(
         `${this.baseUrl}/entries/${encodeURIComponent(entryId)}/candidates`,
+        { headers: this.buildReadHeaders(), params: this.buildParams([], search) }
+      )
+    );
+    return response.items;
+  }
+
+  /** LaunchBox entries a Collection game could be matched to, closest name first. */
+  async listEntryCandidates(
+    igdbGameId: string,
+    platformIgdbId: number,
+    search = ''
+  ): Promise<LaunchboxCandidateEntry[]> {
+    const response = await firstValueFrom(
+      this.httpClient.get<{ items: LaunchboxCandidateEntry[] }>(
+        `${this.baseUrl}/games/${encodeURIComponent(igdbGameId)}/${String(platformIgdbId)}/candidates`,
         { headers: this.buildReadHeaders(), params: this.buildParams([], search) }
       )
     );

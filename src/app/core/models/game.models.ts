@@ -433,6 +433,8 @@ export interface SourceCopy {
   kind: SourceCopyKind;
   label: string;
   status: SourceCopyStatus;
+  /** The file's name only; absent for store links and copies written before it was added. */
+  fileName?: string;
 }
 
 export type CopyLocationKind = 'hardware' | 'consoleLibrary' | 'other';

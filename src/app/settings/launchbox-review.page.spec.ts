@@ -60,7 +60,14 @@ const SUGGESTION: LaunchboxSuggestion = {
   matchedName: 'Final Fantasy Tactics: The Lion War',
 };
 
-const GAME = { igdbGameId: '19287', platformIgdbId: 7, title: 'Clock Tower', platform: 'PS1' };
+const GAME = {
+  igdbGameId: '19287',
+  platformIgdbId: 7,
+  title: 'Clock Tower',
+  platform: 'PS1',
+  score: 0.8,
+  rejected: false,
+};
 
 interface ToastOptions {
   message: string;
@@ -322,6 +329,17 @@ describe('LaunchboxReviewPage', () => {
     expect(launchbox.clearDecision).toHaveBeenCalledWith('19287', 7, 'lb-1');
     expect(launchbox.listUnmatchedEntries).toHaveBeenCalledTimes(2);
     expect(launchbox.listFileMissing).toHaveBeenCalledTimes(3);
+  });
+
+  it('restores an earlier rejection when a manual match is undone', async () => {
+    const page = create();
+    page.openPicker(ENTRY);
+    await flush();
+    await page.matchTo({ ...GAME, rejected: true });
+    toasts[0].buttons?.[0].handler();
+    await flush();
+    expect(launchbox.rejectMatch).toHaveBeenCalledWith('19287', 7, 'lb-1');
+    expect(launchbox.clearDecision).not.toHaveBeenCalled();
   });
 
   it('keeps the picker open when matching fails', async () => {

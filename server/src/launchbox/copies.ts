@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { applyGamePayloadPatch } from '../game-payload-patch.js';
+import { fileNameOf } from './matching.js';
 import { LAUNCHBOX_SCAN_LOCK_KEY } from './scan.js';
 
 export type LaunchboxCopyKind = 'nas' | 'pc' | 'store';
@@ -16,11 +17,17 @@ export interface LaunchboxSourceCopy {
   /** Where the copy is: "LaunchBox", a storefront such as "Steam", or "PC". */
   label: string;
   status: LaunchboxCopyStatus;
+  /**
+   * The file's name only (never the folder), which tells editions and dumps apart. Left out for
+   * store links and empty paths.
+   */
+  fileName?: string;
 }
 
 export interface LaunchboxCopyEntryRow {
   launchbox_game_id: string;
   title: string;
+  application_path: string | null;
   path_kind: string;
   file_exists: boolean | null;
   installation_state: string | null;
@@ -40,10 +47,12 @@ export interface LaunchboxGameKey {
 }
 
 export function buildLaunchboxSourceCopy(entry: LaunchboxCopyEntryRow): LaunchboxSourceCopy {
+  const fileName = fileNameOf(entry.application_path ?? '');
   const base = {
     source: 'launchbox' as const,
     entryId: entry.launchbox_game_id,
     title: entry.title,
+    ...(fileName ? { fileName } : {}),
   };
   switch (entry.path_kind) {
     case 'nas':
@@ -96,7 +105,7 @@ export async function syncLaunchboxSourceCopies(
     SELECT g.igdb_game_id, g.platform_igdb_id,
            COALESCE(g.payload->>'listType' = 'collection', FALSE) AS is_collection,
            g.payload->'sourceCopies' AS current_copies,
-           e.launchbox_game_id, e.title, e.path_kind, e.file_exists, e.installation_state, e.source
+           e.launchbox_game_id, e.title, e.application_path, e.path_kind, e.file_exists, e.installation_state, e.source
     FROM games g
     LEFT JOIN (
       launchbox_matches m
@@ -138,6 +147,7 @@ export async function syncLaunchboxSourceCopies(
         buildLaunchboxSourceCopy({
           launchbox_game_id: row.launchbox_game_id,
           title: row.title,
+          application_path: row.application_path ?? null,
           path_kind: row.path_kind,
           file_exists: row.file_exists ?? null,
           installation_state: row.installation_state ?? null,

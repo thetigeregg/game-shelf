@@ -22,10 +22,13 @@
           Add copy
         </button>
       }
-      <button type="button" class="game-copies-add" [disabled]="busy" (click)="openPicker()">
-        <ion-icon name="search" aria-hidden="true"></ion-icon>
-        Find in LaunchBox
-      </button>
+      <!-- On manual-only platforms LaunchBox copies never count, so matching one is pointless. -->
+      @if (!manualOnly) {
+        <button type="button" class="game-copies-add" [disabled]="busy" (click)="openPicker()">
+          <ion-icon name="search" aria-hidden="true"></ion-icon>
+          Find in LaunchBox
+        </button>
+      }
     </div>
 
     @if (sourceRows.length > 0) {

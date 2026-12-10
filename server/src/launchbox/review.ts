@@ -381,12 +381,10 @@ export async function listLaunchboxCandidateEntries(
     return null;
   }
 
+  // Scoring needs the JS scorer, so every entry on the platform group that passes the search is
+  // read; the other games an entry counts for are looked up only for the entries kept.
   const entries = await pool.query<
-    EntryColumns & {
-      alternate_names: string[] | null;
-      rejected: boolean;
-      matched_to: GameColumns[] | null;
-    }
+    EntryColumns & { alternate_names: string[] | null; rejected: boolean }
   >(
     `
     SELECT ${ENTRY_COLUMNS}, e.alternate_names,
@@ -394,21 +392,7 @@ export async function listLaunchboxCandidateEntries(
              SELECT 1 FROM launchbox_matches r
              WHERE r.launchbox_game_id = e.launchbox_game_id
                AND r.igdb_game_id = $2 AND r.platform_igdb_id = $3 AND r.state = 'rejected'
-           ) AS rejected,
-           (
-             SELECT json_agg(json_build_object(
-                      'igdb_game_id', g.igdb_game_id,
-                      'platform_igdb_id', g.platform_igdb_id,
-                      'game_title', g.payload->>'title',
-                      'custom_title', g.payload->>'customTitle',
-                      'game_platform', g.payload->>'platform'
-                    ) ORDER BY g.payload->>'title', g.igdb_game_id)
-             FROM launchbox_matches om
-             JOIN games g
-               ON g.igdb_game_id = om.igdb_game_id AND g.platform_igdb_id = om.platform_igdb_id
-             WHERE om.launchbox_game_id = e.launchbox_game_id
-               AND om.state IN ('auto', 'confirmed') AND ${IN_COLLECTION}
-           ) AS matched_to
+           ) AS rejected
     FROM launchbox_entries e
     WHERE e.removed_at IS NULL AND NOT e.hidden
       AND e.platform_igdb_ids && $1::int[]
@@ -433,21 +417,46 @@ export async function listLaunchboxCandidateEntries(
   const gameTitles = [gameRow.game_title, gameRow.custom_title].filter((title): title is string =>
     Boolean(title)
   );
-  const items = entries.rows
+  const ranked = entries.rows
     .map((row) => {
       const names = [row.entry_title, ...(row.alternate_names ?? [])];
       return {
-        ...toEntry(row),
+        row,
         score: Math.max(
           ...names.flatMap((name) => gameTitles.map((title) => scoreRomTitleMatch(name, title))),
           0
         ),
-        rejected: row.rejected,
-        matchedTo: (row.matched_to ?? []).map(toGame),
       };
     })
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+    .sort((a, b) => b.score - a.score || a.row.entry_title.localeCompare(b.row.entry_title))
     .slice(0, options.limit);
+
+  const matchedTo = new Map<string, LaunchboxReviewGame[]>();
+  if (ranked.length > 0) {
+    const others = await pool.query<GameColumns & { launchbox_game_id: string }>(
+      `
+      SELECT om.launchbox_game_id, ${GAME_COLUMNS}
+      FROM launchbox_matches om
+      JOIN games g ON g.igdb_game_id = om.igdb_game_id AND g.platform_igdb_id = om.platform_igdb_id
+      WHERE om.launchbox_game_id = ANY($1::text[])
+        AND om.state IN ('auto', 'confirmed') AND ${IN_COLLECTION}
+      ORDER BY g.payload->>'title', g.igdb_game_id
+      `,
+      [ranked.map(({ row }) => row.launchbox_game_id)]
+    );
+    for (const other of others.rows) {
+      const list = matchedTo.get(other.launchbox_game_id) ?? [];
+      list.push(toGame(other));
+      matchedTo.set(other.launchbox_game_id, list);
+    }
+  }
+
+  const items = ranked.map(({ row, score }) => ({
+    ...toEntry(row),
+    score,
+    rejected: row.rejected,
+    matchedTo: matchedTo.get(row.launchbox_game_id) ?? [],
+  }));
 
   return { game: toGame(gameRow), items };
 }

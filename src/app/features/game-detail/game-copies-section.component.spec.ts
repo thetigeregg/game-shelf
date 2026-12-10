@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ChangeDetectorRef } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
@@ -494,5 +495,50 @@ describe('GameCopiesSectionComponent', () => {
       color: 'danger',
     });
     expect(component.busy).toBe(false);
+  });
+
+  it('leaves another game alone when Undo is tapped after switching games', async () => {
+    const component = create(game());
+    await component.matchEntry(CANDIDATE);
+
+    // Game B also counts lb-9 (a bundle) and is open when the toast's Undo is tapped.
+    component.game = game({ igdbGameId: '16', sourceCopies: [{ ...SOURCE, entryId: 'lb-9' }] });
+    component.ngOnChanges();
+    toasts[0].buttons?.[0].handler();
+    await flush();
+
+    expect(launchboxMock.clearDecision).toHaveBeenCalledWith('15', 38, 'lb-9');
+    expect(component.sourceRows.map((row) => row.copy.entryId)).toEqual(['lb-9']);
+  });
+
+  it('does not offer the picker on manual-only platforms', () => {
+    manualOnly$.next([38]);
+    const component = create(game());
+    component.openPicker();
+    expect(component.pickerOpen).toBe(false);
+    expect(launchboxMock.listEntryCandidates).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the list when the server refuses a match', async () => {
+    launchboxMock.confirmMatch.mockRejectedValueOnce(
+      new HttpErrorResponse({ status: 400, error: { error: 'No LaunchBox entry lb-9' } })
+    );
+    const component = create(game());
+    component.openPicker();
+    await flush();
+    component.onCandidateSearch('persona');
+    await flush();
+    launchboxMock.listEntryCandidates.mockResolvedValueOnce([]);
+
+    await component.matchEntry(CANDIDATE);
+    await flush();
+
+    expect(toasts[0]).toMatchObject({
+      message: 'This entry can no longer be matched. The list was refreshed.',
+      color: 'danger',
+    });
+    expect(launchboxMock.listEntryCandidates).toHaveBeenLastCalledWith('15', 38, 'persona');
+    expect(component.candidates).toEqual([]);
+    expect(component.pickerOpen).toBe(true);
   });
 });

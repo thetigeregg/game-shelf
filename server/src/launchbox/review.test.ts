@@ -270,7 +270,6 @@ void test('listLaunchboxCandidateEntries ranks entries by any name and lists oth
         entry_title: 'Lufia',
         alternate_names: null,
         rejected: false,
-        matched_to: null,
       },
       {
         ...ENTRY_ROW,
@@ -278,15 +277,16 @@ void test('listLaunchboxCandidateEntries ranks entries by any name and lists oth
         entry_title: 'Something Else',
         alternate_names: ['Brain Lord'],
         rejected: true,
-        matched_to: [
-          {
-            igdb_game_id: '7',
-            platform_igdb_id: 19,
-            game_title: 'Brain Lord Deluxe',
-            custom_title: null,
-            game_platform: 'Super Nintendo Entertainment System',
-          },
-        ],
+      },
+    ],
+    [
+      {
+        launchbox_game_id: 'lb-alt',
+        igdb_game_id: '7',
+        platform_igdb_id: 19,
+        game_title: 'Brain Lord Deluxe',
+        custom_title: null,
+        game_platform: 'Super Nintendo Entertainment System',
       },
     ]
   );
@@ -317,4 +317,16 @@ void test('listLaunchboxCandidateEntries ranks entries by any name and lists oth
     },
   ]);
   assert.deepEqual(result.items[1].matchedTo, []);
+  // Other matches are looked up only for the entries kept, in one query.
+  assert.deepEqual(calls[2].params, [['lb-alt', 'lb-far']]);
+  assert.equal(calls.length, 3);
+
+  const none = fakePool([{ ...GAME_ROW, effective_platform_igdb_id: 19 }], []);
+  const empty = await listLaunchboxCandidateEntries(
+    none.pool,
+    { igdbGameId: '42', platformIgdbId: 19 },
+    { search: '', limit: 10 }
+  );
+  assert.deepEqual(empty?.items, []);
+  assert.equal(none.calls.length, 2);
 });

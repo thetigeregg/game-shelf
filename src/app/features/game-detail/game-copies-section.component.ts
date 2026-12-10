@@ -7,6 +7,7 @@ import {
   OnChanges,
   inject,
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AlertController,
@@ -103,6 +104,7 @@ export class GameCopiesSectionComponent implements OnChanges {
   private pendingCopies: SourceCopy[] = [];
   private gameKey = '';
   private candidateRequest = 0;
+  private candidateSearch = '';
 
   manualChips: ManualCopyChip[] = [];
   sourceRows: SourceCopyRow[] = [];
@@ -216,7 +218,7 @@ export class GameCopiesSectionComponent implements OnChanges {
   }
 
   openPicker(): void {
-    if (this.busy) {
+    if (this.busy || this.manualOnly) {
       return;
     }
     this.pickerOpen = true;
@@ -270,10 +272,20 @@ export class GameCopiesSectionComponent implements OnChanges {
     }
 
     const { igdbGameId, platformIgdbId } = this.game;
+    const matchedGameKey = this.gameKey;
     try {
       await this.launchboxMatchService.confirmMatch(igdbGameId, platformIgdbId, entry.id);
-    } catch {
-      await this.presentToast('Unable to match this entry. Check your connection.', 'danger');
+    } catch (error) {
+      // 400: the server refused the pair, e.g. a scan removed the entry while the list was open.
+      if (error instanceof HttpErrorResponse && error.status === 400) {
+        await this.presentToast(
+          'This entry can no longer be matched. The list was refreshed.',
+          'danger'
+        );
+        void this.loadCandidates(this.candidateSearch);
+      } else {
+        await this.presentToast('Unable to match this entry. Check your connection.', 'danger');
+      }
       return;
     } finally {
       this.setBusy(false);
@@ -301,6 +313,10 @@ export class GameCopiesSectionComponent implements OnChanges {
       } else {
         await this.launchboxMatchService.clearDecision(igdbGameId, platformIgdbId, entry.id);
       }
+      // The toast can outlive the page: another game's copies must not change.
+      if (this.gameKey !== matchedGameKey) {
+        return;
+      }
       this.pendingCopies = this.pendingCopies.filter((copy) => copy.entryId !== entry.id);
       this.rejectedEntryIds.add(entry.id);
       this.rebuild();
@@ -313,6 +329,7 @@ export class GameCopiesSectionComponent implements OnChanges {
 
   private async loadCandidates(searchText: string): Promise<void> {
     const request = ++this.candidateRequest;
+    this.candidateSearch = searchText;
     this.candidates = null;
     this.changeDetector.markForCheck();
     let result: LaunchboxCandidateEntry[] | 'error';

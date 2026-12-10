@@ -345,6 +345,10 @@ export class SeriesDetailPage {
     this.seriesService.updateListSettings(overview.list.id, { showRemasters: checked });
   }
 
+  onShowMobileGamesChange(overview: SeriesOverview, checked: boolean): void {
+    this.seriesService.updateListSettings(overview.list.id, { showMobileGames: checked });
+  }
+
   setEditing(editing: boolean): void {
     this.editing = editing;
     this.editLibraryOnly = false;

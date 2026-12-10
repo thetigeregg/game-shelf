@@ -87,6 +87,7 @@ const LIST: SeriesList = {
   customName: null,
   showRemakes: false,
   showRemasters: false,
+  showMobileGames: false,
   manualOrder: null,
   games: [],
   seenGameIds: null,
@@ -104,6 +105,7 @@ function entry(overrides: Partial<SeriesTimelineEntry> = {}): SeriesTimelineEntr
     gameType: 'main_game',
     edition: false,
     platforms: [],
+    mobileOnly: false,
     releaseStatus: null,
     hiddenBy: null,
     visible: true,
@@ -663,6 +665,15 @@ describe('Series pages', () => {
       expect(page.getHiddenReason(entry())).toBeNull();
       expect(page.getHiddenReason(entry({ hiddenBy: 'user' }))).toBe('By you');
       expect(page.getHiddenReason(entry({ hiddenBy: 'rules', edition: true }))).toBe('Edition');
+      expect(page.getHiddenReason(entry({ hiddenBy: 'rules', mobileOnly: true }))).toBe(
+        'Mobile & browser'
+      );
+      // A mobile remake keeps its type label: the remakes setting hides it too.
+      expect(
+        page.getHiddenReason(
+          entry({ hiddenBy: 'rules', mobileOnly: true, category: 'remake', gameType: 'remake' })
+        )
+      ).toBe('Remake');
       expect(
         page.getHiddenReason(
           entry({
@@ -954,6 +965,10 @@ describe('Series pages', () => {
 
       page.onShowRemakesChange(ready, true);
       page.onShowRemastersChange(ready, false);
+      page.onShowMobileGamesChange(ready, true);
+      expect(seriesServiceMock.updateListSettings).toHaveBeenCalledWith('igdb:44', {
+        showMobileGames: true,
+      });
       expect(seriesServiceMock.updateListSettings).toHaveBeenCalledWith('igdb:44', {
         showRemakes: true,
       });

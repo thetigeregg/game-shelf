@@ -145,6 +145,7 @@ export class SeriesService {
       customName: null,
       showRemakes: false,
       showRemasters: false,
+      showMobileGames: false,
       manualOrder: null,
       games: [],
       seenGameIds: null,
@@ -169,6 +170,7 @@ export class SeriesService {
       customName,
       showRemakes: false,
       showRemasters: false,
+      showMobileGames: false,
       manualOrder: null,
       games: [],
       seenGameIds: null,
@@ -204,12 +206,13 @@ export class SeriesService {
 
   updateListSettings(
     id: string,
-    settings: Partial<Pick<SeriesList, 'showRemakes' | 'showRemasters'>>
+    settings: Partial<Pick<SeriesList, 'showRemakes' | 'showRemasters' | 'showMobileGames'>>
   ): void {
     this.updateList(id, (list) => ({
       ...list,
       showRemakes: settings.showRemakes ?? list.showRemakes,
       showRemasters: settings.showRemasters ?? list.showRemasters,
+      showMobileGames: settings.showMobileGames ?? list.showMobileGames,
     }));
   }
 
@@ -523,6 +526,7 @@ function normalizeList(value: unknown): SeriesList | null {
     customName,
     showRemakes: value['showRemakes'] === true,
     showRemasters: value['showRemasters'] === true,
+    showMobileGames: value['showMobileGames'] === true,
     manualOrder: normalizeGameIdList(value['manualOrder']),
     games: normalizeOverrides(value['games']),
     seenGameIds: hasCollectionId ? normalizeGameIdList(value['seenGameIds']) : null,

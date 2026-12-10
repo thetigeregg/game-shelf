@@ -38,6 +38,19 @@ const REMAKE_GAME_TYPES = new Set(['remake']);
 const REMASTER_GAME_TYPES = new Set(['remaster', 'expanded_game']);
 // Games that never came out: IGDB labels most of them main games, so the type can't hide them.
 const CANCELLED_RELEASE_STATUSES = new Set(['cancelled', 'rumored']);
+// IGDB platforms for side releases a series timeline usually skips: Web browser, Legacy Mobile
+// Device (feature phones), iOS, Android, N-Gage, Satellaview, e-Reader and Plug & Play.
+const MOBILE_PLATFORM_IGDB_IDS = new Set([82, 55, 39, 34, 42, 306, 510, 377]);
+
+/** Whether every platform the game came out on is a mobile, browser or similar one. */
+export function isMobileOnlySeriesGame(platforms: readonly SeriesPlatform[]): boolean {
+  return (
+    platforms.length > 0 &&
+    platforms.every(
+      (platform) => platform.igdbId !== null && MOBILE_PLATFORM_IGDB_IDS.has(platform.igdbId)
+    )
+  );
+}
 
 export function indexLibraryForSeries(
   games: ReadonlyArray<Pick<GameEntry, 'igdbGameId' | 'status' | 'listType'>>
@@ -178,7 +191,13 @@ export function buildSeriesTimeline(params: {
       candidate.category === 'cancelled' && (inLibrary || status !== null)
         ? candidate.typeCategory
         : candidate.category;
-    const visible = resolveVisibility(list, { category, added: candidate.added }, override);
+    // Like cancelled: a game the user has or has played is never hidden for its platforms.
+    const mobileOnly = !inLibrary && status === null && isMobileOnlySeriesGame(candidate.platforms);
+    const visible = resolveVisibility(
+      list,
+      { category, added: candidate.added, mobileOnly },
+      override
+    );
 
     return {
       igdbGameId: candidate.igdbGameId,
@@ -189,6 +208,7 @@ export function buildSeriesTimeline(params: {
       gameType: candidate.gameType,
       edition: candidate.edition,
       platforms: candidate.platforms,
+      mobileOnly,
       releaseStatus: candidate.releaseStatus,
       visible,
       hiddenBy: visible ? null : override?.visibility === 'hide' ? 'user' : 'rules',
@@ -232,7 +252,7 @@ export function buildSeriesTimeline(params: {
 
 function resolveVisibility(
   list: SeriesList,
-  game: Pick<SeriesTimelineEntry, 'category' | 'added'>,
+  game: Pick<SeriesTimelineEntry, 'category' | 'added' | 'mobileOnly'>,
   override: SeriesListGameOverride | undefined
 ): boolean {
   if (override?.visibility) {
@@ -243,12 +263,15 @@ function resolveVisibility(
 
 /** Whether the list's rules show a game when the user has not shown or hidden it themselves. */
 export function isSeriesGameVisibleByRules(
-  list: Pick<SeriesList, 'showRemakes' | 'showRemasters'>,
-  game: Pick<SeriesTimelineEntry, 'category' | 'added'>
+  list: Pick<SeriesList, 'showRemakes' | 'showRemasters' | 'showMobileGames'>,
+  game: Pick<SeriesTimelineEntry, 'category' | 'added' | 'mobileOnly'>
 ): boolean {
   // A game the user added by hand is shown whatever its type.
   if (game.added) {
     return true;
+  }
+  if (game.mobileOnly && !list.showMobileGames) {
+    return false;
   }
 
   switch (game.category) {

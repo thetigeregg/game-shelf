@@ -4585,3 +4585,7 @@
 ## v1.119.0 - 2026-12-10
 
 - a5a6c623 feat(discover): ignore games from the Popularity lane (#761)
+
+## v1.120.0 - 2026-12-10
+
+- a5a2318d feat(series): add Include mobile & browser games toggle (#762)

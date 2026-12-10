@@ -39,6 +39,7 @@ vi.mock('@ionic/angular', () => {
     IonButton: Dummy,
     IonButtons: Dummy,
     IonCol: Dummy,
+    IonSearchbar: Dummy,
     IonSpinner: Dummy,
     IonTitle: Dummy,
     IonToolbar: Dummy,

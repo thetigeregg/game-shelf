@@ -1,6 +1,6 @@
 # Game Copies (Design)
 
-Status: phases 1 and 2 shipped. Phase 3 in progress: the Copies filter, the Copy location filter, bulk Set copies and the LaunchBox review page are built. Still open: a forced scan from the app, and matching from the game page.
+Status: phases 1 and 2 shipped. Phase 3 in progress: the Copies filter, the Copy location filter, bulk Set copies, the LaunchBox review page, matching from the game page and file names on copies are built. Still open: a forced scan from the app (not planned for now).
 
 ## Goal
 
@@ -86,6 +86,7 @@ interface SourceCopy {
   kind: 'nas' | 'pc' | 'store';
   label: string; // display text: "LaunchBox", a storefront such as "Steam", or "PC"
   status: 'present' | 'installed' | 'owned' | 'unverified' | 'fileMissing';
+  fileName?: string; // file name only, never the folder; absent for store links and empty paths
 }
 ```
 
@@ -118,8 +119,9 @@ interface CopyLocation {
 ## App
 
 - **Game detail, "Copies" section:**
-  - Automatic copies are shown read-only with their LaunchBox title and status, e.g. "LaunchBox · file found", "Steam · owned", "PC · on PC".
+  - Automatic copies are shown read-only with their LaunchBox title, status (e.g. "LaunchBox · file found", "Steam · owned", "PC · on PC") and file name.
   - Each automatic copy has a "Not this copy" action. It asks for confirmation, then rejects that match through the API.
+  - "Find in LaunchBox" opens a picker of active, visible LaunchBox entries on the game's platform group (custom platform included) that don't already count for it, closest name first, with search. Each row shows the entry's title, platform, status and file name, which other games it already counts for, and whether it was rejected for this game before. Picking an entry confirms the match and shows it right away with an Undo toast. An entry that already counts for another game is allowed (one entry can hold a bundle) but asks first; the other game keeps its match. Undo restores an earlier rejection rather than clearing it, so the scan doesn't match the pair again.
   - Manual copies are shown as chips, with add and remove actions limited to locations that fit the game's platform.
 - **Game list filter:** a Copies filter on the Collection with All, "Has a copy" and "No known copy". A game has a copy when it has any manual copy, or an automatic copy that counts (file not missing, platform not manual-only, using the custom platform when set). It's stored in saved views and list preferences.
 - **Copy location filter:** a multi-select next to it: LaunchBox (NAS), LaunchBox (PC), Storefronts, then each copy location. A game matches when it has a manual copy at a selected location, or an automatic copy of a selected kind that counts. Stored as `copyLocations` (manual location ids, or `auto:nas`, `auto:pc`, `auto:store`).
@@ -301,6 +303,7 @@ Each matched LaunchBox entry becomes one `SourceCopy` on the game:
 - LaunchBox reaches the files over SMB, which ignores case, but the container mount doesn't. A path that isn't found exactly is retried one folder at a time ignoring case before it counts as missing.
 - Prefix mapping comes from `LAUNCHBOX_PATH_MAP`, a `;`-separated list of `windowsPrefix=containerPath` pairs, e.g. `//<nas-host>/<share>/roms=/data/roms` (forward or back slashes). Matching is case-insensitive and stops at folder boundaries, and a path that escapes the mapped folder with `..` counts as unmapped. The ROM share is already mounted read-only at `/data/roms`, so most games need no new mount.
 - In `launchbox_entries.path_kind`, an unmapped network path is stored as `unmapped` (for example a second share that isn't mounted), so it's never reported as a missing file.
+- Each copy carries the file's name from `ApplicationPath` (never the folder), so editions and dumps can be told apart on the game page. Store links and empty paths have none. Copies written before the field existed get it on the next scan, which rewrites every changed game (one sync event each).
 - Copies are not collapsed: each carries its entry id and title, so two editions of one game show as two copies, each with its own "not this copy".
 - Unmatched games get `sourceCopies: null`. Only games whose copies changed are patched, so after the first run (about 2,200 events) only real changes produce sync traffic.
 
@@ -369,16 +372,17 @@ CREATE TABLE IF NOT EXISTS launchbox_source_state (
 
 All endpoints use the existing mutating-request authorization (bearer token or device write token), like Discovery Match Admin.
 
-| Method   | Path                                                                       | Purpose                                       |
-| -------- | -------------------------------------------------------------------------- | --------------------------------------------- |
-| `GET`    | `/v1/admin/launchbox/status`                                               | Source health and staleness                   |
-| `GET`    | `/v1/admin/launchbox/suggestions?excludePlatformIds=&limit=`               | Review list                                   |
-| `GET`    | `/v1/admin/launchbox/file-missing?excludePlatformIds=&limit=`              | LaunchBox file missing list                   |
-| `GET`    | `/v1/admin/launchbox/unmatched-entries?search=&excludePlatformIds=&limit=` | LaunchBox only list                           |
-| `GET`    | `/v1/admin/launchbox/entries/:launchboxGameId/candidates?search=&limit=`   | Collection games an entry could be matched to |
-| `POST`   | `/v1/admin/launchbox/matches`                                              | Confirm, reject, or manually add a match      |
-| `DELETE` | `/v1/admin/launchbox/matches`                                              | Undo a decision                               |
-| `POST`   | `/v1/admin/launchbox/scan`                                                 | Enqueue a forced `launchbox_scan` job         |
+| Method   | Path                                                                              | Purpose                                       |
+| -------- | --------------------------------------------------------------------------------- | --------------------------------------------- |
+| `GET`    | `/v1/admin/launchbox/status`                                                      | Source health and staleness                   |
+| `GET`    | `/v1/admin/launchbox/suggestions?excludePlatformIds=&limit=`                      | Review list                                   |
+| `GET`    | `/v1/admin/launchbox/file-missing?excludePlatformIds=&limit=`                     | LaunchBox file missing list                   |
+| `GET`    | `/v1/admin/launchbox/unmatched-entries?search=&excludePlatformIds=&limit=`        | LaunchBox only list                           |
+| `GET`    | `/v1/admin/launchbox/entries/:launchboxGameId/candidates?search=&limit=`          | Collection games an entry could be matched to |
+| `GET`    | `/v1/admin/launchbox/games/:igdbGameId/:platformIgdbId/candidates?search=&limit=` | Entries a Collection game could be matched to |
+| `POST`   | `/v1/admin/launchbox/matches`                                                     | Confirm, reject, or manually add a match      |
+| `DELETE` | `/v1/admin/launchbox/matches`                                                     | Undo a decision                               |
+| `POST`   | `/v1/admin/launchbox/scan`                                                        | Enqueue a forced `launchbox_scan` job         |
 
 The `GET` routes and the review page ship in phase 3 (`server/src/launchbox/review.ts`). List routes return `{ total, items }`; `limit` defaults to 200 and is capped at 500, and `excludePlatformIds` is the app's manual-only platforms. Entries carry their file name only, never the folder. The forced scan route isn't built yet. The two `/v1/admin/launchbox/matches` routes ship in phase 2 (`server/src/admin-launchbox-routes.ts`). Both take a JSON body `{ igdbGameId, platformIgdbId, launchboxGameId }`, and `POST` adds `decision: 'confirmed' | 'rejected'`. A pair that isn't a Collection game and an active entry on the same platform is refused with `400`.
 

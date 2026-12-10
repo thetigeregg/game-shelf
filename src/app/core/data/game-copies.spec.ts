@@ -72,8 +72,15 @@ describe('game copies', () => {
         { ...COPY, entryId: 'lb-3', status: 'gone' },
         { ...COPY, entryId: 'lb-4', source: 'steam' },
         { ...COPY, entryId: '' },
+        { ...COPY, entryId: 'lb-5', fileName: ' Brain Lord (USA).sfc ' },
+        { ...COPY, entryId: 'lb-6', fileName: 3 },
       ])
-    ).toEqual([COPY, { ...COPY, entryId: 'lb-2', label: 'LaunchBox', title: '' }]);
+    ).toEqual([
+      COPY,
+      { ...COPY, entryId: 'lb-2', label: 'LaunchBox', title: '' },
+      { ...COPY, entryId: 'lb-5', fileName: 'Brain Lord (USA).sfc' },
+      { ...COPY, entryId: 'lb-6' },
+    ]);
     expect(normalizeSourceCopies([{ ...COPY, kind: 'cloud' }])).toBeNull();
     expect(normalizeSourceCopies(null)).toBeNull();
   });

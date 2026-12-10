@@ -110,3 +110,29 @@
   color: var(--ion-color-medium);
   font-size: 0.875rem;
 }
+
+.game-copies-file {
+  overflow-wrap: anywhere;
+  font-family: var(--ion-font-family-monospace, ui-monospace, monospace);
+  font-size: 0.85em;
+}
+
+.game-copies-candidate p + p {
+  margin-top: 4px;
+}
+
+.game-copies-also {
+  color: var(--ion-color-warning-shade);
+}
+
+.game-copies-picker-note {
+  color: var(--ion-text-color);
+}
+
+.game-copies-picker-state {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  color: var(--ion-color-medium);
+  text-align: center;
+}

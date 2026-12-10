@@ -112,6 +112,7 @@ export function normalizeSourceCopies(value: unknown): SourceCopy[] | null {
     if (!entryId || !kind || !status) {
       continue;
     }
+    const fileName = nonEmptyString(item['fileName']);
     copies.push({
       source: 'launchbox',
       entryId,
@@ -119,6 +120,7 @@ export function normalizeSourceCopies(value: unknown): SourceCopy[] | null {
       kind,
       label: nonEmptyString(item['label']) ?? 'LaunchBox',
       status,
+      ...(fileName ? { fileName } : {}),
     });
   }
   return copies.length > 0 ? copies : null;

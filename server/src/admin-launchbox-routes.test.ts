@@ -167,6 +167,7 @@ void test('DELETE removes a decision and reports whether there was one', async (
 class ReadPool {
   readonly calls: Array<{ sql: string; params: unknown[] }> = [];
   entryActive = true;
+  gameInCollection = true;
 
   query(sql: string, params: unknown[] = []) {
     this.calls.push({ sql, params });
@@ -188,6 +189,17 @@ class ReadPool {
       };
       return Promise.resolve({ rows: this.entryActive ? [entry] : [] });
     }
+    if (sql.includes('g.igdb_game_id = $1 AND g.platform_igdb_id = $2')) {
+      const game = {
+        igdb_game_id: '42',
+        platform_igdb_id: 19,
+        game_title: 'Brain Lord',
+        custom_title: null,
+        game_platform: 'Super Nintendo Entertainment System',
+        effective_platform_igdb_id: 19,
+      };
+      return Promise.resolve({ rows: this.gameInCollection ? [game] : [] });
+    }
     return Promise.resolve({ rows: [] });
   }
 }
@@ -200,6 +212,7 @@ void test('launchbox read routes reject unauthorized requests', async () => {
       '/v1/admin/launchbox/file-missing',
       '/v1/admin/launchbox/unmatched-entries',
       '/v1/admin/launchbox/entries/lb-1/candidates',
+      '/v1/admin/launchbox/games/42/19/candidates',
     ]) {
       const response = await app.inject({ method: 'GET', url });
       assert.equal(response.statusCode, 401, url);
@@ -274,5 +287,44 @@ void test('GET candidates lists games for an active entry and 404s otherwise', a
       headers: AUTH,
     });
     assert.equal(blank.statusCode, 404);
+  });
+});
+
+void test('GET game candidates lists entries for a Collection game and 404s otherwise', async () => {
+  const pool = new ReadPool();
+  await withApp(pool as unknown as FakePool, async (app) => {
+    const found = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/games/42/19/candidates?search=brain&limit=5',
+      headers: AUTH,
+    });
+    assert.equal(found.statusCode, 200);
+    const body = found.json<{ game: { igdbGameId: string; title: string }; items: unknown[] }>();
+    assert.deepEqual(body.game, {
+      igdbGameId: '42',
+      platformIgdbId: 19,
+      title: 'Brain Lord',
+      platform: 'Super Nintendo Entertainment System',
+    });
+    assert.deepEqual(body.items, []);
+    const entryQuery = pool.calls.at(-1);
+    assert.deepEqual(entryQuery?.params.slice(1), ['42', 19, '%brain%']);
+
+    for (const url of [
+      '/v1/admin/launchbox/games/abc/19/candidates',
+      '/v1/admin/launchbox/games/42/0/candidates',
+      '/v1/admin/launchbox/games/42/x/candidates',
+    ]) {
+      const bad = await app.inject({ method: 'GET', url, headers: AUTH });
+      assert.equal(bad.statusCode, 404, url);
+    }
+
+    pool.gameInCollection = false;
+    const missing = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/games/42/19/candidates',
+      headers: AUTH,
+    });
+    assert.equal(missing.statusCode, 404);
   });
 });

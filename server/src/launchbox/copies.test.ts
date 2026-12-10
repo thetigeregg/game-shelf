@@ -14,6 +14,7 @@ function entry(overrides: Partial<LaunchboxCopyEntryRow> = {}): LaunchboxCopyEnt
   return {
     launchbox_game_id: 'lb-1',
     title: 'Fallout 3',
+    application_path: null,
     path_kind: 'nas',
     file_exists: true,
     installation_state: null,
@@ -49,6 +50,19 @@ void test('buildLaunchboxSourceCopy maps each path kind to a kind, label and sta
     buildLaunchboxSourceCopy(entry({ path_kind: 'store', source: ' ', installation_state: null })),
     { ...base, kind: 'store', label: 'Store', status: 'owned' }
   );
+  // The file name only, never the folder; store links have none.
+  assert.equal(
+    buildLaunchboxSourceCopy(entry({ application_path: '\\\\nas\\roms\\pc\\Fallout 3.iso' }))
+      .fileName,
+    'Fallout 3.iso'
+  );
+  assert.equal(
+    'fileName' in
+      buildLaunchboxSourceCopy(
+        entry({ path_kind: 'store', application_path: 'steam://rungameid/22300' })
+      ),
+    false
+  );
   for (const pathKind of ['pc', 'empty']) {
     assert.deepEqual(buildLaunchboxSourceCopy(entry({ path_kind: pathKind })), {
       ...base,
@@ -75,6 +89,7 @@ interface Row {
   current_copies: unknown;
   launchbox_game_id?: string | null;
   title?: string | null;
+  application_path?: string | null;
   path_kind?: string | null;
   file_exists?: boolean | null;
   installation_state?: string | null;
@@ -136,7 +151,11 @@ void test('syncLaunchboxSourceCopies patches only games whose copies changed', a
       platform_igdb_id: 6,
       is_collection: true,
       current_copies: null,
-      ...entry({ launchbox_game_id: 'lb-2', title: 'Half-Life 2' }),
+      ...entry({
+        launchbox_game_id: 'lb-2',
+        title: 'Half-Life 2',
+        application_path: 'C:\\Games\\Half-Life 2\\hl2.exe',
+      }),
     },
     {
       igdb_game_id: '2',
@@ -168,11 +187,19 @@ void test('syncLaunchboxSourceCopies patches only games whose copies changed', a
       current_copies: [STORED_COPY],
       ...entry(),
     },
+    // Stored before copies carried file names: rewritten once to add it.
+    {
+      igdb_game_id: '6',
+      platform_igdb_id: 6,
+      is_collection: true,
+      current_copies: [STORED_COPY],
+      ...entry({ application_path: '\\\\nas\\roms\\pc\\Fallout 3.iso' }),
+    },
   ]);
 
   const patched = await syncLaunchboxSourceCopies(pool as unknown as Pool);
 
-  assert.equal(patched, 3);
+  assert.equal(patched, 4);
   assert.deepEqual(
     pool.patches.map(({ params }) => [
       params[0],
@@ -192,6 +219,7 @@ void test('syncLaunchboxSourceCopies patches only games whose copies changed', a
               kind: 'nas',
               label: 'LaunchBox',
               status: 'present',
+              fileName: 'hl2.exe',
             },
             {
               source: 'launchbox',
@@ -206,9 +234,10 @@ void test('syncLaunchboxSourceCopies patches only games whose copies changed', a
       ],
       ['3', 19, { sourceCopies: null }],
       ['5', 19, { sourceCopies: null }],
+      ['6', 6, { sourceCopies: [{ ...STORED_COPY, fileName: 'Fallout 3.iso' }] }],
     ]
   );
-  assert.equal(pool.syncEvents.length, 3);
+  assert.equal(pool.syncEvents.length, 4);
   assert.deepEqual(pool.selects[0]?.params, []);
   assert.match(pool.selects[0]?.sql ?? '', /m\.state IN \('auto', 'confirmed'\)/);
   assert.match(pool.selects[0]?.sql ?? '', /e\.removed_at IS NULL/);

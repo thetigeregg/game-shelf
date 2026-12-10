@@ -3,7 +3,6 @@ import { config } from '../config.js';
 import { buildEquivalentPlatformIds } from '../platform-groups.js';
 import { scoreRomTitleMatch } from '../roms.js';
 import { buildLaunchboxSourceCopy, type LaunchboxSourceCopy } from './copies.js';
-import { fileNameOf } from './matching.js';
 
 /** A LaunchBox entry as the review page shows it: the copy it makes plus where it lives. */
 export interface LaunchboxReviewEntry {
@@ -40,6 +39,17 @@ export interface LaunchboxFileMissingItem {
 
 export interface LaunchboxCandidateGame extends LaunchboxReviewGame {
   score: number;
+  /** The pair was rejected before; confirming replaces that decision. */
+  rejected: boolean;
+}
+
+/** A LaunchBox entry a game could be matched to by hand, from the game's page. */
+export interface LaunchboxCandidateEntry extends LaunchboxReviewEntry {
+  score: number;
+  /** The pair was rejected before; confirming replaces that decision. */
+  rejected: boolean;
+  /** Other Collection games the entry already counts as a copy of (bundles can be several). */
+  matchedTo: LaunchboxReviewGame[];
 }
 
 export interface LaunchboxReviewList<T> {
@@ -305,9 +315,14 @@ export async function listLaunchboxCandidateGames(
 
   // The search runs in SQL so every game on the platform is searched; ranking by title
   // similarity needs the JS scorer, so it runs on the rows that pass.
-  const games = await pool.query<GameColumns>(
+  const games = await pool.query<GameColumns & { rejected: boolean }>(
     `
-    SELECT ${GAME_COLUMNS}
+    SELECT ${GAME_COLUMNS},
+           EXISTS (
+             SELECT 1 FROM launchbox_matches r
+             WHERE r.igdb_game_id = g.igdb_game_id AND r.platform_igdb_id = g.platform_igdb_id
+               AND r.launchbox_game_id = $2 AND r.state = 'rejected'
+           ) AS rejected
     FROM games g
     WHERE ${IN_COLLECTION}
       AND (g.platform_igdb_id = ANY($1::int[]) OR ${GAME_EFFECTIVE_PLATFORM} = ANY($1::int[]))
@@ -334,6 +349,7 @@ export async function listLaunchboxCandidateGames(
           .map((title) => scoreRomTitleMatch(entryRow.entry_title, title)),
         0
       ),
+      rejected: row.rejected,
     }))
     .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
     .slice(0, options.limit);
@@ -341,10 +357,106 @@ export async function listLaunchboxCandidateGames(
   return { entry: toEntry(entryRow), items };
 }
 
+/**
+ * LaunchBox entries a Collection game could be matched to by hand, from the game's page: active,
+ * visible entries on the game's platform group (custom platform included) that don't already
+ * count for it, closest name first (title or alternate name). Entries that already count for
+ * other games are offered too, with those games listed, since one entry can hold a bundle.
+ * Hidden entries are left out, as on the Unmatched list (they are mostly playlist discs).
+ * Null when the game isn't in the Collection.
+ */
+export async function listLaunchboxCandidateEntries(
+  pool: Pool,
+  game: { igdbGameId: string; platformIgdbId: number },
+  options: { search: string; limit: number }
+): Promise<{ game: LaunchboxReviewGame; items: LaunchboxCandidateEntry[] } | null> {
+  const gameResult = await pool.query<GameColumns & { effective_platform_igdb_id: number }>(
+    `SELECT ${GAME_COLUMNS}, ${GAME_EFFECTIVE_PLATFORM} AS effective_platform_igdb_id
+     FROM games g
+     WHERE g.igdb_game_id = $1 AND g.platform_igdb_id = $2 AND ${IN_COLLECTION}`,
+    [game.igdbGameId, game.platformIgdbId]
+  );
+  const gameRow = gameResult.rows.at(0);
+  if (!gameRow) {
+    return null;
+  }
+
+  const entries = await pool.query<
+    EntryColumns & {
+      alternate_names: string[] | null;
+      rejected: boolean;
+      matched_to: GameColumns[] | null;
+    }
+  >(
+    `
+    SELECT ${ENTRY_COLUMNS}, e.alternate_names,
+           EXISTS (
+             SELECT 1 FROM launchbox_matches r
+             WHERE r.launchbox_game_id = e.launchbox_game_id
+               AND r.igdb_game_id = $2 AND r.platform_igdb_id = $3 AND r.state = 'rejected'
+           ) AS rejected,
+           (
+             SELECT json_agg(json_build_object(
+                      'igdb_game_id', g.igdb_game_id,
+                      'platform_igdb_id', g.platform_igdb_id,
+                      'game_title', g.payload->>'title',
+                      'custom_title', g.payload->>'customTitle',
+                      'game_platform', g.payload->>'platform'
+                    ) ORDER BY g.payload->>'title', g.igdb_game_id)
+             FROM launchbox_matches om
+             JOIN games g
+               ON g.igdb_game_id = om.igdb_game_id AND g.platform_igdb_id = om.platform_igdb_id
+             WHERE om.launchbox_game_id = e.launchbox_game_id
+               AND om.state IN ('auto', 'confirmed') AND ${IN_COLLECTION}
+           ) AS matched_to
+    FROM launchbox_entries e
+    WHERE e.removed_at IS NULL AND NOT e.hidden
+      AND e.platform_igdb_ids && $1::int[]
+      AND ($4 = '' OR e.title ILIKE $4 OR EXISTS (
+        SELECT 1 FROM unnest(e.alternate_names) AS alt(name) WHERE alt.name ILIKE $4
+      ))
+      AND NOT EXISTS (
+        SELECT 1 FROM launchbox_matches m
+        WHERE m.launchbox_game_id = e.launchbox_game_id
+          AND m.igdb_game_id = $2 AND m.platform_igdb_id = $3
+          AND m.state IN ('auto', 'confirmed')
+      )
+    `,
+    [
+      expandPlatformGroups([gameRow.platform_igdb_id, gameRow.effective_platform_igdb_id]),
+      game.igdbGameId,
+      game.platformIgdbId,
+      toIlikePattern(options.search),
+    ]
+  );
+
+  const gameTitles = [gameRow.game_title, gameRow.custom_title].filter((title): title is string =>
+    Boolean(title)
+  );
+  const items = entries.rows
+    .map((row) => {
+      const names = [row.entry_title, ...(row.alternate_names ?? [])];
+      return {
+        ...toEntry(row),
+        score: Math.max(
+          ...names.flatMap((name) => gameTitles.map((title) => scoreRomTitleMatch(name, title))),
+          0
+        ),
+        rejected: row.rejected,
+        matchedTo: (row.matched_to ?? []).map(toGame),
+      };
+    })
+    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+    .slice(0, options.limit);
+
+  return { game: toGame(gameRow), items };
+}
+
 function toEntry(row: EntryColumns): LaunchboxReviewEntry {
   const copy = buildLaunchboxSourceCopy({
     launchbox_game_id: row.launchbox_game_id,
     title: row.entry_title,
+    application_path: row.application_path,
     path_kind: row.path_kind,
     file_exists: row.file_exists,
     installation_state: row.installation_state,
@@ -357,7 +469,7 @@ function toEntry(row: EntryColumns): LaunchboxReviewEntry {
     kind: copy.kind,
     label: copy.label,
     status: copy.status,
-    fileName: fileNameOf(row.application_path) || null,
+    fileName: copy.fileName ?? null,
     hidden: row.hidden,
   };
 }

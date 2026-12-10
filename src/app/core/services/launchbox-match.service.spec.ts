@@ -151,4 +151,14 @@ describe('LaunchboxMatchService', () => {
     request.flush({ entry: {}, items: [{ igdbGameId: '1', title: 'Clock Tower' }] });
     await expect(games).resolves.toEqual([{ igdbGameId: '1', title: 'Clock Tower' }]);
   });
+
+  it('lists candidate entries for a game', async () => {
+    const service = create();
+    const entries = service.listEntryCandidates('42', 19, ' brain ');
+    const request = http.expectOne((req) => req.url === `${base}/games/42/19/candidates`);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('search')).toBe('brain');
+    request.flush({ game: {}, items: [{ id: 'lb-1', title: 'Brain Lord' }] });
+    await expect(entries).resolves.toEqual([{ id: 'lb-1', title: 'Brain Lord' }]);
+  });
 });

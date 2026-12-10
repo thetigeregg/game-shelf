@@ -629,6 +629,9 @@ describe('isMobileOnlySeriesGame', () => {
       isMobileOnlySeriesGame([
         { igdbId: 82, name: 'Web browser' },
         { igdbId: 55, name: 'Legacy Mobile Device' },
+        { igdbId: 39, name: 'iOS' },
+        { igdbId: 34, name: 'Android' },
+        { igdbId: 42, name: 'N-Gage' },
         { igdbId: 306, name: 'Satellaview' },
         { igdbId: 510, name: 'e-Reader' },
         { igdbId: 377, name: 'Plug & Play' },
@@ -638,6 +641,13 @@ describe('isMobileOnlySeriesGame', () => {
       isMobileOnlySeriesGame([
         { igdbId: 55, name: 'Legacy Mobile Device' },
         { igdbId: 19, name: 'SNES' },
+      ])
+    ).toBe(false);
+    // A console game with a phone port is not mobile-only.
+    expect(
+      isMobileOnlySeriesGame([
+        { igdbId: 29, name: 'Sega Mega Drive/Genesis' },
+        { igdbId: 39, name: 'iOS' },
       ])
     ).toBe(false);
     expect(isMobileOnlySeriesGame([{ igdbId: null, name: 'Unknown' }])).toBe(false);

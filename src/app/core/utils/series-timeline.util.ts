@@ -39,8 +39,8 @@ const REMASTER_GAME_TYPES = new Set(['remaster', 'expanded_game']);
 // Games that never came out: IGDB labels most of them main games, so the type can't hide them.
 const CANCELLED_RELEASE_STATUSES = new Set(['cancelled', 'rumored']);
 // IGDB platforms for side releases a series timeline usually skips: Web browser, Legacy Mobile
-// Device (feature phones), Satellaview, e-Reader and Plug & Play.
-const MOBILE_PLATFORM_IGDB_IDS = new Set([82, 55, 306, 510, 377]);
+// Device (feature phones), iOS, Android, N-Gage, Satellaview, e-Reader and Plug & Play.
+const MOBILE_PLATFORM_IGDB_IDS = new Set([82, 55, 39, 34, 42, 306, 510, 377]);
 
 /** Whether every platform the game came out on is a mobile, browser or similar one. */
 export function isMobileOnlySeriesGame(platforms: readonly SeriesPlatform[]): boolean {

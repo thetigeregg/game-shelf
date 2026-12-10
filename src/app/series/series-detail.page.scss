@@ -98,6 +98,34 @@
   }
 }
 
+// Light tints of the label's own color, readable in light and dark mode.
+.entry-pill {
+  --background: color-mix(in srgb, var(--entry-pill-color) 18%, transparent);
+  --color: color-mix(in srgb, var(--entry-pill-color) 65%, var(--ion-text-color, #000));
+}
+
+.entry-pill-collection {
+  --entry-pill-color: var(--ion-color-success);
+}
+
+.entry-pill-wishlist {
+  --entry-pill-color: #7e57c2;
+}
+
+.entry-pill-missing {
+  --entry-pill-color: var(--ion-color-danger);
+}
+
+.entry-pill-added {
+  --entry-pill-color: var(--ion-color-warning);
+}
+
+// A game hidden by hand: a darker gray than the rule-hidden "light" badge.
+.entry-pill-hidden-by-user {
+  --background: color-mix(in srgb, var(--ion-color-medium) 35%, transparent);
+  --color: var(--ion-text-color, #000);
+}
+
 // An inset shadow rather than a border, so the cover lines up with the other rows.
 .entry-next-up {
   &::part(native) {

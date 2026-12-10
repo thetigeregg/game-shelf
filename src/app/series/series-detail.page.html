@@ -179,12 +179,24 @@
                     @if (getPlatformLabel(entry, vm.library); as platformLabel) {
                       <p class="entry-platforms">{{ platformLabel }}</p>
                     }
-                    <p>{{ getYearLabel(entry) }} · {{ getLibraryLabel(entry) }}</p>
-                    @if (getHiddenReason(entry); as hiddenReason) {
-                      <p>Hidden · {{ hiddenReason }}</p>
-                    } @else if (entry.added) {
-                      <p>Added by you</p>
-                    }
+                    <p>{{ getYearLabel(entry) }}</p>
+                    <div class="entry-badges">
+                      <ion-badge class="entry-pill" [ngClass]="getLibraryPillClass(entry)">
+                        {{ getLibraryLabel(entry) }}
+                      </ion-badge>
+                      @if (getHiddenReason(entry); as hiddenReason) {
+                        <ion-badge
+                          [color]="entry.hiddenBy === 'user' ? undefined : 'light'"
+                          [ngClass]="{ 'entry-pill-hidden-by-user': entry.hiddenBy === 'user' }"
+                        >
+                          <ion-icon name="eye-off-outline" aria-hidden="true"></ion-icon>
+                          Hidden · {{ hiddenReason }}
+                        </ion-badge>
+                      }
+                      @if (entry.added) {
+                        <ion-badge class="entry-pill entry-pill-added">Added by you</ion-badge>
+                      }
+                    </div>
                   </ion-label>
                   @if (entry.added && !entry.inCatalog) {
                     <ion-button
@@ -269,7 +281,10 @@
                         <ion-badge color="medium">Upcoming</ion-badge>
                       }
                       @if (getHiddenReason(entry); as hiddenReason) {
-                        <ion-badge color="light">
+                        <ion-badge
+                          [color]="entry.hiddenBy === 'user' ? undefined : 'light'"
+                          [ngClass]="{ 'entry-pill-hidden-by-user': entry.hiddenBy === 'user' }"
+                        >
                           <ion-icon name="eye-off-outline" aria-hidden="true"></ion-icon>
                           Hidden · {{ hiddenReason }}
                         </ion-badge>

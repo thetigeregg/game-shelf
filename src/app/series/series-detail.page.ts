@@ -83,6 +83,7 @@ import { SERIES_EDIT_QUERY_PARAM } from './series-query-params';
 import {
   SERIES_STATUS_OPTIONS,
   getSeriesEntryLibraryLabel,
+  getSeriesEntryLibraryPillClass,
   getSeriesEntryYearLabel,
   getSeriesHiddenReason,
   getSeriesStatusColor,
@@ -304,6 +305,10 @@ export class SeriesDetailPage {
 
   getLibraryLabel(entry: SeriesTimelineEntry): string {
     return getSeriesEntryLibraryLabel(entry);
+  }
+
+  getLibraryPillClass(entry: SeriesTimelineEntry): string {
+    return getSeriesEntryLibraryPillClass(entry);
   }
 
   getStatusIcon(status: GameStatus): string {

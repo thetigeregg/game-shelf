@@ -45,12 +45,26 @@ export function getSeriesEntryLibraryLabel(
   return 'Not in library';
 }
 
+/** The pill class for the library label: green for collection, purple for wishlist, red otherwise. */
+export function getSeriesEntryLibraryPillClass(
+  entry: Pick<SeriesTimelineEntry, 'inCollection' | 'inWishlist'>
+): string {
+  if (entry.inCollection) {
+    return 'entry-pill-collection';
+  }
+  if (entry.inWishlist) {
+    return 'entry-pill-wishlist';
+  }
+  return 'entry-pill-missing';
+}
+
 const GAME_TYPE_LABELS: Record<string, string> = {
   remake: 'Remake',
   remaster: 'Remaster',
   expanded_game: 'Expanded',
   port: 'Port',
   bundle: 'Bundle',
+  dlc: 'DLC',
   dlc_addon: 'DLC',
   dlcaddon: 'DLC',
   expansion: 'Expansion',

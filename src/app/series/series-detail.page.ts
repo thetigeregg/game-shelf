@@ -5,7 +5,7 @@ import {
   ViewChild,
   inject,
 } from '@angular/core';
-import { AsyncPipe, NgClass } from '@angular/common';
+import { AsyncPipe, NgClass, NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   ActionSheetController,
@@ -83,6 +83,7 @@ import { SERIES_EDIT_QUERY_PARAM } from './series-query-params';
 import {
   SERIES_STATUS_OPTIONS,
   getSeriesEntryLibraryLabel,
+  getSeriesEntryLibraryPillClass,
   getSeriesEntryYearLabel,
   getSeriesHiddenReason,
   getSeriesStatusColor,
@@ -117,6 +118,7 @@ addIcons({
   imports: [
     AsyncPipe,
     NgClass,
+    NgTemplateOutlet,
     IonHeader,
     IonToolbar,
     IonButtons,
@@ -304,6 +306,10 @@ export class SeriesDetailPage {
 
   getLibraryLabel(entry: SeriesTimelineEntry): string {
     return getSeriesEntryLibraryLabel(entry);
+  }
+
+  getLibraryPillClass(entry: SeriesTimelineEntry): string {
+    return getSeriesEntryLibraryPillClass(entry);
   }
 
   getStatusIcon(status: GameStatus): string {

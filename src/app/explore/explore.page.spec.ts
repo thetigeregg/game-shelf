@@ -2629,6 +2629,27 @@ describe('ExplorePage explore modes UX', () => {
     });
   });
 
+  it('ignores the open popularity game by its own id and name before the detail loads', async () => {
+    alertControllerMock.create.mockResolvedValueOnce({
+      present: vi.fn().mockResolvedValue(undefined),
+      onDidDismiss: vi.fn().mockResolvedValue({ role: 'confirm' }),
+    });
+    const page = createPage() as unknown as {
+      activeDetailPopularityItem: { id: string; name: string } | null;
+      selectedGameDetail: null;
+      confirmIgnoreSelectedGameRecommendation: () => Promise<void>;
+    };
+    page.activeDetailPopularityItem = { id: '960', name: 'Feed Name' };
+    page.selectedGameDetail = null;
+
+    await page.confirmIgnoreSelectedGameRecommendation();
+
+    expect(recommendationIgnoreServiceMock.ignoreGame).toHaveBeenCalledWith({
+      igdbGameId: '960',
+      title: 'Feed Name',
+    });
+  });
+
   it('shows the lane-specific empty-state message when filtering removes selected lane items', () => {
     const page = createPage() as unknown as {
       selectedTarget: 'BACKLOG' | 'WISHLIST' | 'DISCOVERY';

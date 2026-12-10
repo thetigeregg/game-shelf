@@ -1124,14 +1124,17 @@ export class ExplorePage implements OnInit {
 
   async confirmIgnoreSelectedGameRecommendation(): Promise<void> {
     const active = this.activeDetailRecommendation;
+    const popular = this.activeDetailPopularityItem;
     const selected = this.selectedGameDetail;
-    const igdbGameId = active?.igdbGameId ?? selected?.igdbGameId ?? null;
+    const igdbGameId = active?.igdbGameId ?? popular?.id ?? selected?.igdbGameId ?? null;
 
     if (!igdbGameId) {
       return;
     }
 
-    const title = selected?.title.trim() || (active ? this.getDisplayTitle(active) : '');
+    const title =
+      selected?.title.trim() ||
+      (active ? this.getDisplayTitle(active) : popular ? this.getPopularityTitle(popular) : '');
     const displayTitle = title.length > 0 ? title : `Game #${igdbGameId}`;
     const escapedTitle = this.escapeAlertMessageText(displayTitle);
     const alert = await this.alertController.create({

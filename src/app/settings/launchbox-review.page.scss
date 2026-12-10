@@ -1,6 +1,5 @@
-.launchbox-note {
-  display: block;
-  padding: 12px 16px 4px;
+.launchbox-segment {
+  padding: 16px 16px 8px;
 }
 
 .launchbox-state {
@@ -9,6 +8,27 @@
   padding: 16px;
   color: var(--ion-color-medium);
   text-align: center;
+}
+
+.launchbox-entry {
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ion-color-step-250, #c8c7cc);
+}
+
+.launchbox-entry-heading {
+  font-size: 0.75em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.launchbox-entry-title {
+  color: var(--ion-text-color);
+}
+
+.launchbox-score {
+  margin-top: 6px;
 }
 
 .launchbox-file {

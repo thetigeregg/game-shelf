@@ -129,8 +129,8 @@ interface CopyLocation {
   - Settings → Data → Copies (`/settings/copies`) manages copy locations (add, rename, platforms, delete) and manual-only platforms
   - Review LaunchBox opens Settings → Copies → LaunchBox (`/settings/copies/launchbox`): source health and staleness, then a segment with the three LaunchBox lists below
     - **Review**: confirm or reject each suggestion
-    - **File missing**: read only; the fix is in LaunchBox or on the NAS, and the next scan picks it up
-    - **LaunchBox only**: search, then match an entry to a Collection game picked from those on its platform group, closest title first
+    - **File missing** (the Missing tab): read only; the fix is in LaunchBox or on the NAS, and the next scan picks it up
+    - **LaunchBox only** (the Unmatched tab): search, then match an entry to a Collection game picked from those on its platform group, closest title first
     - every decision shows a toast with Undo, which removes the decision again
     - manual-only platforms are left out of all three lists
 - No runtime feature flag: the server side shipped first and was verified in production, and the UI is reviewed in the dev server before merging.

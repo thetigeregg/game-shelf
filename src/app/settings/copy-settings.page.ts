@@ -13,7 +13,6 @@ import {
   IonLabel,
   IonList,
   IonListHeader,
-  IonNote,
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
@@ -57,7 +56,6 @@ export function describePlatformIds(platformIgdbIds: readonly number[]): string 
     IonListHeader,
     IonItem,
     IonLabel,
-    IonNote,
     IonIcon,
   ],
 })

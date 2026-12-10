@@ -75,8 +75,9 @@
                 <h3>Entries</h3>
                 <p>
                   {{ source.activeEntryCount ?? 0 }} entries in {{ source.fileCount ?? 0 }} platform
-                  files · {{ source.matchedGameCount ?? 0 }} games matched
+                  files
                 </p>
+                <p>{{ source.matchedGameCount ?? 0 }} games matched</p>
               </ion-label>
             </ion-item>
             @if (source.unknownPlatformNames.length > 0) {
@@ -93,25 +94,29 @@
     }
   </ion-list>
 
-  <div class="ion-padding-horizontal ion-padding-top">
+  <div class="launchbox-segment">
     <ion-segment [value]="tab()" (ionChange)="onTabChange($any($event).detail.value)">
       <ion-segment-button value="review">
         <ion-label>Review {{ countLabel(suggestions()) }}</ion-label>
       </ion-segment-button>
       <ion-segment-button value="fileMissing">
-        <ion-label>File missing {{ countLabel(fileMissing()) }}</ion-label>
+        <ion-label>Missing {{ countLabel(fileMissing()) }}</ion-label>
       </ion-segment-button>
       <ion-segment-button value="launchboxOnly">
-        <ion-label>LaunchBox only {{ countLabel(unmatched()) }}</ion-label>
+        <ion-label>Unmatched {{ countLabel(unmatched()) }}</ion-label>
       </ion-segment-button>
     </ion-segment>
   </div>
 
   @switch (tab()) {
     @case ('review') {
-      <ion-note class="launchbox-note">
-        Possible matches the scan wasn't sure about. Confirm to count the copy, or reject it.
-      </ion-note>
+      <ion-item lines="inset" class="launchbox-note">
+        <ion-label class="ion-text-wrap">
+          <p>
+            Possible matches the scan wasn't sure about. Confirm to count the copy, or reject it.
+          </p>
+        </ion-label>
+      </ion-item>
       @switch (suggestions()) {
         @case (null) {
           <div class="launchbox-state"><ion-spinner name="crescent"></ion-spinner></div>
@@ -128,12 +133,16 @@
                     <ion-label class="ion-text-wrap">
                       <h3>{{ item.game.title }}</h3>
                       <p>{{ item.game.platform }}</p>
-                      <p>LaunchBox: {{ item.entry.title }} · {{ describeEntry(item.entry) }}</p>
-                      @if (item.entry.fileName) {
-                        <p class="launchbox-file">{{ item.entry.fileName }}</p>
-                      }
+                      <div class="launchbox-entry">
+                        <p class="launchbox-entry-heading">LaunchBox entry</p>
+                        <p class="launchbox-entry-title">{{ item.entry.title }}</p>
+                        <p>{{ describeEntry(item.entry) }}</p>
+                        @if (item.entry.fileName) {
+                          <p class="launchbox-file">{{ item.entry.fileName }}</p>
+                        }
+                      </div>
                       @if (describeScore(item); as score) {
-                        <p>{{ score }}</p>
+                        <p class="launchbox-score">{{ score }}</p>
                       }
                     </ion-label>
                     <ion-buttons slot="end">
@@ -174,10 +183,14 @@
       }
     }
     @case ('fileMissing') {
-      <ion-note class="launchbox-note">
-        Collection games whose only LaunchBox copy points at a file that isn't on the NAS. Restore
-        the file or fix the entry in LaunchBox; the next scan picks it up.
-      </ion-note>
+      <ion-item lines="inset" class="launchbox-note">
+        <ion-label class="ion-text-wrap">
+          <p>
+            Collection games whose only LaunchBox copy points at a file that isn't on the NAS.
+            Restore the file or fix the entry in LaunchBox; the next scan picks it up.
+          </p>
+        </ion-label>
+      </ion-item>
       @switch (fileMissing()) {
         @case (null) {
           <div class="launchbox-state"><ion-spinner name="crescent"></ion-spinner></div>
@@ -194,10 +207,13 @@
                     <ion-label class="ion-text-wrap">
                       <h3>{{ item.game.title }}</h3>
                       <p>{{ item.game.platform }}</p>
-                      <p>LaunchBox: {{ item.entry.title }}</p>
-                      @if (item.entry.fileName) {
-                        <p class="launchbox-file">{{ item.entry.fileName }}</p>
-                      }
+                      <div class="launchbox-entry">
+                        <p class="launchbox-entry-heading">LaunchBox entry</p>
+                        <p class="launchbox-entry-title">{{ item.entry.title }}</p>
+                        @if (item.entry.fileName) {
+                          <p class="launchbox-file">{{ item.entry.fileName }}</p>
+                        }
+                      </div>
                     </ion-label>
                   </ion-item>
                 } @empty {
@@ -215,9 +231,14 @@
       }
     }
     @case ('launchboxOnly') {
-      <ion-note class="launchbox-note">
-        LaunchBox entries that match no game in Game Shelf. Match one to a Collection game by hand.
-      </ion-note>
+      <ion-item lines="inset" class="launchbox-note">
+        <ion-label class="ion-text-wrap">
+          <p>
+            LaunchBox entries that match no game in Game Shelf. Match one to a Collection game by
+            hand.
+          </p>
+        </ion-label>
+      </ion-item>
       <ion-searchbar
         placeholder="Search LaunchBox"
         [debounce]="300"
@@ -238,7 +259,8 @@
                   <ion-item>
                     <ion-label class="ion-text-wrap">
                       <h3>{{ entry.title }}</h3>
-                      <p>{{ entry.platformName }} · {{ describeEntry(entry) }}</p>
+                      <p>{{ entry.platformName }}</p>
+                      <p>{{ describeEntry(entry) }}</p>
                       @if (entry.fileName) {
                         <p class="launchbox-file">{{ entry.fileName }}</p>
                       }
@@ -288,10 +310,13 @@
       </ion-header>
       <ion-content>
         @if (pickerEntry(); as entry) {
-          <ion-note class="launchbox-note">
-            {{ entry.title }} · {{ entry.platformName }}. Collection games on this platform, closest
-            title first.
-          </ion-note>
+          <ion-item lines="inset" class="launchbox-note">
+            <ion-label class="ion-text-wrap">
+              <h3>{{ entry.title }}</h3>
+              <p>{{ entry.platformName }}</p>
+              <p>Collection games on this platform, closest title first.</p>
+            </ion-label>
+          </ion-item>
         }
         @switch (candidates()) {
           @case (null) {

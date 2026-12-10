@@ -4581,3 +4581,7 @@
 ## v1.118.2 - 2026-12-10
 
 - cb7fe453 fix(scrapers): fail HLTB/Metacritic lookups on a block (#760)
+
+## v1.119.0 - 2026-12-10
+
+- a5a6c623 feat(discover): ignore games from the Popularity lane (#761)

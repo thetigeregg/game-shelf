@@ -296,7 +296,7 @@
           [showPriceForNonWishlist]="selectedTarget === 'DISCOVERY'"
           [statusOptions]="statusOptions"
           [showAddToLibraryAction]="detailContext === 'explore'"
-          [showIgnoreAction]="detailContext === 'explore' && !!activeDetailRecommendation"
+          [showIgnoreAction]="detailContext === 'explore' && canIgnoreActiveDetail"
           [isInLibrary]="isSelectedGameInLibrary"
           [isIgnored]="isActiveDetailIgnored"
           [isAddToLibraryLoading]="isAddToLibraryLoading"

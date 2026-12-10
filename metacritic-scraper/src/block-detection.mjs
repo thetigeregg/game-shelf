@@ -1,5 +1,5 @@
 export {
   ScraperBlockedError,
-  assertNotBlocked,
+  createBlockTracker,
   describeBlockedResponse,
 } from '../../shared/scraper-block-detection.mjs';

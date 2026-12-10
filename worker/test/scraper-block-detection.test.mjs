@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ScraperBlockedError,
-  assertNotBlocked,
+  createBlockTracker,
   describeBlockedResponse,
 } from '../../shared/scraper-block-detection.mjs';
 
@@ -16,46 +16,57 @@ test('describeBlockedResponse flags a cf-mitigated response at any status', () =
     '403 (blocked by Cloudflare: challenge)'
   );
   assert.equal(
-    describeBlockedResponse(200, { 'cf-mitigated': 'challenge' }),
-    '200 (blocked by Cloudflare: challenge)'
+    describeBlockedResponse(503, { 'cf-mitigated': 'challenge' }, { subRequest: true }),
+    '503 (blocked by Cloudflare: challenge)'
   );
 });
 
-test('describeBlockedResponse flags block statuses without the header', () => {
-  for (const status of [403, 429, 503]) {
-    assert.equal(describeBlockedResponse(status, {}), `${String(status)} (likely blocked)`);
-  }
+test('describeBlockedResponse flags 403 and 429 page navigations without the header', () => {
+  assert.equal(describeBlockedResponse(403, {}), '403 (likely blocked)');
+  assert.equal(describeBlockedResponse(429, undefined), '429 (likely blocked)');
 });
 
-test('describeBlockedResponse leaves ordinary responses and site errors alone', () => {
-  for (const status of [200, 301, 404, 500, 502]) {
+test('describeBlockedResponse leaves outages, site errors and bare sub-request failures alone', () => {
+  for (const status of [200, 301, 404, 500, 502, 503]) {
     assert.equal(describeBlockedResponse(status, {}), null);
   }
-  assert.equal(describeBlockedResponse(403, undefined), '403 (likely blocked)');
+  // A logged-out user call or an ad request failing is not a block.
+  assert.equal(describeBlockedResponse(403, {}, { subRequest: true }), null);
+  assert.equal(describeBlockedResponse(429, {}, { subRequest: true }), null);
   assert.equal(describeBlockedResponse(200, { 'cf-mitigated': '' }), null);
 });
 
-test('assertNotBlocked throws ScraperBlockedError naming the source and url', () => {
+test('createBlockTracker fails only when a block was seen and nothing was found', () => {
+  const blocks = createBlockTracker('HLTB');
+  assert.equal(blocks.noteResponse(null, 'https://example.test/'), false);
+  assert.equal(blocks.noteResponse(fakeResponse(200), 'https://example.test/'), false);
+  assert.doesNotThrow(() => blocks.throwIfNothingFound(0));
+
+  assert.equal(
+    blocks.noteResponse(
+      fakeResponse(403, { 'cf-mitigated': 'challenge' }),
+      'https://example.test/'
+    ),
+    true
+  );
+  // A later block doesn't replace the first reason.
+  assert.equal(blocks.noteResponse(fakeResponse(429), 'https://example.test/search'), true);
+
+  // A fallback that found results wins over the block.
+  assert.doesNotThrow(() => blocks.throwIfNothingFound(3));
   assert.throws(
-    () =>
-      assertNotBlocked(
-        fakeResponse(403, { 'cf-mitigated': 'challenge' }),
-        'https://example.test/search',
-        'HLTB'
-      ),
+    () => blocks.throwIfNothingFound(0),
     (error) =>
       error instanceof ScraperBlockedError &&
-      error.message ===
-        'HLTB: 403 (blocked by Cloudflare: challenge) for https://example.test/search'
+      error.message === 'HLTB: 403 (blocked by Cloudflare: challenge) for https://example.test/'
   );
 });
 
-test('assertNotBlocked accepts null and non-block responses', () => {
-  assert.doesNotThrow(() => assertNotBlocked(null, 'https://example.test', 'Metacritic'));
-  assert.doesNotThrow(() =>
-    assertNotBlocked(fakeResponse(200), 'https://example.test', 'Metacritic')
+test('createBlockTracker ignores sub-request failures without cf-mitigated', () => {
+  const blocks = createBlockTracker('HLTB');
+  assert.equal(
+    blocks.noteResponse(fakeResponse(403), 'https://example.test/api/user', { subRequest: true }),
+    false
   );
-  assert.doesNotThrow(() =>
-    assertNotBlocked(fakeResponse(404), 'https://example.test', 'Metacritic')
-  );
+  assert.doesNotThrow(() => blocks.throwIfNothingFound(0));
 });

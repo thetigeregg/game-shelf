@@ -4,11 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { installSingleLineConsole } from './single-line-console.mjs';
-import {
-  ScraperBlockedError,
-  assertNotBlocked,
-  describeBlockedResponse,
-} from './block-detection.mjs';
+import { ScraperBlockedError, createBlockTracker } from './block-detection.mjs';
 
 function readEnvOrFile(name) {
   const filePath = String(process.env[`${name}_FILE`] ?? '').trim();
@@ -544,14 +540,8 @@ function rankCandidateEntries(
 async function searchHltbInBrowser(page, title, releaseYear, platform) {
   const capturedEntries = [];
   const networkEvents = [];
-  // First block seen on a search request or page. Only fails the search when nothing was captured.
-  let blockedReason = null;
-  const noteBlocked = (status, headers, url) => {
-    const reason = describeBlockedResponse(status, headers);
-    if (reason && blockedReason === null) {
-      blockedReason = `${reason} for ${url}`;
-    }
-  };
+  // Fails the search only when a block was seen and nothing was captured.
+  const blocks = createBlockTracker('HLTB');
   const responseListener = async (response) => {
     const request = response.request();
     const resourceType = request.resourceType();
@@ -578,7 +568,7 @@ async function searchHltbInBrowser(page, title, releaseYear, platform) {
         parsedUrl.pathname.includes('/search');
       shouldParsePayload = isHltbDomain && isLikelySearchPayload && status >= 200 && status < 300;
       if (isHltbDomain && isLikelySearchPayload) {
-        noteBlocked(status, response.headers(), url);
+        blocks.noteResponse(response, url, { subRequest: true });
       }
     } catch {
       shouldParsePayload = false;
@@ -620,8 +610,8 @@ async function searchHltbInBrowser(page, title, releaseYear, platform) {
       waitUntil: 'domcontentloaded',
       timeout: browserTimeoutMs,
     });
-    // A blocked shell has no search box, which would otherwise fall through to "no match".
-    assertNotBlocked(homeResponse, homeUrl, 'HLTB');
+    // A blocked shell has no search box; the direct URLs below are still tried.
+    blocks.noteResponse(homeResponse, homeUrl);
 
     const searchInput = page.locator('input[name="site-search"]').first();
 
@@ -659,9 +649,7 @@ async function searchHltbInBrowser(page, title, releaseYear, platform) {
           waitUntil: 'domcontentloaded',
           timeout: browserTimeoutMs,
         });
-        if (directResponse) {
-          noteBlocked(directResponse.status(), directResponse.headers(), directUrl);
-        }
+        blocks.noteResponse(directResponse, directUrl);
         try {
           await page.waitForLoadState('networkidle', { timeout: 5000 });
         } catch {
@@ -685,9 +673,7 @@ async function searchHltbInBrowser(page, title, releaseYear, platform) {
       }
     }
 
-    if (capturedEntries.length === 0 && blockedReason !== null) {
-      throw new ScraperBlockedError(`HLTB: ${blockedReason}`);
-    }
+    blocks.throwIfNothingFound(capturedEntries.length);
 
     const relevantEntries = filterEntriesByTitle(capturedEntries, title);
     const entriesForMatch = relevantEntries;

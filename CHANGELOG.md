@@ -4564,3 +4564,8 @@
 ## v1.116.0 - 2026-12-10
 
 - 0f49c252 feat(copies): add Copy location filter (#755)
+
+## v1.117.0 - 2026-12-10
+
+- f39b9556 feat(series): add status pills to series detail rows (#757)
+- ece61f35 docs(ios): remove Capacitor 9 upgrade notes (#756)

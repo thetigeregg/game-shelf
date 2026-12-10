@@ -597,6 +597,11 @@ describe('Series pages', () => {
       );
       expect(page.getLibraryLabel(entry({ inWishlist: true }))).toBe('In wishlist');
       expect(page.getLibraryLabel(entry())).toBe('Not in library');
+      expect(page.getLibraryPillClass(entry({ inCollection: true, inWishlist: true }))).toBe(
+        'entry-pill-collection'
+      );
+      expect(page.getLibraryPillClass(entry({ inWishlist: true }))).toBe('entry-pill-wishlist');
+      expect(page.getLibraryPillClass(entry())).toBe('entry-pill-missing');
       expect(page.getStatusIcon('paused')).toBe('pause');
       expect(page.getStatusColor('completed')).toBe('#d4af37');
       expect(page.getStatusLabel('wantToPlay')).toBe('Want to Play');
@@ -679,6 +684,7 @@ describe('Series pages', () => {
       expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'expanded_game' }))).toBe(
         'Expanded'
       );
+      expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'dlc' }))).toBe('DLC');
       expect(page.getHiddenReason(entry({ hiddenBy: 'rules', gameType: 'standalone_thing' }))).toBe(
         'Standalone thing'
       );

@@ -5,6 +5,17 @@ import { config } from './config.js';
 import { isDiscoveryListType } from './list-type.js';
 import { maybeSendWishlistSaleNotification } from './price-sale-notifications.js';
 import { applyRouteRateLimit, ensureRateLimitRegistered } from './rate-limit.js';
+import {
+  getAgeSeconds,
+  isAvailablePriceSnapshot,
+  normalizeBooleanOrNull,
+  normalizeGameId,
+  normalizeNonEmptyString,
+  normalizeNumberOrNull,
+  normalizePayloadObject,
+  normalizePositiveInteger,
+  normalizeTtlSeconds,
+} from './price-source-common.js';
 
 interface SteamPricesRouteOptions {
   fetchImpl?: typeof fetch;
@@ -181,7 +192,7 @@ export async function registerSteamPricesRoute(
         if (ageSeconds <= freshTtlSeconds) {
           incrementSteamPriceMetric('hits');
           reply.header('X-GameShelf-Steam-Price-Cache', 'HIT_FRESH');
-          const cachedStatus: SteamRouteStatus = isAvailableSnapshot(cachedSnapshot.snapshot)
+          const cachedStatus: SteamRouteStatus = isAvailablePriceSnapshot(cachedSnapshot.snapshot)
             ? 'ok'
             : 'unavailable';
           const cachedPayload: SteamRouteResponse = {
@@ -217,7 +228,7 @@ export async function registerSteamPricesRoute(
           reply.header('X-GameShelf-Steam-Price-Cache', 'HIT_STALE');
           reply.header('X-GameShelf-Steam-Price-Revalidate', scheduled ? 'scheduled' : 'skipped');
 
-          const staleStatus: SteamRouteStatus = isAvailableSnapshot(cachedSnapshot.snapshot)
+          const staleStatus: SteamRouteStatus = isAvailablePriceSnapshot(cachedSnapshot.snapshot)
             ? 'ok'
             : 'unavailable';
           const stalePayload: SteamRouteResponse = {
@@ -303,65 +314,12 @@ function buildSteamPriceCacheKey(params: {
   ].join(':');
 }
 
-function normalizePayloadObject(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return null;
-  }
-  return value as Record<string, unknown>;
-}
-
-function normalizeGameId(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function normalizeNonEmptyString(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function normalizePositiveInteger(value: unknown): number | null {
-  if (typeof value === 'number') {
-    return Number.isInteger(value) && value > 0 ? value : null;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!/^\d+$/.test(trimmed)) {
-      return null;
-    }
-    const parsed = Number.parseInt(trimmed, 10);
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-  }
-  return null;
-}
-
 function normalizeCountryCode(value: unknown): string | null {
   if (typeof value !== 'string') {
     return null;
   }
   const normalized = value.trim().toUpperCase();
   return /^[A-Z]{2}$/.test(normalized) ? normalized : null;
-}
-
-function normalizeNumberOrNull(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-      return null;
-    }
-    const parsed = Number.parseFloat(trimmed);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
-
-function normalizeBooleanOrNull(value: unknown): boolean | null {
-  return typeof value === 'boolean' ? value : null;
 }
 
 function asMoneyFromMinorUnits(value: unknown): number | null {
@@ -374,28 +332,6 @@ function asMoneyFromMinorUnits(value: unknown): number | null {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
-}
-
-function normalizeTtlSeconds(
-  input: number | undefined,
-  configured: number,
-  fallback: number
-): number {
-  if (Number.isInteger(input) && (input as number) > 0) {
-    return input as number;
-  }
-  if (Number.isInteger(configured) && configured > 0) {
-    return configured;
-  }
-  return fallback;
-}
-
-function getAgeSeconds(updatedAt: string, nowMs: number): number {
-  const updatedMs = Date.parse(updatedAt);
-  if (!Number.isFinite(updatedMs)) {
-    return Number.POSITIVE_INFINITY;
-  }
-  return Math.max(0, (nowMs - updatedMs) / 1000);
 }
 
 function readSteamSnapshotFromPayload(
@@ -433,10 +369,6 @@ function readSteamSnapshotFromPayload(
       url,
     },
   };
-}
-
-function isAvailableSnapshot(snapshot: SteamPriceSnapshot): boolean {
-  return snapshot.amount !== null || snapshot.isFree === true;
 }
 
 function scheduleSteamPriceRevalidation(params: {

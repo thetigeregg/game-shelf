@@ -4589,3 +4589,7 @@
 ## v1.120.0 - 2026-12-10
 
 - a5a2318d feat(series): add Include mobile & browser games toggle (#762)
+
+## v1.120.1 - 2026-12-10
+
+- 6c2222dc refactor(pricing): share store price route helpers (#763)

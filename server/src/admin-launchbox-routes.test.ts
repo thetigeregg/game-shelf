@@ -159,3 +159,116 @@ void test('DELETE removes a decision and reports whether there was one', async (
     assert.equal(bad.statusCode, 400);
   });
 });
+
+class ReadPool {
+  readonly calls: Array<{ sql: string; params: unknown[] }> = [];
+  entryActive = true;
+
+  query(sql: string, params: unknown[] = []) {
+    this.calls.push({ sql, params });
+    if (sql.includes('FROM launchbox_source_state')) {
+      return Promise.resolve({ rows: [] });
+    }
+    if (sql.includes('e.launchbox_game_id = $1 AND e.removed_at IS NULL')) {
+      const entry = {
+        launchbox_game_id: 'lb-1',
+        entry_title: 'Brain Lord',
+        platform_name: 'Super Nintendo Entertainment System',
+        platform_igdb_ids: [19],
+        application_path: 'C:\\Games\\Brain Lord.sfc',
+        path_kind: 'pc',
+        file_exists: null,
+        installation_state: null,
+        source: null,
+        hidden: false,
+      };
+      return Promise.resolve({ rows: this.entryActive ? [entry] : [] });
+    }
+    return Promise.resolve({ rows: [] });
+  }
+}
+
+void test('launchbox read routes reject unauthorized requests', async () => {
+  await withApp(new ReadPool() as unknown as FakePool, async (app) => {
+    for (const url of [
+      '/v1/admin/launchbox/status',
+      '/v1/admin/launchbox/suggestions',
+      '/v1/admin/launchbox/file-missing',
+      '/v1/admin/launchbox/unmatched-entries',
+      '/v1/admin/launchbox/entries/lb-1/candidates',
+    ]) {
+      const response = await app.inject({ method: 'GET', url });
+      assert.equal(response.statusCode, 401, url);
+    }
+  });
+});
+
+void test('GET status reports null before the first scan', async () => {
+  await withApp(new ReadPool() as unknown as FakePool, async (app) => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/status',
+      headers: AUTH,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { status: null });
+  });
+});
+
+void test('GET lists parse the limit, excluded platforms and search', async () => {
+  const pool = new ReadPool();
+  await withApp(pool as unknown as FakePool, async (app) => {
+    const suggestions = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/suggestions?limit=9999&excludePlatformIds=46,abc,46,0,%207',
+      headers: AUTH,
+    });
+    assert.deepEqual(suggestions.json(), { total: 0, items: [] });
+    assert.deepEqual(pool.calls.at(-1)?.params, [500, [46, 7]]);
+
+    await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/file-missing?limit=-3',
+      headers: AUTH,
+    });
+    assert.deepEqual(pool.calls.at(-1)?.params, [200, []]);
+
+    await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/unmatched-entries?limit=25&search=%20zelda%20',
+      headers: AUTH,
+    });
+    assert.deepEqual(pool.calls.at(-1)?.params, [25, [], '%zelda%']);
+  });
+});
+
+void test('GET candidates lists games for an active entry and 404s otherwise', async () => {
+  const pool = new ReadPool();
+  await withApp(pool as unknown as FakePool, async (app) => {
+    const found = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/entries/lb-1/candidates?search=brain&limit=5',
+      headers: AUTH,
+    });
+    assert.equal(found.statusCode, 200);
+    const body = found.json<{ entry: { id: string; fileName: string }; items: unknown[] }>();
+    assert.equal(body.entry.id, 'lb-1');
+    assert.equal(body.entry.fileName, 'Brain Lord.sfc');
+    assert.deepEqual(body.items, []);
+
+    pool.entryActive = false;
+    const missing = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/entries/gone/candidates',
+      headers: AUTH,
+    });
+    assert.equal(missing.statusCode, 404);
+
+    const blank = await app.inject({
+      method: 'GET',
+      url: '/v1/admin/launchbox/entries/%20/candidates',
+      headers: AUTH,
+    });
+    assert.equal(blank.statusCode, 404);
+  });
+});

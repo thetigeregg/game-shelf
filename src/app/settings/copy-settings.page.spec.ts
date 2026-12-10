@@ -20,7 +20,7 @@ vi.mock('@ionic/angular', () => {
     IonLabel: {},
     IonList: {},
     IonListHeader: {},
-    IonNote: {},
+    IonText: {},
     IonTitle: {},
     IonToolbar: {},
   };

@@ -9,6 +9,7 @@ import {
   IonContent,
   IonHeader,
   IonIcon,
+  IonText,
   IonItem,
   IonLabel,
   IonList,
@@ -57,6 +58,7 @@ export function describePlatformIds(platformIgdbIds: readonly number[]): string 
     IonItem,
     IonLabel,
     IonIcon,
+    IonText,
   ],
 })
 export class CopySettingsPage {

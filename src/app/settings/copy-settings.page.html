@@ -14,7 +14,11 @@
     </ion-list-header>
     <ion-item>
       <ion-label class="ion-text-wrap">
-        <p>A game offers the locations whose platforms include its platform.</p>
+        <p>
+          <ion-text color="dark">
+            A game offers the locations whose platforms include its platform.
+          </ion-text>
+        </p>
       </ion-label>
     </ion-item>
     @if (locations$ | async; as locations) {
@@ -40,8 +44,10 @@
     <ion-item>
       <ion-label class="ion-text-wrap">
         <p>
-          On these platforms only copies you add yourself count. LaunchBox copies still show,
-          dimmed.
+          <ion-text color="dark">
+            On these platforms only copies you add yourself count. LaunchBox copies still show,
+            dimmed.
+          </ion-text>
         </p>
       </ion-label>
     </ion-item>

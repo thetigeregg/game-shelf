@@ -16,6 +16,10 @@
   border-left: 2px solid var(--ion-color-step-250, #c8c7cc);
 }
 
+.launchbox-entry p + p {
+  margin-top: 6px;
+}
+
 .launchbox-entry-heading {
   font-size: 0.75em;
   font-weight: 600;

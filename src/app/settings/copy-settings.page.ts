@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { AsyncPipe } from '@angular/common';
+import { Router } from '@angular/router';
 import {
   ActionSheetController,
   AlertController,
@@ -8,11 +9,11 @@ import {
   IonContent,
   IonHeader,
   IonIcon,
+  IonText,
   IonItem,
   IonLabel,
   IonList,
   IonListHeader,
-  IonNote,
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
@@ -56,18 +57,23 @@ export function describePlatformIds(platformIgdbIds: readonly number[]): string 
     IonListHeader,
     IonItem,
     IonLabel,
-    IonNote,
     IonIcon,
+    IonText,
   ],
 })
 export class CopySettingsPage {
   private readonly copySettings = inject(CopySettingsService);
   private readonly alertController = inject(AlertController);
   private readonly actionSheetController = inject(ActionSheetController);
+  private readonly router = inject(Router);
 
   readonly locations$ = this.copySettings.locations$;
   readonly manualOnlyPlatformIds$ = this.copySettings.manualOnlyPlatformIds$;
   readonly describePlatforms = describePlatformIds;
+
+  openLaunchboxReview(): void {
+    void this.router.navigateByUrl('/settings/copies/launchbox');
+  }
 
   async addLocation(): Promise<void> {
     const name = await this.promptName('Add location', '');

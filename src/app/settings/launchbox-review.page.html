@@ -1,0 +1,355 @@
+<ion-header [translucent]="true">
+  <ion-toolbar>
+    <ion-buttons slot="start" [collapse]="true">
+      <ion-back-button defaultHref="/settings/copies"></ion-back-button>
+    </ion-buttons>
+    <ion-title>LaunchBox</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content [fullscreen]="true">
+  <ion-refresher slot="fixed" (ionRefresh)="refresh($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+
+  <ion-list lines="full">
+    <ion-list-header>
+      <ion-label>Source</ion-label>
+    </ion-list-header>
+    @switch (status()) {
+      @case (undefined) {
+        <ion-item lines="none">
+          <ion-spinner name="crescent" slot="start"></ion-spinner>
+          <ion-label color="medium">Loading…</ion-label>
+        </ion-item>
+      }
+      @case ('error') {
+        <ion-item lines="none">
+          <ion-label color="danger" class="ion-text-wrap">
+            Unable to load the LaunchBox status. Pull down to try again.
+          </ion-label>
+        </ion-item>
+      }
+      @case (null) {
+        <ion-item lines="none">
+          <ion-label color="medium" class="ion-text-wrap">No LaunchBox scan has run yet.</ion-label>
+        </ion-item>
+      }
+      @default {
+        @if (status(); as source) {
+          @if (source !== 'error') {
+            <ion-item>
+              <ion-label class="ion-text-wrap">
+                <h3>Last scan</h3>
+                <p>
+                  {{ source.lastScanAt ? (source.lastScanAt | date: 'medium') : 'Never' }}
+                  @if (source.lastScanStatus) {
+                    · {{ source.lastScanStatus }}
+                  }
+                </p>
+                @if (source.lastScanError) {
+                  <p class="launchbox-error">{{ source.lastScanError }}</p>
+                }
+              </ion-label>
+            </ion-item>
+            <ion-item>
+              <ion-label class="ion-text-wrap">
+                <h3>LaunchBox data last changed</h3>
+                <p>
+                  {{
+                    source.lastSourceChangeAt
+                      ? (source.lastSourceChangeAt | date: 'medium')
+                      : 'Unknown'
+                  }}
+                </p>
+                @if (source.stale) {
+                  <p class="launchbox-warning">
+                    Nothing changed in over {{ source.staleAfterDays }} days. Check that the
+                    LaunchBox folder is still syncing.
+                  </p>
+                }
+              </ion-label>
+            </ion-item>
+            <ion-item>
+              <ion-label class="ion-text-wrap">
+                <h3>Entries</h3>
+                <p>
+                  {{ source.activeEntryCount ?? 0 }} entries in {{ source.fileCount ?? 0 }} platform
+                  files
+                </p>
+                <p>{{ source.matchedGameCount ?? 0 }} games matched</p>
+              </ion-label>
+            </ion-item>
+            @if (source.unknownPlatformNames.length > 0) {
+              <ion-item>
+                <ion-label class="ion-text-wrap">
+                  <h3>Unknown platforms</h3>
+                  <p>{{ source.unknownPlatformNames.join(', ') }}</p>
+                </ion-label>
+              </ion-item>
+            }
+          }
+        }
+      }
+    }
+  </ion-list>
+
+  <div class="launchbox-segment">
+    <ion-segment [value]="tab()" (ionChange)="onTabChange($any($event).detail.value)">
+      <ion-segment-button value="review">
+        <ion-label>Review {{ countLabel(suggestions()) }}</ion-label>
+      </ion-segment-button>
+      <ion-segment-button value="fileMissing">
+        <ion-label>Missing {{ countLabel(fileMissing()) }}</ion-label>
+      </ion-segment-button>
+      <ion-segment-button value="launchboxOnly">
+        <ion-label>Unmatched {{ countLabel(unmatched()) }}</ion-label>
+      </ion-segment-button>
+    </ion-segment>
+  </div>
+
+  @switch (tab()) {
+    @case ('review') {
+      <ion-item lines="inset" class="launchbox-note">
+        <ion-label class="ion-text-wrap">
+          <p>
+            Possible matches the scan wasn't sure about. Confirm to count the copy, or reject it.
+          </p>
+        </ion-label>
+      </ion-item>
+      @switch (suggestions()) {
+        @case (null) {
+          <div class="launchbox-state"><ion-spinner name="crescent"></ion-spinner></div>
+        }
+        @case ('error') {
+          <p class="launchbox-state">Unable to load suggestions. Pull down to try again.</p>
+        }
+        @default {
+          @if (suggestions(); as list) {
+            @if (list !== 'error') {
+              <ion-list lines="full">
+                @for (item of list.items; track suggestionKey(item)) {
+                  <ion-item>
+                    <ion-label class="ion-text-wrap">
+                      <h3>{{ item.game.title }}</h3>
+                      <p>{{ item.game.platform }}</p>
+                      <div class="launchbox-entry">
+                        <p class="launchbox-entry-heading">LaunchBox entry</p>
+                        <p class="launchbox-entry-title">{{ item.entry.title }}</p>
+                        <p>{{ describeEntry(item.entry) }}</p>
+                        @if (item.entry.fileName) {
+                          <p class="launchbox-file">{{ item.entry.fileName }}</p>
+                        }
+                      </div>
+                      @if (describeScore(item); as score) {
+                        <p class="launchbox-score">{{ score }}</p>
+                      }
+                    </ion-label>
+                    <ion-buttons slot="end">
+                      <ion-button
+                        color="success"
+                        [disabled]="isBusy(suggestionKey(item))"
+                        [attr.aria-label]="
+                          'Confirm: ' + item.entry.title + ' for ' + item.game.title
+                        "
+                        (click)="confirm(item)"
+                      >
+                        <ion-icon slot="icon-only" name="checkmark" aria-hidden="true"></ion-icon>
+                      </ion-button>
+                      <ion-button
+                        color="danger"
+                        [disabled]="isBusy(suggestionKey(item))"
+                        [attr.aria-label]="
+                          'Reject: ' + item.entry.title + ' for ' + item.game.title
+                        "
+                        (click)="reject(item)"
+                      >
+                        <ion-icon slot="icon-only" name="ban" aria-hidden="true"></ion-icon>
+                      </ion-button>
+                    </ion-buttons>
+                  </ion-item>
+                } @empty {
+                  <ion-item lines="none">
+                    <ion-label color="medium">Nothing to review.</ion-label>
+                  </ion-item>
+                }
+              </ion-list>
+              @if (shownLabel(list); as shown) {
+                <p class="launchbox-state">{{ shown }}</p>
+              }
+            }
+          }
+        }
+      }
+    }
+    @case ('fileMissing') {
+      <ion-item lines="inset" class="launchbox-note">
+        <ion-label class="ion-text-wrap">
+          <p>
+            Collection games whose only LaunchBox copy points at a file that isn't on the NAS.
+            Restore the file or fix the entry in LaunchBox; the next scan picks it up.
+          </p>
+        </ion-label>
+      </ion-item>
+      @switch (fileMissing()) {
+        @case (null) {
+          <div class="launchbox-state"><ion-spinner name="crescent"></ion-spinner></div>
+        }
+        @case ('error') {
+          <p class="launchbox-state">Unable to load missing files. Pull down to try again.</p>
+        }
+        @default {
+          @if (fileMissing(); as list) {
+            @if (list !== 'error') {
+              <ion-list lines="full">
+                @for (item of list.items; track suggestionKey(item)) {
+                  <ion-item>
+                    <ion-label class="ion-text-wrap">
+                      <h3>{{ item.game.title }}</h3>
+                      <p>{{ item.game.platform }}</p>
+                      <div class="launchbox-entry">
+                        <p class="launchbox-entry-heading">LaunchBox entry</p>
+                        <p class="launchbox-entry-title">{{ item.entry.title }}</p>
+                        @if (item.entry.fileName) {
+                          <p class="launchbox-file">{{ item.entry.fileName }}</p>
+                        }
+                      </div>
+                    </ion-label>
+                  </ion-item>
+                } @empty {
+                  <ion-item lines="none">
+                    <ion-label color="medium">No missing files.</ion-label>
+                  </ion-item>
+                }
+              </ion-list>
+              @if (shownLabel(list); as shown) {
+                <p class="launchbox-state">{{ shown }}</p>
+              }
+            }
+          }
+        }
+      }
+    }
+    @case ('launchboxOnly') {
+      <ion-item lines="inset" class="launchbox-note">
+        <ion-label class="ion-text-wrap">
+          <p>
+            LaunchBox entries that match no game in Game Shelf. Match one to a Collection game by
+            hand.
+          </p>
+        </ion-label>
+      </ion-item>
+      <ion-searchbar
+        placeholder="Search LaunchBox"
+        [value]="unmatchedSearch()"
+        [debounce]="300"
+        (ionInput)="onUnmatchedSearch($any($event).detail.value)"
+      ></ion-searchbar>
+      @switch (unmatched()) {
+        @case (null) {
+          <div class="launchbox-state"><ion-spinner name="crescent"></ion-spinner></div>
+        }
+        @case ('error') {
+          <p class="launchbox-state">Unable to load LaunchBox entries. Pull down to try again.</p>
+        }
+        @default {
+          @if (unmatched(); as list) {
+            @if (list !== 'error') {
+              <ion-list lines="full">
+                @for (entry of list.items; track entry.id) {
+                  <ion-item>
+                    <ion-label class="ion-text-wrap">
+                      <h3>{{ entry.title }}</h3>
+                      <p>{{ entry.platformName }}</p>
+                      <p>{{ describeEntry(entry) }}</p>
+                      @if (entry.fileName) {
+                        <p class="launchbox-file">{{ entry.fileName }}</p>
+                      }
+                    </ion-label>
+                    <ion-button
+                      slot="end"
+                      fill="clear"
+                      [disabled]="isBusy(entry.id)"
+                      [attr.aria-label]="'Match to a game: ' + entry.title"
+                      (click)="openPicker(entry)"
+                    >
+                      <ion-icon slot="icon-only" name="link" aria-hidden="true"></ion-icon>
+                    </ion-button>
+                  </ion-item>
+                } @empty {
+                  <ion-item lines="none">
+                    <ion-label color="medium">No unmatched entries.</ion-label>
+                  </ion-item>
+                }
+              </ion-list>
+              @if (shownLabel(list); as shown) {
+                <p class="launchbox-state">{{ shown }}</p>
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  <ion-modal [isOpen]="pickerEntry() !== null" (didDismiss)="closePicker()">
+    <ng-template>
+      <ion-header>
+        <ion-toolbar>
+          <ion-title>Match to Game</ion-title>
+          <ion-buttons slot="end">
+            <ion-button (click)="closePicker()">Cancel</ion-button>
+          </ion-buttons>
+        </ion-toolbar>
+        <ion-toolbar>
+          <ion-searchbar
+            placeholder="Search your Collection"
+            [debounce]="300"
+            (ionInput)="onCandidateSearch($any($event).detail.value)"
+          ></ion-searchbar>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content>
+        @if (pickerEntry(); as entry) {
+          <ion-item lines="inset" class="launchbox-note">
+            <ion-label class="ion-text-wrap">
+              <h3>{{ entry.title }}</h3>
+              <p>{{ entry.platformName }}</p>
+              <p>Collection games on this platform, closest title first.</p>
+            </ion-label>
+          </ion-item>
+        }
+        @switch (candidates()) {
+          @case (null) {
+            <div class="launchbox-state"><ion-spinner name="crescent"></ion-spinner></div>
+          }
+          @case ('error') {
+            <p class="launchbox-state">Unable to load games. Try again.</p>
+          }
+          @default {
+            @if (candidates(); as games) {
+              @if (games !== 'error') {
+                <ion-list lines="full">
+                  @for (game of games; track game.igdbGameId + ':' + game.platformIgdbId) {
+                    <ion-item button detail="false" (click)="matchTo(game)">
+                      <ion-label class="ion-text-wrap">
+                        <h3>{{ game.title }}</h3>
+                        <p>{{ game.platform }}</p>
+                      </ion-label>
+                    </ion-item>
+                  } @empty {
+                    <ion-item lines="none">
+                      <ion-label color="medium" class="ion-text-wrap">
+                        No Collection games on this platform match.
+                      </ion-label>
+                    </ion-item>
+                  }
+                </ion-list>
+              }
+            }
+          }
+        }
+      </ion-content>
+    </ng-template>
+  </ion-modal>
+</ion-content>

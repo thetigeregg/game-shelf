@@ -24,6 +24,7 @@ function overview(
     customName: name,
     showRemakes: false,
     showRemasters: false,
+    showMobileGames: false,
     manualOrder: null,
     games: [],
     seenGameIds: null,

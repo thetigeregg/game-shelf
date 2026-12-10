@@ -8,6 +8,7 @@ import type {
 } from '../models/series.models';
 import {
   buildSeriesTimeline,
+  isMobileOnlySeriesGame,
   isSeriesGameVisibleByRules,
   categorizeSeriesGame,
   indexLibraryForSeries,
@@ -44,6 +45,7 @@ function buildList(overrides: Partial<SeriesList> = {}): SeriesList {
     customName: null,
     showRemakes: false,
     showRemasters: false,
+    showMobileGames: false,
     manualOrder: null,
     games: [],
     createdAt: '2026-12-01T00:00:00.000Z',
@@ -256,6 +258,45 @@ describe('buildSeriesTimeline', () => {
     expect(timeline.finishedCount).toBe(1);
   });
 
+  it('hides mobile and browser-only games unless the list includes them', () => {
+    const mobile = [{ igdbId: 55, name: 'Legacy Mobile Device' }];
+    const catalog: SeriesCatalog = {
+      ...CATALOG,
+      games: [
+        catalogGame('1', '2001-01-01T00:00:00.000Z', { platforms: mobile }),
+        catalogGame('2', '2002-01-01T00:00:00.000Z', {
+          platforms: [
+            { igdbId: 82, name: 'Web browser' },
+            { igdbId: 6, name: 'PC' },
+          ],
+        }),
+        catalogGame('3', '2003-01-01T00:00:00.000Z', { platforms: mobile }),
+        catalogGame('4', '2004-01-01T00:00:00.000Z', { platforms: mobile }),
+        catalogGame('5', '2005-01-01T00:00:00.000Z', { platforms: mobile }),
+      ],
+    };
+    const list = buildList({ games: [{ igdbGameId: '3', visibility: 'show', added: null }] });
+    const timeline = build({
+      list,
+      catalog,
+      library: [libraryEntry('4', null, 'wishlist')],
+      timelineStatuses: { '5': { status: 'completed', updatedAt: '2026-01-01T00:00:00.000Z' } },
+    });
+    const byId = new Map(timeline.entries.map((entry) => [entry.igdbGameId, entry]));
+
+    expect(byId.get('1')).toMatchObject({ mobileOnly: true, visible: false, hiddenBy: 'rules' });
+    // Also on PC: not mobile-only.
+    expect(byId.get('2')).toMatchObject({ mobileOnly: false, visible: true });
+    // Shown by the user.
+    expect(byId.get('3')).toMatchObject({ mobileOnly: true, visible: true, hiddenBy: null });
+    // In the library or played: never hidden for its platforms.
+    expect(byId.get('4')).toMatchObject({ mobileOnly: false, visible: true });
+    expect(byId.get('5')).toMatchObject({ mobileOnly: false, visible: true });
+
+    const included = build({ list: { ...list, showMobileGames: true }, catalog });
+    expect(visibleIds(included)).toEqual(['1', '2', '3', '4', '5']);
+  });
+
   it('adds games the user added by hand, shown whatever their type', () => {
     const timeline = build({
       list: buildList({
@@ -429,7 +470,13 @@ describe('buildSeriesTimeline', () => {
           {
             igdbGameId: '4',
             visibility: null,
-            added: { title: 'Added undated', coverUrl: null, releaseDate: null, gameType: null },
+            added: {
+              title: 'Added undated',
+              coverUrl: null,
+              releaseDate: null,
+              gameType: null,
+              platforms: [],
+            },
           },
         ],
       }),
@@ -551,13 +598,60 @@ describe('indexLibraryForSeries', () => {
 });
 
 describe('isSeriesGameVisibleByRules', () => {
-  const rules = { showRemakes: false, showRemasters: true };
+  const rules = { showRemakes: false, showRemasters: true, showMobileGames: false };
+  const game = (
+    category: 'main' | 'remake' | 'remaster' | 'other',
+    added = false,
+    mobileOnly = false
+  ) => ({ category, added, mobileOnly });
 
   it('shows main games and added games, and remakes or remasters per the list', () => {
-    expect(isSeriesGameVisibleByRules(rules, { category: 'main', added: false })).toBe(true);
-    expect(isSeriesGameVisibleByRules(rules, { category: 'remake', added: false })).toBe(false);
-    expect(isSeriesGameVisibleByRules(rules, { category: 'remaster', added: false })).toBe(true);
-    expect(isSeriesGameVisibleByRules(rules, { category: 'other', added: false })).toBe(false);
-    expect(isSeriesGameVisibleByRules(rules, { category: 'other', added: true })).toBe(true);
+    expect(isSeriesGameVisibleByRules(rules, game('main'))).toBe(true);
+    expect(isSeriesGameVisibleByRules(rules, game('remake'))).toBe(false);
+    expect(isSeriesGameVisibleByRules(rules, game('remaster'))).toBe(true);
+    expect(isSeriesGameVisibleByRules(rules, game('other'))).toBe(false);
+    expect(isSeriesGameVisibleByRules(rules, game('other', true))).toBe(true);
+  });
+
+  it('hides mobile-only games per the list, except ones the user added', () => {
+    expect(isSeriesGameVisibleByRules(rules, game('main', false, true))).toBe(false);
+    expect(isSeriesGameVisibleByRules(rules, game('main', true, true))).toBe(true);
+    const withMobile = { ...rules, showMobileGames: true };
+    expect(isSeriesGameVisibleByRules(withMobile, game('main', false, true))).toBe(true);
+    // The type rules still apply to a mobile remake.
+    expect(isSeriesGameVisibleByRules(withMobile, game('remake', false, true))).toBe(false);
+  });
+});
+
+describe('isMobileOnlySeriesGame', () => {
+  it('is true only when every platform is a mobile, browser or similar one', () => {
+    expect(
+      isMobileOnlySeriesGame([
+        { igdbId: 82, name: 'Web browser' },
+        { igdbId: 55, name: 'Legacy Mobile Device' },
+        { igdbId: 39, name: 'iOS' },
+        { igdbId: 34, name: 'Android' },
+        { igdbId: 42, name: 'N-Gage' },
+        { igdbId: 306, name: 'Satellaview' },
+        { igdbId: 510, name: 'e-Reader' },
+        { igdbId: 377, name: 'Plug & Play' },
+      ])
+    ).toBe(true);
+    expect(
+      isMobileOnlySeriesGame([
+        { igdbId: 55, name: 'Legacy Mobile Device' },
+        { igdbId: 19, name: 'SNES' },
+      ])
+    ).toBe(false);
+    // A console game with a phone port is not mobile-only.
+    expect(
+      isMobileOnlySeriesGame([
+        { igdbId: 29, name: 'Sega Mega Drive/Genesis' },
+        { igdbId: 39, name: 'iOS' },
+      ])
+    ).toBe(false);
+    expect(isMobileOnlySeriesGame([{ igdbId: null, name: 'Unknown' }])).toBe(false);
+    // Snapshots saved before platforms were kept have none: never hidden for that.
+    expect(isMobileOnlySeriesGame([])).toBe(false);
   });
 });

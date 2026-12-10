@@ -151,6 +151,7 @@ describe('SeriesService', () => {
       customName: null,
       showRemakes: false,
       showRemasters: false,
+      showMobileGames: false,
       manualOrder: null,
       games: [],
     });
@@ -215,10 +216,12 @@ describe('SeriesService', () => {
     service.trackIgdbSeries({ igdbCollectionId: 12, name: 'Metal Gear' });
 
     service.updateListSettings('igdb:12', { showRemakes: true });
+    service.updateListSettings('igdb:12', { showMobileGames: true });
     service.setManualOrder('igdb:12', ['385', '375', '385', 'x']);
     expect(service.getList('igdb:12')).toMatchObject({
       showRemakes: true,
       showRemasters: false,
+      showMobileGames: true,
       manualOrder: ['385', '375'],
     });
 

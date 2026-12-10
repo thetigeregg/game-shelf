@@ -70,6 +70,8 @@ export interface SeriesList {
   showRemakes: boolean;
   /** Also covers expanded games (Golden, Royal, director's cuts). */
   showRemasters: boolean;
+  /** Shows games released only on mobile, browser and similar platforms (see series-timeline). */
+  showMobileGames: boolean;
   /** Game ids in the user's order, or null for release order. */
   manualOrder: string[] | null;
   games: SeriesListGameOverride[];
@@ -106,6 +108,11 @@ export interface SeriesTimelineEntry {
   edition: boolean;
   /** IGDB's platforms for the game. */
   platforms: SeriesPlatform[];
+  /**
+   * Released only on mobile, browser and similar platforms, so the list's mobile setting decides
+   * whether it shows. False for a game the user has in the library or has given a status.
+   */
+  mobileOnly: boolean;
   /** IGDB release status, normalized; null when unknown or for games the user added. */
   releaseStatus: string | null;
   /** False for games hidden by the list's rules or by the user; shown only with "Show hidden". */

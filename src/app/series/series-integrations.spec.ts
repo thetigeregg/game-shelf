@@ -43,6 +43,7 @@ function makeList(id: string, igdbCollectionId: number | null): SeriesList {
     customName: null,
     showRemakes: false,
     showRemasters: false,
+    showMobileGames: false,
     manualOrder: null,
     games: [],
     seenGameIds: null,

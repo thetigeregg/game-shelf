@@ -20,7 +20,7 @@ vi.mock('@ionic/angular', () => {
     IonLabel: {},
     IonList: {},
     IonListHeader: {},
-    IonNote: {},
+    IonText: {},
     IonTitle: {},
     IonToolbar: {},
   };
@@ -28,6 +28,7 @@ vi.mock('@ionic/angular', () => {
 vi.mock('ionicons', () => ({ addIcons: vi.fn() }));
 vi.mock('ionicons/icons', () => ({ add: {} }));
 
+import { Router } from '@angular/router';
 import { ActionSheetController, AlertController } from '@ionic/angular';
 import type { CopyLocation } from '../core/models/game.models';
 import { CopySettingsService } from '../core/services/copy-settings.service';
@@ -60,6 +61,7 @@ describe('CopySettingsPage', () => {
   let sheetChoice: string | undefined;
   const alertMock = { create: vi.fn() };
   const sheetMock = { create: vi.fn() };
+  const routerMock = { navigateByUrl: vi.fn(() => Promise.resolve(true)) };
 
   function create(): CopySettingsPage {
     return TestBed.runInInjectionContext(() => new CopySettingsPage());
@@ -89,8 +91,14 @@ describe('CopySettingsPage', () => {
         { provide: CopySettingsService, useValue: settingsMock },
         { provide: AlertController, useValue: alertMock },
         { provide: ActionSheetController, useValue: sheetMock },
+        { provide: Router, useValue: routerMock },
       ],
     });
+  });
+
+  it('opens the LaunchBox review page', () => {
+    create().openLaunchboxReview();
+    expect(routerMock.navigateByUrl).toHaveBeenCalledWith('/settings/copies/launchbox');
   });
 
   it('describes platforms by name', () => {

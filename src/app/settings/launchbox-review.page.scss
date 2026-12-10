@@ -1,0 +1,50 @@
+.launchbox-segment {
+  padding: 16px 16px 8px;
+}
+
+.launchbox-state {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  color: var(--ion-color-medium);
+  text-align: center;
+}
+
+.launchbox-entry {
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ion-color-step-250, #c8c7cc);
+}
+
+.launchbox-entry p + p {
+  margin-top: 6px;
+}
+
+.launchbox-entry-heading {
+  font-size: 0.75em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.launchbox-entry-title {
+  color: var(--ion-text-color);
+}
+
+.launchbox-score {
+  margin-top: 6px;
+}
+
+.launchbox-file {
+  overflow-wrap: anywhere;
+  font-family: var(--ion-font-family-monospace, ui-monospace, monospace);
+  font-size: 0.85em;
+}
+
+.launchbox-warning {
+  color: var(--ion-color-warning-shade);
+}
+
+.launchbox-error {
+  color: var(--ion-color-danger);
+}

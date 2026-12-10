@@ -148,6 +148,22 @@ void test('scraper health check reports the status and scraper error of a failed
   assert.match(pings()[0]?.body ?? '', /failed: HTTP 502: Unable to fetch HLTB data\.$/);
 });
 
+void test('scraper health check reports a blocked lookup as a block, not a no match', async () => {
+  const { fetchImpl, pings } = fakeFetch(() =>
+    jsonResponse({ error: 'HLTB blocked the request.' }, 502)
+  );
+  const [result] = await runScraperHealthChecks({
+    pingKey: PING_KEY,
+    pingBaseUrl: PING_BASE_URL,
+    probes: [probe()],
+    fetchImpl,
+  });
+  assert.ok(result);
+  assert.equal(result.ok, false);
+  assert.equal(pings()[0]?.url, `${PING_BASE_URL}/${PING_KEY}/gameshelf-test/fail?create=1`);
+  assert.match(pings()[0]?.body ?? '', /failed: HTTP 502: HLTB blocked the request\.$/);
+});
+
 void test('scraper health check keeps raw response text out of the ping', async () => {
   const { fetchImpl, pings } = fakeFetch(() =>
     Promise.resolve(

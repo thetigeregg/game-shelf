@@ -117,7 +117,13 @@ export class SeriesDataService {
 
   readonly library$: Observable<SeriesLibrarySnapshot> = combineLatest([
     this.libraryGames$,
-    this.copySettings.manualOnlyPlatformIds$,
+    // Every sync re-reads the setting into a new array: only a real change rebuilds the library.
+    this.copySettings.manualOnlyPlatformIds$.pipe(
+      distinctUntilChanged(
+        (previous, current) =>
+          previous.length === current.length && previous.every((id, i) => id === current[i])
+      )
+    ),
   ]).pipe(
     map(([games, manualOnlyPlatformIds]) => buildLibrarySnapshot(games, manualOnlyPlatformIds)),
     shareReplay({ bufferSize: 1, refCount: true })

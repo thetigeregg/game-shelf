@@ -317,7 +317,11 @@ describe('SeriesDataService', () => {
     );
     expect(emitted.at(-1)).toEqual([true, false]);
 
-    TestBed.inject(CopySettingsService).setManualOnlyPlatformIds([]);
+    const copySettings = TestBed.inject(CopySettingsService);
+    copySettings.refreshFromStorage();
+    expect(emitted).toHaveLength(1);
+
+    copySettings.setManualOnlyPlatformIds([]);
     expect(emitted.at(-1)).toEqual([true, true]);
   });
 

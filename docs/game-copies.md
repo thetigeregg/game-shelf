@@ -19,6 +19,7 @@ Game Shelf uses the answer to:
 
 - show where a game's copies are on the game detail page
 - filter the game list by "has a copy", "no known copy", or a specific location
+- label Series rows: a Collection game is "Owned" with a copy that counts, "No known copy" without
 - list Collection games with no known copy (the backup-validation view), plus LaunchBox-specific problems: missing files, entries not in Game Shelf, and matches to review
 
 A copy from any source satisfies validation. A Vita game that isn't set up in Vita3k but is on the real Vita counts as owned.

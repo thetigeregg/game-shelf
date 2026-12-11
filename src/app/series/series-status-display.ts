@@ -34,10 +34,11 @@ export function getSeriesStatusTint(status: GameStatus): string {
 }
 
 export function getSeriesEntryLibraryLabel(
-  entry: Pick<SeriesTimelineEntry, 'inCollection' | 'inWishlist'>
+  entry: Pick<SeriesTimelineEntry, 'inCollection' | 'hasCopy' | 'inWishlist'>
 ): string {
   if (entry.inCollection) {
-    return 'In collection';
+    // Owned only when a copy backs it; otherwise it's in Collection with no copy on record.
+    return entry.hasCopy ? 'Owned' : 'No known copy';
   }
   if (entry.inWishlist) {
     return 'In wishlist';
@@ -45,12 +46,15 @@ export function getSeriesEntryLibraryLabel(
   return 'Not in library';
 }
 
-/** The pill class for the library label: green for collection, purple for wishlist, red otherwise. */
+/**
+ * The pill class for the library label: green for owned, orange for Collection games with no known
+ * copy, purple for wishlist, red otherwise.
+ */
 export function getSeriesEntryLibraryPillClass(
-  entry: Pick<SeriesTimelineEntry, 'inCollection' | 'inWishlist'>
+  entry: Pick<SeriesTimelineEntry, 'inCollection' | 'hasCopy' | 'inWishlist'>
 ): string {
   if (entry.inCollection) {
-    return 'entry-pill-collection';
+    return entry.hasCopy ? 'entry-pill-owned' : 'entry-pill-no-copy';
   }
   if (entry.inWishlist) {
     return 'entry-pill-wishlist';

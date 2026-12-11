@@ -114,6 +114,7 @@ function entry(overrides: Partial<SeriesTimelineEntry> = {}): SeriesTimelineEntr
     status: null,
     statusSource: null,
     inCollection: false,
+    hasCopy: false,
     inWishlist: false,
     state: 'notPlayed',
     ...overrides,
@@ -594,14 +595,18 @@ describe('Series pages', () => {
       expect(page.getYearLabel(entry())).toBe('1987');
       expect(page.getYearLabel(entry({ releaseDate: null }))).toBe('TBA');
       expect(page.getYearLabel(entry({ releaseDate: 'not a date' }))).toBe('TBA');
+      expect(
+        page.getLibraryLabel(entry({ inCollection: true, hasCopy: true, inWishlist: true }))
+      ).toBe('Owned');
       expect(page.getLibraryLabel(entry({ inCollection: true, inWishlist: true }))).toBe(
-        'In collection'
+        'No known copy'
       );
       expect(page.getLibraryLabel(entry({ inWishlist: true }))).toBe('In wishlist');
       expect(page.getLibraryLabel(entry())).toBe('Not in library');
-      expect(page.getLibraryPillClass(entry({ inCollection: true, inWishlist: true }))).toBe(
-        'entry-pill-collection'
-      );
+      expect(
+        page.getLibraryPillClass(entry({ inCollection: true, hasCopy: true, inWishlist: true }))
+      ).toBe('entry-pill-owned');
+      expect(page.getLibraryPillClass(entry({ inCollection: true }))).toBe('entry-pill-no-copy');
       expect(page.getLibraryPillClass(entry({ inWishlist: true }))).toBe('entry-pill-wishlist');
       expect(page.getLibraryPillClass(entry())).toBe('entry-pill-missing');
       expect(page.getStatusIcon('paused')).toBe('pause');
@@ -1449,14 +1454,16 @@ describe('Series pages', () => {
       const component = create();
       component.library = {
         index: new Map([
-          ['500', { statuses: [], inCollection: true, inWishlist: true }],
-          ['501', { statuses: [], inCollection: false, inWishlist: true }],
+          ['500', { statuses: [], inCollection: true, hasCopy: true, inWishlist: true }],
+          ['501', { statuses: [], inCollection: false, hasCopy: false, inWishlist: true }],
+          ['503', { statuses: [], inCollection: true, hasCopy: false, inWishlist: false }],
         ]),
         targets: new Map(),
         identities: new Map(),
       };
 
-      expect(component.getDetailLabel(game())).toBe('2004 · In collection');
+      expect(component.getDetailLabel(game())).toBe('2004 · Owned');
+      expect(component.getDetailLabel(game({ igdbGameId: '503' }))).toBe('2004 · No known copy');
       expect(component.getDetailLabel(game({ igdbGameId: '501', gameType: 'remake' }))).toBe(
         '2004 · Remake · In wishlist'
       );

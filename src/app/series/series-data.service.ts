@@ -20,6 +20,7 @@ import type {
   SeriesTimelineEntry,
 } from '../core/models/series.models';
 import { buildThumbImageUrl } from '../core/utils/image-url.utils';
+import { CopySettingsService } from '../core/services/copy-settings.service';
 import { GameShelfService } from '../core/services/game-shelf.service';
 import {
   SeriesService,
@@ -100,6 +101,7 @@ export interface GameSeriesInfo {
 export class SeriesDataService {
   private readonly igdbProxyService = inject(IgdbProxyService);
   private readonly gameShelfService = inject(GameShelfService);
+  private readonly copySettings = inject(CopySettingsService);
   private readonly seriesService = inject(SeriesService);
   private readonly catalogCache = new Map<number, Observable<CatalogState>>();
   private readonly catalogReload$ = new BehaviorSubject<void>(undefined);
@@ -113,8 +115,11 @@ export class SeriesDataService {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
-  readonly library$: Observable<SeriesLibrarySnapshot> = this.libraryGames$.pipe(
-    map((games) => buildLibrarySnapshot(games)),
+  readonly library$: Observable<SeriesLibrarySnapshot> = combineLatest([
+    this.libraryGames$,
+    this.copySettings.manualOnlyPlatformIds$,
+  ]).pipe(
+    map(([games, manualOnlyPlatformIds]) => buildLibrarySnapshot(games, manualOnlyPlatformIds)),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
@@ -349,9 +354,15 @@ type LibraryGame = Pick<
   | 'listType'
   | 'coverUrl'
   | 'customCoverUrl'
+  | 'copies'
+  | 'sourceCopies'
+  | 'customPlatformIgdbId'
 >;
 
-function buildLibrarySnapshot(games: readonly LibraryGame[]): SeriesLibrarySnapshot {
+function buildLibrarySnapshot(
+  games: readonly LibraryGame[],
+  manualOnlyPlatformIds: readonly number[]
+): SeriesLibrarySnapshot {
   const targets = new Map<string, SeriesLibraryTarget>();
   const identities = new Map<string, SeriesLibraryIdentity[]>();
   for (const game of games) {
@@ -375,5 +386,9 @@ function buildLibrarySnapshot(games: readonly LibraryGame[]): SeriesLibrarySnaps
       existing.platforms.push(platform);
     }
   }
-  return { index: indexLibraryForSeries(games), targets, identities };
+  return {
+    index: indexLibraryForSeries(games, manualOnlyPlatformIds),
+    targets,
+    identities,
+  };
 }

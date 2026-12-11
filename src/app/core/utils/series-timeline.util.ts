@@ -1,3 +1,4 @@
+import { hasCountedCopy } from '../data/game-copies';
 import type { GameEntry, GameStatus } from '../models/game.models';
 import type {
   SeriesCatalog,
@@ -15,6 +16,8 @@ import type {
 export interface SeriesLibraryGameInfo {
   statuses: GameStatus[];
   inCollection: boolean;
+  /** True when a Collection entry has a copy that counts (see docs/game-copies.md). */
+  hasCopy: boolean;
   inWishlist: boolean;
 }
 
@@ -53,7 +56,19 @@ export function isMobileOnlySeriesGame(platforms: readonly SeriesPlatform[]): bo
 }
 
 export function indexLibraryForSeries(
-  games: ReadonlyArray<Pick<GameEntry, 'igdbGameId' | 'status' | 'listType'>>
+  games: ReadonlyArray<
+    Pick<
+      GameEntry,
+      | 'igdbGameId'
+      | 'status'
+      | 'listType'
+      | 'copies'
+      | 'sourceCopies'
+      | 'platformIgdbId'
+      | 'customPlatformIgdbId'
+    >
+  >,
+  manualOnlyPlatformIgdbIds: readonly number[]
 ): Map<string, SeriesLibraryGameInfo> {
   const index = new Map<string, SeriesLibraryGameInfo>();
 
@@ -61,6 +76,7 @@ export function indexLibraryForSeries(
     const info = index.get(game.igdbGameId) ?? {
       statuses: [],
       inCollection: false,
+      hasCopy: false,
       inWishlist: false,
     };
     if (game.status) {
@@ -68,6 +84,8 @@ export function indexLibraryForSeries(
     }
     if (game.listType === 'collection') {
       info.inCollection = true;
+      // A copy on any of the game's Collection platforms counts.
+      info.hasCopy ||= hasCountedCopy(game, manualOnlyPlatformIgdbIds);
     } else {
       info.inWishlist = true;
     }
@@ -218,6 +236,7 @@ export function buildSeriesTimeline(params: {
       statusSource:
         libraryStatus !== null ? 'library' : timelineStatus !== null ? 'timeline' : null,
       inCollection: libraryInfo?.inCollection ?? false,
+      hasCopy: libraryInfo?.hasCopy ?? false,
       inWishlist: libraryInfo?.inWishlist ?? false,
       state: resolveState({
         status,

@@ -109,8 +109,13 @@
   --color: color-mix(in srgb, var(--entry-pill-color) 65%, var(--ion-text-color, #000));
 }
 
-.entry-pill-collection {
+.entry-pill-owned {
   --entry-pill-color: var(--ion-color-success);
+}
+
+// Orange, apart from the yellow "Added" pill that can sit next to it.
+.entry-pill-no-copy {
+  --entry-pill-color: #ef6c00;
 }
 
 .entry-pill-wishlist {

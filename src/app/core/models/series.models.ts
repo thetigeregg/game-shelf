@@ -127,6 +127,8 @@ export interface SeriesTimelineEntry {
   /** Where `status` came from: the library entry, or the timeline's own status. */
   statusSource: 'library' | 'timeline' | null;
   inCollection: boolean;
+  /** True when a Collection entry of the game has a copy that counts (see docs/game-copies.md). */
+  hasCopy: boolean;
   inWishlist: boolean;
   state: SeriesTimelineEntryState;
 }

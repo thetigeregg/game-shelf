@@ -175,7 +175,7 @@ export class SeriesAddGameComponent implements OnInit {
     const parts = [
       game.releaseYear !== null ? String(game.releaseYear) : 'TBA',
       getSeriesGameTypeLabel(game.gameType),
-      // Only owned games are marked: "Not in library" on every other result would be noise.
+      // Only library games are marked: "Not in library" on every other result would be noise.
       libraryInfo ? getSeriesEntryLibraryLabel(libraryInfo) : null,
     ];
     return parts.filter((part): part is string => part !== null).join(' · ');

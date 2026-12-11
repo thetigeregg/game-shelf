@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GameEntry } from '../models/game.models';
+import type { GameEntry, SourceCopy } from '../models/game.models';
 import type {
   SeriesCatalog,
   SeriesCatalogGame,
@@ -72,26 +72,38 @@ const CATALOG: SeriesCatalog = {
   ],
 };
 
+type LibraryEntry = Parameters<typeof indexLibraryForSeries>[0][number];
+
 function libraryEntry(
   igdbGameId: string,
   status: GameEntry['status'],
-  listType: GameEntry['listType'] = 'collection'
-): Pick<GameEntry, 'igdbGameId' | 'status' | 'listType'> {
-  return { igdbGameId, status, listType };
+  listType: GameEntry['listType'] = 'collection',
+  extra: Partial<LibraryEntry> = {}
+): LibraryEntry {
+  return { igdbGameId, status, listType, platformIgdbId: 6, ...extra };
 }
+
+const LAUNCHBOX_COPY: SourceCopy = {
+  source: 'launchbox',
+  entryId: 'lb-1',
+  title: 'Game',
+  kind: 'nas',
+  label: 'LaunchBox',
+  status: 'present',
+};
 
 function build(
   params: {
     list?: SeriesList;
     catalog?: SeriesCatalog | null;
-    library?: Array<Pick<GameEntry, 'igdbGameId' | 'status' | 'listType'>>;
+    library?: LibraryEntry[];
     timelineStatuses?: Record<string, SeriesTimelineStatus>;
   } = {}
 ) {
   return buildSeriesTimeline({
     list: params.list ?? buildList(),
     catalog: params.catalog === undefined ? CATALOG : params.catalog,
-    library: indexLibraryForSeries(params.library ?? []),
+    library: indexLibraryForSeries(params.library ?? [], []),
     timelineStatuses: new Map(Object.entries(params.timelineStatuses ?? {})),
     now: NOW,
   });
@@ -392,6 +404,24 @@ describe('buildSeriesTimeline', () => {
     });
   });
 
+  it('carries whether the game has a copy onto its entry', () => {
+    const timeline = build({
+      library: [
+        libraryEntry('375', null, 'collection', { sourceCopies: [LAUNCHBOX_COPY] }),
+        libraryEntry('380', null, 'collection'),
+      ],
+    });
+
+    expect(timeline.entries.find((entry) => entry.igdbGameId === '375')).toMatchObject({
+      inCollection: true,
+      hasCopy: true,
+    });
+    expect(timeline.entries.find((entry) => entry.igdbGameId === '380')).toMatchObject({
+      inCollection: true,
+      hasCopy: false,
+    });
+  });
+
   it('uses the timeline status when the library entry has no status', () => {
     const timeline = build({
       library: [libraryEntry('375', null)],
@@ -582,18 +612,67 @@ describe('buildSeriesTimeline', () => {
 
 describe('indexLibraryForSeries', () => {
   it('merges platform entries of one game', () => {
-    const index = indexLibraryForSeries([
-      libraryEntry('1', 'completed', 'collection'),
-      libraryEntry('1', null, 'wishlist'),
-      libraryEntry('2', null, 'wishlist'),
-    ]);
+    const index = indexLibraryForSeries(
+      [
+        libraryEntry('1', 'completed', 'collection'),
+        libraryEntry('1', null, 'wishlist'),
+        libraryEntry('2', null, 'wishlist'),
+      ],
+      []
+    );
 
     expect(index.get('1')).toEqual({
       statuses: ['completed'],
       inCollection: true,
+      hasCopy: false,
       inWishlist: true,
     });
-    expect(index.get('2')).toEqual({ statuses: [], inCollection: false, inWishlist: true });
+    expect(index.get('2')).toEqual({
+      statuses: [],
+      inCollection: false,
+      hasCopy: false,
+      inWishlist: true,
+    });
+  });
+
+  it('marks a game owned when any Collection entry has a copy that counts', () => {
+    const index = indexLibraryForSeries(
+      [
+        libraryEntry('1', null, 'collection'),
+        libraryEntry('1', null, 'collection', {
+          platformIgdbId: 19,
+          copies: [{ locationId: 'shelf', addedAt: '2026-01-01T00:00:00.000Z' }],
+        }),
+        libraryEntry('2', null, 'collection', { sourceCopies: [LAUNCHBOX_COPY] }),
+      ],
+      []
+    );
+
+    expect(index.get('1')?.hasCopy).toBe(true);
+    expect(index.get('2')?.hasCopy).toBe(true);
+  });
+
+  it('does not count missing files, manual-only platforms or Wishlist copies', () => {
+    const index = indexLibraryForSeries(
+      [
+        libraryEntry('1', null, 'collection', {
+          sourceCopies: [{ ...LAUNCHBOX_COPY, status: 'fileMissing' }],
+        }),
+        // PS Vita: only manual copies count.
+        libraryEntry('2', null, 'collection', {
+          platformIgdbId: 46,
+          sourceCopies: [LAUNCHBOX_COPY],
+        }),
+        libraryEntry('3', null, 'wishlist', {
+          copies: [{ locationId: 'shelf', addedAt: '2026-01-01T00:00:00.000Z' }],
+        }),
+      ],
+      [46]
+    );
+
+    expect(index.get('1')?.hasCopy).toBe(false);
+    expect(index.get('2')?.hasCopy).toBe(false);
+    expect(index.get('3')).toMatchObject({ inWishlist: true, hasCopy: false });
   });
 });
 

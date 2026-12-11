@@ -4,6 +4,10 @@ import { BehaviorSubject, Subject, firstValueFrom, of, throwError } from 'rxjs';
 import { IgdbProxyService } from '../core/api/igdb-proxy.service';
 import type { GameEntry, ListType } from '../core/models/game.models';
 import type { SeriesCatalog } from '../core/models/series.models';
+import {
+  COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY,
+  CopySettingsService,
+} from '../core/services/copy-settings.service';
 import { GameShelfService } from '../core/services/game-shelf.service';
 import {
   SERIES_LISTS_STORAGE_KEY,
@@ -101,6 +105,7 @@ describe('SeriesDataService', () => {
   beforeEach(() => {
     localStorage.removeItem(SERIES_LISTS_STORAGE_KEY);
     localStorage.removeItem(SERIES_TIMELINE_STATUSES_STORAGE_KEY);
+    localStorage.removeItem(COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY);
     vi.clearAllMocks();
     collection$ = new BehaviorSubject<GameEntry[]>([]);
     wishlist$ = new BehaviorSubject<GameEntry[]>([]);
@@ -289,6 +294,31 @@ describe('SeriesDataService', () => {
 
     expect(data.getGame('1')).toBe(game);
     expect(igdbProxyMock.getGameById).toHaveBeenCalledWith('1');
+  });
+
+  it('marks games with a counted copy, following the manual-only platforms setting', () => {
+    const { data } = configure();
+    const launchBoxCopy = {
+      source: 'launchbox' as const,
+      entryId: 'lb-1',
+      title: 'Game',
+      kind: 'pc' as const,
+      label: 'LaunchBox',
+      status: 'unverified' as const,
+    };
+    // PS Vita (46) is manual-only by default, so its LaunchBox copy doesn't count.
+    collection$.next([
+      libraryGame('1', 'collection', 6, { sourceCopies: [launchBoxCopy] }),
+      libraryGame('2', 'collection', 46, { sourceCopies: [launchBoxCopy] }),
+    ]);
+    const emitted: boolean[][] = [];
+    data.library$.subscribe((library) =>
+      emitted.push(['1', '2'].map((id) => library.index.get(id)?.hasCopy ?? false))
+    );
+    expect(emitted.at(-1)).toEqual([true, false]);
+
+    TestBed.inject(CopySettingsService).setManualOnlyPlatformIds([]);
+    expect(emitted.at(-1)).toEqual([true, true]);
   });
 
   it('keeps every library entry of a game for status changes', async () => {

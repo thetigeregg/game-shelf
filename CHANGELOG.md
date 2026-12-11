@@ -4597,3 +4597,7 @@
 ## v1.121.0 - 2026-12-10
 
 - d5f2ba95 feat(copies): match LaunchBox entries from the game page (#764)
+
+## v1.122.0 - 2026-12-11
+
+- 4b084a94 feat(series): label owned games from copies (#765)

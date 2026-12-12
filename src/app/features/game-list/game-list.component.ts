@@ -219,6 +219,7 @@ import { isNativePlatform } from '../../core/utils/native-platform.util';
 import { addIcons } from 'ionicons';
 import {
   star,
+  checkmark,
   ellipsisHorizontal,
   close,
   closeCircle,
@@ -4490,9 +4491,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
     return group;
   }
 
-  getDetailPlatformChipLabel(row: GameEntry): string {
-    const status = row.status ? getGameStatusLabel(row.status) : 'No status';
-    return `${this.getGameDisplayPlatformLabel(row)} · ${status}`;
+  getDetailPlatformStatusLabel(row: GameEntry): string {
+    return row.status ? getGameStatusLabel(row.status) : 'No status';
   }
 
   /** Shows another platform of the open game, keeping the back stack. */
@@ -6806,6 +6806,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
     addIcons({
       star,
+      checkmark,
       ellipsisHorizontal,
       close,
       closeCircle,

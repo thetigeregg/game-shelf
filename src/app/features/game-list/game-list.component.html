@@ -554,37 +554,61 @@
         >
           @if (getDetailPlatformGroup(game); as platformGroup) {
             <section detail-platforms class="detail-platforms" aria-label="Platforms">
-              <div class="detail-platforms-chips" role="group" aria-label="Choose a platform">
-                @for (row of platformGroup.rows; track getGameKey(row)) {
+              <h2 class="detail-platforms-title">Platforms</h2>
+              <div class="detail-platforms-card">
+                <ion-list class="detail-platforms-list" lines="full">
+                  @for (row of platformGroup.rows; track getGameKey(row)) {
+                    <ion-item
+                      button
+                      detail="false"
+                      [class.detail-platform-current]="getGameKey(row) === getGameKey(game)"
+                      [attr.aria-current]="getGameKey(row) === getGameKey(game) ? 'page' : null"
+                      (click)="onDetailPlatformSelect(row)"
+                    >
+                      <ion-label class="detail-platform-label">
+                        <h3>
+                          {{ getGameDisplayPlatformLabel(row) }}
+                          @if (platformGroup.grouped && row === platformGroup.primary) {
+                            <span class="detail-platform-primary">
+                              <ion-icon name="star" aria-hidden="true"></ion-icon>
+                              Primary
+                            </span>
+                          }
+                        </h3>
+                        <p>{{ getDetailPlatformStatusLabel(row) }}</p>
+                      </ion-label>
+                      @if (getGameKey(row) === getGameKey(game)) {
+                        <ion-icon
+                          slot="end"
+                          name="checkmark"
+                          color="primary"
+                          aria-label="Showing this platform"
+                        ></ion-icon>
+                      }
+                    </ion-item>
+                  }
+                </ion-list>
+                <div class="detail-platforms-actions">
+                  @if (
+                    platformGroup.grouped && getGameKey(platformGroup.primary) !== getGameKey(game)
+                  ) {
+                    <button
+                      type="button"
+                      class="detail-platforms-action"
+                      (click)="makeDetailPlatformPrimary(game)"
+                    >
+                      <ion-icon name="star-outline" aria-hidden="true"></ion-icon>
+                      Make {{ getGameDisplayPlatformLabel(game) }} primary
+                    </button>
+                  }
                   <button
                     type="button"
-                    class="detail-platform-chip"
-                    [class.detail-platform-chip-current]="getGameKey(row) === getGameKey(game)"
-                    [attr.aria-pressed]="getGameKey(row) === getGameKey(game)"
-                    (click)="onDetailPlatformSelect(row)"
+                    class="detail-platforms-action"
+                    (click)="setDetailGameGrouped(game, !platformGroup.grouped)"
                   >
-                    @if (platformGroup.grouped && row === platformGroup.primary) {
-                      <ion-icon name="star" aria-label="Primary platform"></ion-icon>
-                    }
-                    <span>{{ getDetailPlatformChipLabel(row) }}</span>
+                    {{ platformGroup.grouped ? "Don't group this game" : 'Group this game' }}
                   </button>
-                }
-              </div>
-              <div class="detail-platforms-actions">
-                @if (
-                  platformGroup.grouped && getGameKey(platformGroup.primary) !== getGameKey(game)
-                ) {
-                  <ion-button fill="clear" size="small" (click)="makeDetailPlatformPrimary(game)">
-                    Make primary
-                  </ion-button>
-                }
-                <ion-button
-                  fill="clear"
-                  size="small"
-                  (click)="setDetailGameGrouped(game, !platformGroup.grouped)"
-                >
-                  {{ platformGroup.grouped ? "Don't group this game" : 'Group this game' }}
-                </ion-button>
+                </div>
               </div>
             </section>
           }

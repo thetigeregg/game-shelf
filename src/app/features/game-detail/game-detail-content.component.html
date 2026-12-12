@@ -27,7 +27,6 @@
           <h1 #titleText class="detail-game-name">{{ displayTitle }}</h1>
           <p class="detail-header-meta">{{ headerMetaLabel }}</p>
         </header>
-        <ng-content select="[detail-platforms]"></ng-content>
 
         @if (showAddToLibraryAction || showIgnoreAction) {
           <ion-toolbar class="detail-actions-toolbar">
@@ -389,6 +388,7 @@
             </ion-label>
           </ion-item>
         </ion-list>
+        <ng-content select="[detail-platforms]"></ng-content>
         @if (copiesGame; as copiesGameValue) {
           <app-game-copies-section [game]="copiesGameValue"></app-game-copies-section>
         }

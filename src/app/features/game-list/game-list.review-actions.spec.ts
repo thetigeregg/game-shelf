@@ -665,8 +665,8 @@ describe('game-list review actions', () => {
       expect(group?.rows).toEqual([botwSwitch, botwWiiU]);
       expect(group?.primary).toBe(botwSwitch);
       expect(group?.grouped).toBe(true);
-      expect(page.getDetailPlatformChipLabel(botwSwitch)).toBe('Switch · Completed');
-      expect(page.getDetailPlatformChipLabel(botwWiiU)).toBe('Wii U · No status');
+      expect(page.getDetailPlatformStatusLabel(botwSwitch)).toBe('Completed');
+      expect(page.getDetailPlatformStatusLabel(botwWiiU)).toBe('No status');
     });
 
     it("follows the user's primary pick and the ungrouped list", () => {

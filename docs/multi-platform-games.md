@@ -121,10 +121,10 @@ Selecting a card selects the rows it shows: every row when unfiltered, only the 
 
 ## Game page
 
-- A platform switcher under the title lists every Collection row of the game (grouped or not), as chips such as "Switch · Completed" with a star on the primary. It opens on the row the card shows. It appears only for games with two or more Collection platforms.
+- A **Platforms** section above Copies, styled like Copies and Series, lists every Collection row of the game (grouped or not): platform name, its status, a star with "Primary", and a check on the platform being shown. Tapping a row switches to it. It opens on the row the card shows, and appears only for games with two or more Collection platforms.
 - The switcher shows each platform's status next to its name ("Switch · Completed", "Wii U · Want to Play"). This is the only place a secondary row's status appears.
 - Everything below the switcher works on the selected row, exactly as today: status, rating, notes, tags, copies, price, review, compatibility, manuals, ROMs and metadata refresh.
-- "Make primary" on the selected row writes the primary setting.
+- "Make <platform> primary", at the bottom of the section, writes the primary setting for the platform being shown.
 - "Don't group this game" adds the game to the ungrouped setting. When the game is ungrouped, the option reads "Group this game".
 - **"Add another platform" is deferred.** Search already adds a second platform of a game you own: its "Duplicate Game" alert only fires for the same game on the same platform. A shortcut from the game page can come later if search proves clumsy.
 

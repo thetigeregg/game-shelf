@@ -257,11 +257,16 @@ describe('GameCopiesSectionComponent', () => {
       .mockResolvedValueOnce(game({ copies: [{ locationId: 'ps-vita', addedAt: 'now' }] }))
       .mockRejectedValueOnce(new Error('gone'));
     const component = create(game());
+    const emitted: GameEntry[] = [];
+    component.gameChange.subscribe((entry) => emitted.push(entry));
     alertValues = ['ps-vita', 'psp'];
 
     await component.addCopy();
 
     expect(component.manualChips.map((chip) => chip.locationId)).toEqual(['ps-vita']);
+    expect(emitted.map((entry) => entry.copies)).toEqual([
+      [{ locationId: 'ps-vita', addedAt: 'now' }],
+    ]);
     expect(toastControllerMock.create).toHaveBeenCalledWith(
       expect.objectContaining({ color: 'danger' })
     );

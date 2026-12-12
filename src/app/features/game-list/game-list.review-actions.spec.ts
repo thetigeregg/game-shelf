@@ -1967,6 +1967,31 @@ describe('game-list review actions', () => {
     expect(immediate.isEditMetadataModalOpen).toBe(true);
   });
 
+  it('adopts a copy saved on the game page as the open game, ignoring other games', () => {
+    const open = createGame({ igdbGameId: '15', platformIgdbId: 38, notes: 'kept' });
+    const saved = { ...open, copies: [{ locationId: 'psp', addedAt: 'now' }] };
+    const page = Object.create(GameListComponent.prototype) as GameListComponent;
+    const loadSimilarLibraryGamesForDetail = vi.fn();
+    const resolveManualForGame = vi.fn();
+    Object.assign(page, {
+      selectedGame: open,
+      isNoteDirty: false,
+      loadSimilarLibraryGamesForDetail,
+      resolveManualForGame,
+      changeDetectorRef: { markForCheck: vi.fn() },
+    });
+
+    page.onSelectedGameCopiesChange(saved);
+
+    // The detail payload is rebuilt from selectedGame, so it must carry the saved copies.
+    expect(page.selectedGame).toBe(saved);
+    expect(loadSimilarLibraryGamesForDetail).not.toHaveBeenCalled();
+    expect(resolveManualForGame).not.toHaveBeenCalled();
+
+    page.onSelectedGameCopiesChange(createGame({ igdbGameId: '16', platformIgdbId: 38 }));
+    expect(page.selectedGame).toBe(saved);
+  });
+
   describe('releasing soon day rollover', () => {
     function createListPipeline(
       sortField: GameListFilters['sortField'],

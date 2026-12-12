@@ -2884,6 +2884,14 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.openRatingPicker(this.selectedGame);
   }
 
+  /**
+   * Keeps the open game in step with a copy saved on its page. Left stale, the next list
+   * refresh that rebuilds the detail payload would hand the Copies section the old copies.
+   */
+  onSelectedGameCopiesChange(updated: GameEntry): void {
+    this.applyUpdatedGame(updated, { refreshManual: false, refreshSimilar: false });
+  }
+
   async onSelectedGameStatusChange(value: GameStatus | null | undefined): Promise<void> {
     if (!this.selectedGame) {
       return;

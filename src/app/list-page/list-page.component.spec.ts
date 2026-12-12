@@ -267,12 +267,52 @@ describe('ListPageComponent', () => {
     expect(component.isAddGameDetailModalOpen).toBe(true);
     expect(component.isAddGameDetailLoading).toBe(false);
     expect(component.addGameDetailErrorMessage).toBe('');
-    expect(component.isAddGameDetailInLibrary).toBe(true);
+    // Owned on GameCube only: Add stays available for the Wii U.
+    expect(gameShelfServiceMock.findGameByIdentity).toHaveBeenCalledWith('100', 167);
+    expect(component.isAddGameDetailInLibrary).toBe(false);
     expect(component.selectedAddGameDetail).toEqual({
       ...hydratedCatalog,
       platform: 'GameCube',
       platformIgdbId: 21,
     });
+  });
+
+  it('marks add-game detail as in library only when every platform is owned', async () => {
+    const component = createComponent();
+    const hydratedCatalog = makeResult({
+      platformOptions: [
+        { id: 21, name: 'GameCube' },
+        { id: 167, name: 'Nintendo Wii U' },
+      ],
+    });
+
+    gameShelfServiceMock.findGameByIdentity.mockResolvedValue({ id: 7 });
+    igdbProxyServiceMock.getGameById.mockReturnValueOnce(of(hydratedCatalog));
+
+    await component.openAddGameDetail(makeResult());
+
+    expect(component.isAddGameDetailInLibrary).toBe(true);
+  });
+
+  it('keeps add-game detail addable when the hydrate fails and other platforms are unowned', async () => {
+    const component = createComponent();
+    const result = makeResult({
+      platformOptions: [
+        { id: 21, name: 'GameCube' },
+        { id: 167, name: 'Nintendo Wii U' },
+      ],
+    });
+
+    gameShelfServiceMock.findGameByIdentity.mockImplementation((_id: string, platformId: number) =>
+      Promise.resolve(platformId === 21 ? { id: 7 } : undefined)
+    );
+    igdbProxyServiceMock.getGameById.mockReturnValueOnce(throwError(() => new Error('boom')));
+
+    await component.openAddGameDetail(result);
+    await flushAsync();
+
+    expect(component.addGameDetailErrorMessage).toBe('boom');
+    expect(component.isAddGameDetailInLibrary).toBe(false);
   });
 
   it('reports missing platform selection before requesting hydrated detail data', async () => {

@@ -688,12 +688,16 @@ export class ListPageComponent {
         firstValueFrom(this.igdbProxyService.getGameById(result.igdbGameId)),
       ]);
 
+      const isOwnedOnEveryPlatform =
+        Boolean(existingEntry) &&
+        (await this.isOwnedOnOtherPlatforms(hydratedCatalog, platformIgdbId));
+
       if (!this.hasRequestedAddGameDetail(requestedIdentityKey)) {
         return;
       }
 
       this.selectedAddGameDetail = applyGameCatalogPlatformContext(hydratedCatalog, platformIgdbId);
-      this.isAddGameDetailInLibrary = Boolean(existingEntry);
+      this.isAddGameDetailInLibrary = isOwnedOnEveryPlatform;
     } catch (error) {
       if (!this.hasRequestedAddGameDetail(requestedIdentityKey)) {
         return;
@@ -703,11 +707,15 @@ export class ListPageComponent {
         error instanceof Error ? error.message : 'Unable to load game details.';
       this.isAddGameDetailLoading = false;
 
-      if (existingEntryPromise !== null) {
+      if (existingEntryPromise !== null && platformIgdbId !== null) {
         void existingEntryPromise
-          .then((existingEntry) => {
+          .then(async (existingEntry) => {
+            const isOwnedOnEveryPlatform =
+              Boolean(existingEntry) &&
+              (await this.isOwnedOnOtherPlatforms(result, platformIgdbId));
+
             if (this.hasRequestedAddGameDetail(requestedIdentityKey)) {
-              this.isAddGameDetailInLibrary = Boolean(existingEntry);
+              this.isAddGameDetailInLibrary = isOwnedOnEveryPlatform;
             }
           })
           .catch(() => undefined);
@@ -719,6 +727,30 @@ export class ListPageComponent {
         this.isAddGameDetailLoading = false;
       }
     }
+  }
+
+  /**
+   * Whether the game is also in the library on each of its other platforms. The detail opens on
+   * one platform, but owning that one shouldn't block adding the game on another.
+   */
+  private async isOwnedOnOtherPlatforms(
+    catalog: GameCatalogResult,
+    ownedPlatformIgdbId: number
+  ): Promise<boolean> {
+    const otherPlatformIds = new Set(
+      (Array.isArray(catalog.platformOptions) ? catalog.platformOptions : [])
+        .map((option) => option.id)
+        .filter(
+          (id): id is number =>
+            typeof id === 'number' && Number.isInteger(id) && id > 0 && id !== ownedPlatformIgdbId
+        )
+    );
+    const entries = await Promise.all(
+      [...otherPlatformIds].map((id) =>
+        this.gameShelfService.findGameByIdentity(catalog.igdbGameId, id)
+      )
+    );
+    return entries.every(Boolean);
   }
 
   closeAddGameDetailModal(): void {

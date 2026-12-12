@@ -71,7 +71,7 @@ Why settings, not payload fields:
 
 - One value per game. Two rows can't both claim to be primary after edits on two devices.
 - Nothing changes in the game payload, sync upserts or server normalization.
-- An entry that no longer matches a Collection row (the game was deleted, or the platform moved to the Wishlist) is ignored and pruned on the next write.
+- An entry that no longer matches a Collection row (the game was deleted, or the platform moved to the Wishlist) is ignored, and the default rule applies. Entries are small, so they aren't pruned.
 
 ## Game list
 

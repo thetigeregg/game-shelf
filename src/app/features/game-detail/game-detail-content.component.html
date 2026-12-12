@@ -390,7 +390,10 @@
         </ion-list>
         <ng-content select="[detail-platforms]"></ng-content>
         @if (copiesGame; as copiesGameValue) {
-          <app-game-copies-section [game]="copiesGameValue"></app-game-copies-section>
+          <app-game-copies-section
+            [game]="copiesGameValue"
+            (gameChange)="copiesChange.emit($event)"
+          ></app-game-copies-section>
         }
         <app-game-series-section
           [igdbGameId]="game.igdbGameId"

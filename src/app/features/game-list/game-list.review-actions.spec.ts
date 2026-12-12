@@ -1967,6 +1967,88 @@ describe('game-list review actions', () => {
     expect(immediate.isEditMetadataModalOpen).toBe(true);
   });
 
+  it('adopts a copy saved on the game page as the open game, ignoring other games', () => {
+    const open = createGame({ igdbGameId: '15', platformIgdbId: 38, notes: 'kept' });
+    const saved = { ...open, copies: [{ locationId: 'psp', addedAt: 'now' }] };
+    const page = Object.create(GameListComponent.prototype) as GameListComponent;
+    const loadSimilarLibraryGamesForDetail = vi.fn();
+    const resolveManualForGame = vi.fn();
+    Object.assign(page, {
+      selectedGame: open,
+      isNoteDirty: false,
+      loadSimilarLibraryGamesForDetail,
+      resolveManualForGame,
+      changeDetectorRef: { markForCheck: vi.fn() },
+    });
+
+    page.onSelectedGameCopiesChange(saved);
+
+    // The detail payload is rebuilt from selectedGame, so it must carry the saved copies.
+    expect(page.selectedGame).toBe(saved);
+    expect(loadSimilarLibraryGamesForDetail).not.toHaveBeenCalled();
+    expect(resolveManualForGame).not.toHaveBeenCalled();
+
+    page.onSelectedGameCopiesChange(createGame({ igdbGameId: '16', platformIgdbId: 38 }));
+    expect(page.selectedGame).toBe(saved);
+  });
+
+  it('loads every row for the Platforms section on a detail-only list', () => {
+    const rows$ = new BehaviorSubject<GameEntry[]>([
+      createGame({ igdbGameId: '7', platformIgdbId: 48, listType: 'collection' }),
+      createGame({ igdbGameId: '7', platformIgdbId: 6, listType: 'collection' }),
+    ]);
+    const watchList = vi.fn(() => rows$.asObservable());
+    const emitter = { emit: vi.fn() };
+    const settings = { primaryPlatforms: {}, ungroupedGameIds: [] };
+    const createPage = (detailOnly: boolean) => {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      Object.assign(page, {
+        detailOnly,
+        listType: 'collection',
+        listType$: new BehaviorSubject<'collection' | 'wishlist' | null>(null),
+        filters$: new BehaviorSubject<GameListFilters>(DEFAULT_GAME_LIST_FILTERS),
+        searchQuery$: new BehaviorSubject(''),
+        groupBy$: new BehaviorSubject('none'),
+        latestListGames: [],
+        detailOnlyListSubscription: null,
+        detailPlatformGroupCache: null,
+        platformOptionsChange: emitter,
+        collectionOptionsChange: emitter,
+        gameTypeOptionsChange: emitter,
+        genreOptionsChange: emitter,
+        tagOptionsChange: emitter,
+        changeDetectorRef: { markForCheck: vi.fn() },
+        gameRowReleaseDateDisplayService: { getPreference: () => 'full' },
+        gameShelfService: { watchList },
+        timePreferenceService: { timePreference$: of(15) },
+        copySettingsService: { manualOnlyPlatformIds$: of([]) },
+        platformGroupSettingsService: { settings$: of(settings), getSettings: () => settings },
+        notesAutosaveTimeoutId: null,
+        cancelGameDetailFabEntrance: vi.fn(),
+      });
+      page.ngOnChanges({
+        listType: { currentValue: 'collection', previousValue: undefined, firstChange: true },
+      } as never);
+      return page;
+    };
+
+    // A regular list loads rows when its template subscribes to games$, not here.
+    createPage(false);
+    expect(rows$.observed).toBe(false);
+
+    const page = createPage(true);
+    const shown = rows$.value[0];
+    expect(page.getDetailPlatformGroup(shown)?.rows).toHaveLength(2);
+
+    rows$.next([rows$.value[0]]);
+    expect(page.getDetailPlatformGroup(shown)).toBeNull();
+
+    page.ngOnDestroy();
+    expect(rows$.observed).toBe(false);
+    rows$.next([...rows$.value, createGame({ igdbGameId: '7', platformIgdbId: 6 })]);
+    expect(page.getDetailPlatformGroup(shown)).toBeNull();
+  });
+
   describe('releasing soon day rollover', () => {
     function createListPipeline(
       sortField: GameListFilters['sortField'],

@@ -3,8 +3,10 @@ import {
   ChangeDetectorRef,
   Component,
   DestroyRef,
+  EventEmitter,
   Input,
   OnChanges,
+  Output,
   inject,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -87,6 +89,11 @@ export interface SourceCopyRow {
 })
 export class GameCopiesSectionComponent implements OnChanges {
   @Input({ required: true }) game!: GameEntry;
+  /**
+   * The game after a manual copy is saved. The host must pass it back as `game`: an input
+   * still holding the old copies would undo the change on its next update.
+   */
+  @Output() gameChange = new EventEmitter<GameEntry>();
 
   private readonly copySettings = inject(CopySettingsService);
   private readonly gameShelfService = inject(GameShelfService);
@@ -365,6 +372,7 @@ export class GameCopiesSectionComponent implements OnChanges {
         // Show each saved copy right away, so a later failure doesn't hide the earlier ones.
         this.copies = normalizeGameCopies(updated.copies);
         this.rebuild();
+        this.gameChange.emit(updated);
       }
     } catch {
       await this.presentToast('Unable to update copies.', 'danger');

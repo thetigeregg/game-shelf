@@ -551,6 +551,7 @@
           (franchiseClick)="onDetailFranchiseClick()"
           (genreClick)="onDetailGenreClick()"
           (publisherClick)="onDetailPublisherClick()"
+          (copiesChange)="onSelectedGameCopiesChange($event)"
         >
           @if (getDetailPlatformGroup(game); as platformGroup) {
             <section detail-platforms class="detail-platforms" aria-label="Platforms">

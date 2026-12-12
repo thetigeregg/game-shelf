@@ -68,7 +68,7 @@ import tiptapUnderline from '@tiptap/extension-underline';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details';
 import { TiptapEditorDirective } from 'ngx-tiptap';
-import { BehaviorSubject, Observable, combineLatest, firstValueFrom, of } from 'rxjs';
+import { BehaviorSubject, Observable, Subscription, combineLatest, firstValueFrom, of } from 'rxjs';
 import { distinctUntilChanged, filter, map, startWith, switchMap, tap } from 'rxjs/operators';
 import {
   DEFAULT_GAME_LIST_FILTERS,
@@ -589,6 +589,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private metricsByCardKey?: ReadonlyMap<string, GameEntry>;
   /** Every row of the list, unfiltered, for the detail page's platform switcher. */
   private latestListGames: GameEntry[] = [];
+  /** Detail-only lists render no rows, so this keeps `latestListGames` loaded for the page. */
+  private detailOnlyListSubscription: Subscription | null = null;
   private detailPlatformGroupCache: {
     games: GameEntry[];
     settings: unknown;
@@ -729,6 +731,18 @@ export class GameListComponent implements OnChanges, OnDestroy {
         })
       );
 
+      this.detailOnlyListSubscription?.unsubscribe();
+      this.detailOnlyListSubscription = null;
+      if (this.detailOnly) {
+        // Nothing subscribes to games$ here; the Platforms section still needs every row.
+        this.detailOnlyListSubscription = this.gameShelfService
+          .watchList(this.listType)
+          .subscribe((games) => {
+            this.latestListGames = games;
+            this.changeDetectorRef.markForCheck();
+          });
+      }
+
       this.games$ = combineLatest([
         allGames$,
         this.filters$,
@@ -824,6 +838,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.detailOnlyListSubscription?.unsubscribe();
     this.cancelGameDetailFabEntrance();
     if (this.notesAutosaveTimeoutId !== null) {
       window.clearTimeout(this.notesAutosaveTimeoutId);
@@ -2882,6 +2897,14 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     this.openRatingPicker(this.selectedGame);
+  }
+
+  /**
+   * Keeps the open game in step with a copy saved on its page. Left stale, the next list
+   * refresh that rebuilds the detail payload would hand the Copies section the old copies.
+   */
+  onSelectedGameCopiesChange(updated: GameEntry): void {
+    this.applyUpdatedGame(updated, { refreshManual: false, refreshSimilar: false });
   }
 
   async onSelectedGameStatusChange(value: GameStatus | null | undefined): Promise<void> {

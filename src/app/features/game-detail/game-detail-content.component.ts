@@ -153,6 +153,8 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
   @Output() publisherClick = new EventEmitter<void>();
   @Output() addToLibrary = new EventEmitter<void>();
   @Output() ignore = new EventEmitter<void>();
+  /** The game after the Copies section saves a manual copy. */
+  @Output() copiesChange = new EventEmitter<GameEntry>();
   @ViewChild('swiperContainer') private swiperContainerRef?: ElementRef<HTMLElement>;
   @ViewChild('summaryText') private summaryTextRef?: ElementRef<HTMLElement>;
   @ViewChild('storylineText') private storylineTextRef?: ElementRef<HTMLElement>;

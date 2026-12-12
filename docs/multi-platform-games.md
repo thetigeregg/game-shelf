@@ -87,7 +87,7 @@ One rule for every filter: **a card shows if at least one of its platform rows m
 
 ### What a card shows
 
-- **Unfiltered:** the primary row's status, rating, priority, cover and title, plus a platform chip for every row (for example "PC · PS4"). Secondary rows' statuses don't appear on the card. They're shown on the game page only.
+- **Unfiltered:** the primary row's status, rating, priority, cover and title, plus a platform line listing every row, comma separated (for example "PC, PS4"), each using your custom platform name when one is set. Secondary rows' statuses don't appear on the card. They're shown on the game page only.
 - **Filtered:** only the matching rows. The card shows the primary row if it matched, or else the first matching row by the primary rule.
 
 ### Sorting

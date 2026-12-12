@@ -5449,7 +5449,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * The platform line on a list row: every matching platform for a grouped card ("PC · PS4"),
+   * The platform line on a list row: every matching platform for a grouped card ("PC, PS4"),
    * only the row's own platform where each platform has its own row (group by platform).
    */
   getRowPlatformLabel(game: GameEntry, singlePlatform = false): string {
@@ -5457,7 +5457,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     if (!rows || rows.length < 2) {
       return this.getGameDisplayPlatformLabel(game);
     }
-    return rows.map((row) => this.getGameDisplayPlatformLabel(row)).join(' · ');
+    return rows.map((row) => this.getGameDisplayPlatformLabel(row)).join(', ');
   }
 
   getGameDisplayPlatformLabel(game: GameEntry): string {

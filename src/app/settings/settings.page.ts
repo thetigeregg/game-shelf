@@ -148,6 +148,11 @@ import {
   CopySettingsService,
 } from '../core/services/copy-settings.service';
 import {
+  PLATFORM_GROUP_PRIMARY_STORAGE_KEY,
+  PLATFORM_GROUP_UNGROUPED_STORAGE_KEY,
+  PlatformGroupSettingsService,
+} from '../core/services/platform-group-settings.service';
+import {
   SERIES_LIST_ORDER_STORAGE_KEY,
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
@@ -375,6 +380,7 @@ export class SettingsPage {
   private readonly clientWriteAuthService = inject(ClientWriteAuthService);
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
   private readonly copySettingsService = inject(CopySettingsService);
+  private readonly platformGroupSettingsService = inject(PlatformGroupSettingsService);
   private readonly seriesService = inject(SeriesService);
   private readonly notificationService = inject(NotificationService);
   private readonly timePreferenceService = inject(TimePreferenceService);
@@ -3551,6 +3557,20 @@ export class SettingsPage {
         this.copySettingsService.setManualOnlyPlatformIds(
           this.copySettingsService.getManualOnlyPlatformIds()
         );
+      }
+
+      if (row.key === PLATFORM_GROUP_PRIMARY_STORAGE_KEY) {
+        this.platformGroupSettingsService.refreshFromStorage();
+        this.platformGroupSettingsService.writePrimaryPlatforms({
+          ...this.platformGroupSettingsService.getSettings().primaryPlatforms,
+        });
+      }
+
+      if (row.key === PLATFORM_GROUP_UNGROUPED_STORAGE_KEY) {
+        this.platformGroupSettingsService.refreshFromStorage();
+        this.platformGroupSettingsService.writeUngroupedGameIds([
+          ...this.platformGroupSettingsService.getSettings().ungroupedGameIds,
+        ]);
       }
 
       if (row.key === RECOMMENDATION_IGNORED_STORAGE_KEY) {

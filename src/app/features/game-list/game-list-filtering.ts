@@ -39,6 +39,16 @@ import {
   resolveNormalizedCriticScoreForGame,
 } from '../../core/utils/time-adjusted-score.util';
 import { isTasFeatureEnabled } from '../../core/config/runtime-config';
+import {
+  displayedRow,
+  earliestReleaseDate,
+  EMPTY_PLATFORM_GROUP_SETTINGS,
+  gameRowKey,
+  groupGamesByPlatform,
+  withMetricsFallback,
+  type GamePlatformGroup,
+  type GamePlatformGroupSettings,
+} from '../../core/data/game-platform-groups';
 
 export interface GameGroupSection {
   key: string;
@@ -50,7 +60,34 @@ export interface GroupedGamesView {
   grouped: boolean;
   sections: GameGroupSection[];
   totalCount: number;
+  /** Group by platform: each row sits in its own platform's section, so rows show one platform. */
+  splitsPlatforms?: boolean;
 }
+
+/** Filtered rows folded into cards (docs/multi-platform-games.md). */
+export interface GameCardsView {
+  /** One entry per card: the row the card shows, in list order. */
+  cards: GameEntry[];
+  /** Card row key → the card's matching rows, primary first. Only cards with 2+ rows. */
+  rowsByCardKey: Map<string, GameEntry[]>;
+  /**
+   * Card row key → the shown row with How Long to Beat and review score filled from another
+   * platform when it has none. Only cards where something was filled. For the list row only:
+   * the game page shows each platform's own values.
+   */
+  metricsByCardKey: Map<string, GameEntry>;
+}
+
+/** Sorts that read values a grouped card can take from another platform. */
+const GROUP_AWARE_SORT_FIELDS: ReadonlySet<GameListFilters['sortField']> = new Set([
+  'releaseDate',
+  'releasingSoon',
+  'hltb',
+  'review',
+  'metacritic',
+  'tas',
+  'ptas',
+]);
 
 export type PlatformDisplayNameMap = Record<string, string>;
 
@@ -110,12 +147,130 @@ export class GameListFilteringEngine {
   private readonly canonicalPlatformLabelByCustomLabelKey = new Map<string, string>();
 
   private manualOnlyPlatformIgdbIds: readonly number[] = [];
+  private platformGroupSettings: GamePlatformGroupSettings = EMPTY_PLATFORM_GROUP_SETTINGS;
+  private platformGroupsCache: {
+    sourceGames: GameEntry[];
+    settings: GamePlatformGroupSettings;
+    groupByRowKey: Map<string, GamePlatformGroup>;
+  } | null = null;
 
   constructor(private readonly noneTagFilterValue: string) {}
 
   /** Platforms where only manual copies count, for the Copies filter. */
   setManualOnlyPlatformIds(platformIgdbIds: readonly number[]): void {
     this.manualOnlyPlatformIgdbIds = platformIgdbIds;
+  }
+
+  /** Primary picks and ungrouped games, for folding Collection rows into cards. */
+  setPlatformGroupSettings(settings: GamePlatformGroupSettings): void {
+    this.platformGroupSettings = settings;
+  }
+
+  /**
+   * Folds filtered rows into cards: a game's matching Collection rows become one card showing
+   * its primary row when it matched, else the first match by the default rule. Cards keep the
+   * position of the row they show, except for sorts on values a card can take from another
+   * platform: release dates use the earliest across all its rows, and How Long to Beat and
+   * review scores fall back to another platform's when the shown row has none (How Long to
+   * Beat only without an hours filter, which already judged each row on its own times).
+   */
+  groupIntoCards(
+    allGames: GameEntry[],
+    filteredGames: GameEntry[],
+    sortField: GameListFilters['sortField'],
+    sortDirection: GameListFilters['sortDirection'],
+    timePreference = 15,
+    pricePreference = 10,
+    hltbFiltered = false
+  ): GameCardsView {
+    const groupByRowKey = this.getPlatformGroups(allGames);
+    const visibleByGroup = new Map<GamePlatformGroup, Set<GameEntry>>();
+
+    filteredGames.forEach((game) => {
+      const group = groupByRowKey.get(gameRowKey(game));
+      if (!group || group.rows.length < 2) {
+        return;
+      }
+      const visible = visibleByGroup.get(group);
+      if (visible) {
+        visible.add(game);
+      } else {
+        visibleByGroup.set(group, new Set([game]));
+      }
+    });
+
+    if (visibleByGroup.size === 0) {
+      return { cards: filteredGames, rowsByCardKey: new Map(), metricsByCardKey: new Map() };
+    }
+
+    const rowsByCardKey = new Map<string, GameEntry[]>();
+    const metricsByCardKey = new Map<string, GameEntry>();
+    const hiddenRows = new Set<GameEntry>();
+    const sortStandInByCard = new Map<GameEntry, GameEntry>();
+
+    visibleByGroup.forEach((visible, group) => {
+      // Group rows are the stored entries, and filteredGames holds the same objects.
+      const visibleRows = group.rows.filter((row) => visible.has(row));
+      const shown = displayedRow(group, visibleRows);
+      if (!shown) {
+        return;
+      }
+      visibleRows.forEach((row) => {
+        if (row !== shown) {
+          hiddenRows.add(row);
+        }
+      });
+      const key = gameRowKey(shown);
+      if (visibleRows.length > 1) {
+        rowsByCardKey.set(key, visibleRows);
+      }
+      // An hours filter judged each row on its own times, so don't borrow another platform's.
+      const metrics = withMetricsFallback(shown, group, { fillHltb: !hltbFiltered });
+      if (metrics !== shown) {
+        metricsByCardKey.set(key, metrics);
+      }
+      sortStandInByCard.set(shown, { ...metrics, releaseDate: earliestReleaseDate(group.rows) });
+    });
+
+    const cards = filteredGames.filter((game) => !hiddenRows.has(game));
+
+    if (!GROUP_AWARE_SORT_FIELDS.has(sortField)) {
+      return { cards, rowsByCardKey, metricsByCardKey };
+    }
+
+    // Sort stand-ins carrying the card's values, then map back to the rows themselves.
+    const cardByStandIn = new Map<GameEntry, GameEntry>();
+    const standIns = cards.map((card) => {
+      const standIn = sortStandInByCard.get(card) ?? card;
+      cardByStandIn.set(standIn, card);
+      return standIn;
+    });
+    const sorted = this.sortGames(
+      standIns,
+      sortField,
+      sortDirection,
+      timePreference,
+      pricePreference,
+      this.getDateOnly(new Date().toISOString())
+    ).map((standIn) => cardByStandIn.get(standIn) ?? standIn);
+    return { cards: sorted, rowsByCardKey, metricsByCardKey };
+  }
+
+  private getPlatformGroups(games: GameEntry[]): Map<string, GamePlatformGroup> {
+    const cache = this.platformGroupsCache;
+    if (cache && cache.sourceGames === games && cache.settings === this.platformGroupSettings) {
+      return cache.groupByRowKey;
+    }
+    const groupByRowKey = new Map<string, GamePlatformGroup>();
+    groupGamesByPlatform(games, this.platformGroupSettings).forEach((group) => {
+      group.rows.forEach((row) => groupByRowKey.set(gameRowKey(row), group));
+    });
+    this.platformGroupsCache = {
+      sourceGames: games,
+      settings: this.platformGroupSettings,
+      groupByRowKey,
+    };
+    return groupByRowKey;
   }
 
   setPlatformOrder(platformNames: string[]): void {
@@ -400,7 +555,15 @@ export class GameListFilteringEngine {
     );
   }
 
-  buildGroupedView(games: GameEntry[], groupBy: GameGroupByField): GroupedGamesView {
+  /**
+   * Sections for the list. `rowsByCardKey` (from groupIntoCards) lets group by platform list a
+   * card under every platform it matched, each time as that platform's row.
+   */
+  buildGroupedView(
+    games: GameEntry[],
+    groupBy: GameGroupByField,
+    rowsByCardKey: ReadonlyMap<string, GameEntry[]> = new Map()
+  ): GroupedGamesView {
     if (groupBy === 'none') {
       return {
         grouped: false,
@@ -410,8 +573,12 @@ export class GameListFilteringEngine {
     }
 
     const sectionsMap = new Map<string, GameEntry[]>();
+    const splitsPlatforms = groupBy === 'platform' && rowsByCardKey.size > 0;
+    const sectionRows = splitsPlatforms
+      ? games.flatMap((game) => rowsByCardKey.get(gameRowKey(game)) ?? [game])
+      : games;
 
-    games.forEach((game) => {
+    sectionRows.forEach((game) => {
       this.getGroupTitlesForGame(game, groupBy).forEach((title) => {
         const normalized = title.trim();
 
@@ -435,6 +602,7 @@ export class GameListFilteringEngine {
       grouped: true,
       sections: sortedSections,
       totalCount: games.length,
+      ...(splitsPlatforms ? { splitsPlatforms } : {}),
     };
   }
 
@@ -926,56 +1094,14 @@ export class GameListFilteringEngine {
       return existingCache.sortedGames;
     }
 
-    const sortedGames =
-      sortField === 'metacritic' || sortField === 'review'
-        ? [...games].sort((left, right) =>
-            this.compareGamesByMetacritic(left, right, sortDirection)
-          )
-        : sortField === 'price'
-          ? [...games].sort((left, right) => this.compareGamesByPrice(left, right, sortDirection))
-          : sortField === 'ptas' && isTasFeatureEnabled()
-            ? [...games].sort((left, right) =>
-                this.compareGamesByPriceAdjustedTimeAdjustedScore(
-                  left,
-                  right,
-                  sortDirection,
-                  timePreference,
-                  pricePreference,
-                  today
-                )
-              )
-            : sortField === 'tas' && isTasFeatureEnabled()
-              ? [...games].sort((left, right) =>
-                  this.compareGamesByTimeAdjustedScore(
-                    left,
-                    right,
-                    sortDirection,
-                    timePreference,
-                    today
-                  )
-                )
-              : sortField === 'releaseDate'
-                ? [...games].sort((left, right) =>
-                    this.compareReleaseDatesUnknownLast(left, right, sortDirection)
-                  )
-                : sortField === 'releasingSoon'
-                  ? [...games].sort((left, right) =>
-                      this.compareGamesByReleasingSoon(left, right, today)
-                    )
-                  : sortField === 'priority'
-                    ? [...games].sort((left, right) =>
-                        this.compareNumericSortValues(
-                          resolveGamePriorityRank(left),
-                          resolveGamePriorityRank(right),
-                          sortDirection,
-                          left,
-                          right
-                        )
-                      )
-                    : this.applySortDirection(
-                        [...games].sort((left, right) => this.compareGames(left, right, sortField)),
-                        sortDirection
-                      );
+    const sortedGames = this.sortGames(
+      games,
+      sortField,
+      sortDirection,
+      timePreference,
+      pricePreference,
+      today
+    );
     this.sortedGamesCache = {
       sourceGames: games,
       sortField,
@@ -986,6 +1112,63 @@ export class GameListFilteringEngine {
       sortedGames,
     };
     return sortedGames;
+  }
+
+  private sortGames(
+    games: GameEntry[],
+    sortField: GameListFilters['sortField'],
+    sortDirection: GameListFilters['sortDirection'],
+    timePreference: number,
+    pricePreference: number,
+    today: string | null
+  ): GameEntry[] {
+    return sortField === 'metacritic' || sortField === 'review'
+      ? [...games].sort((left, right) => this.compareGamesByMetacritic(left, right, sortDirection))
+      : sortField === 'price'
+        ? [...games].sort((left, right) => this.compareGamesByPrice(left, right, sortDirection))
+        : sortField === 'ptas' && isTasFeatureEnabled()
+          ? [...games].sort((left, right) =>
+              this.compareGamesByPriceAdjustedTimeAdjustedScore(
+                left,
+                right,
+                sortDirection,
+                timePreference,
+                pricePreference,
+                today
+              )
+            )
+          : sortField === 'tas' && isTasFeatureEnabled()
+            ? [...games].sort((left, right) =>
+                this.compareGamesByTimeAdjustedScore(
+                  left,
+                  right,
+                  sortDirection,
+                  timePreference,
+                  today
+                )
+              )
+            : sortField === 'releaseDate'
+              ? [...games].sort((left, right) =>
+                  this.compareReleaseDatesUnknownLast(left, right, sortDirection)
+                )
+              : sortField === 'releasingSoon'
+                ? [...games].sort((left, right) =>
+                    this.compareGamesByReleasingSoon(left, right, today)
+                  )
+                : sortField === 'priority'
+                  ? [...games].sort((left, right) =>
+                      this.compareNumericSortValues(
+                        resolveGamePriorityRank(left),
+                        resolveGamePriorityRank(right),
+                        sortDirection,
+                        left,
+                        right
+                      )
+                    )
+                  : this.applySortDirection(
+                      [...games].sort((left, right) => this.compareGames(left, right, sortField)),
+                      sortDirection
+                    );
   }
 
   private applySortDirection(

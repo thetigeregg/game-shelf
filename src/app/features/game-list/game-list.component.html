@@ -51,7 +51,13 @@
                   <ion-list>
                     @for (game of section.games; track trackByExternalId($index, game)) {
                       <ng-container
-                        *ngTemplateOutlet="gameRowTemplate; context: { $implicit: game }"
+                        *ngTemplateOutlet="
+                          gameRowTemplate;
+                          context: {
+                            $implicit: game,
+                            singlePlatform: groupedView.splitsPlatforms === true,
+                          }
+                        "
                       ></ng-container>
                     }
                   </ion-list>
@@ -73,7 +79,12 @@
   <div style="height: var(--game-list-bottom-inset, 0px)" aria-hidden="true"></div>
 }
 
-<ng-template #gameRowTemplate let-game let-fromSimilarDetailSection="fromSimilarDetailSection">
+<ng-template
+  #gameRowTemplate
+  let-game
+  let-fromSimilarDetailSection="fromSimilarDetailSection"
+  let-singlePlatform="singlePlatform"
+>
   <ion-item-sliding #slidingItem [disabled]="selectionModeActive">
     <ion-item
       lines="full"
@@ -104,7 +115,7 @@
               }
               <p>{{ getGameReleaseDateLabel(game) }}</p>
               <p class="game-row-platform">
-                {{ getGameDisplayPlatformLabel(game) }}
+                {{ getRowPlatformLabel(game, singlePlatform === true) }}
                 @if (listType === 'collection' && getCompatIndicatorColor(game); as compatColor) {
                   <ion-icon
                     name="radio-button-on"
@@ -174,27 +185,27 @@
                     {{ rowPriceLabel }}
                   </div>
                 }
-                @if (getRowHltbHoursLabel(game); as mainHours) {
+                @if (getRowHltbHoursLabel(getRowMetricsGame(game)); as mainHours) {
                   <div class="row-metadata-indicators">
                     <div class="hltb-main-indicator">
                       {{ mainHours }}
                     </div>
-                    @if (hasValidRowReviewScore(game)) {
+                    @if (hasValidRowReviewScore(getRowMetricsGame(game))) {
                       <div
                         class="metacritic-score-indicator"
-                        [ngClass]="getRowReviewBadgeClass(game)"
+                        [ngClass]="getRowReviewBadgeClass(getRowMetricsGame(game))"
                       >
-                        {{ getRowReviewScore(game) }}
+                        {{ getRowReviewScore(getRowMetricsGame(game)) }}
                       </div>
                     }
                   </div>
-                } @else if (hasValidRowReviewScore(game)) {
+                } @else if (hasValidRowReviewScore(getRowMetricsGame(game))) {
                   <div class="row-metadata-indicators">
                     <div
                       class="metacritic-score-indicator"
-                      [ngClass]="getRowReviewBadgeClass(game)"
+                      [ngClass]="getRowReviewBadgeClass(getRowMetricsGame(game))"
                     >
-                      {{ getRowReviewScore(game) }}
+                      {{ getRowReviewScore(getRowMetricsGame(game)) }}
                     </div>
                   </div>
                 }
@@ -541,6 +552,66 @@
           (genreClick)="onDetailGenreClick()"
           (publisherClick)="onDetailPublisherClick()"
         >
+          @if (getDetailPlatformGroup(game); as platformGroup) {
+            <section detail-platforms class="detail-platforms" aria-label="Platforms">
+              <h2 class="detail-platforms-title">Platforms</h2>
+              <div class="detail-platforms-card">
+                <ion-list class="detail-platforms-list" lines="full">
+                  @for (row of platformGroup.rows; track getGameKey(row)) {
+                    <ion-item
+                      button
+                      detail="false"
+                      [class.detail-platform-current]="getGameKey(row) === getGameKey(game)"
+                      [attr.aria-current]="getGameKey(row) === getGameKey(game) ? 'page' : null"
+                      (click)="onDetailPlatformSelect(row)"
+                    >
+                      <ion-label class="detail-platform-label">
+                        <h3>
+                          {{ getGameDisplayPlatformLabel(row) }}
+                          @if (platformGroup.grouped && row === platformGroup.primary) {
+                            <span class="detail-platform-primary">
+                              <ion-icon name="star" aria-hidden="true"></ion-icon>
+                              Primary
+                            </span>
+                          }
+                        </h3>
+                        <p>{{ getDetailPlatformStatusLabel(row) }}</p>
+                      </ion-label>
+                      @if (getGameKey(row) === getGameKey(game)) {
+                        <ion-icon
+                          slot="end"
+                          name="checkmark"
+                          color="primary"
+                          aria-label="Showing this platform"
+                        ></ion-icon>
+                      }
+                    </ion-item>
+                  }
+                </ion-list>
+                <div class="detail-platforms-actions">
+                  @if (
+                    platformGroup.grouped && getGameKey(platformGroup.primary) !== getGameKey(game)
+                  ) {
+                    <button
+                      type="button"
+                      class="detail-platforms-action"
+                      (click)="makeDetailPlatformPrimary(game)"
+                    >
+                      <ion-icon name="star-outline" aria-hidden="true"></ion-icon>
+                      Make {{ getGameDisplayPlatformLabel(game) }} primary
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    class="detail-platforms-action"
+                    (click)="setDetailGameGrouped(game, !platformGroup.grouped)"
+                  >
+                    {{ platformGroup.grouped ? "Don't group this game" : 'Group this game' }}
+                  </button>
+                </div>
+              </div>
+            </section>
+          }
           <ion-list lines="full" detail-secondary-content>
             <ion-list-header class="similar-games-header">
               <ion-label>More Like This</ion-label>

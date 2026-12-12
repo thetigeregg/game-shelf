@@ -108,8 +108,15 @@ import { LayoutModeService } from '../../core/services/layout-mode.service';
 import { PricePreferenceService } from '../../core/services/price-preference.service';
 import { TimePreferenceService } from '../../core/services/time-preference.service';
 import { GameRowReleaseDateDisplayService } from '../../core/services/game-row-release-date-display.service';
-import { GameListFilteringEngine, GameGroupSection, GroupedGamesView } from './game-list-filtering';
+import {
+  GameCardsView,
+  GameListFilteringEngine,
+  GameGroupSection,
+  GroupedGamesView,
+} from './game-list-filtering';
 import { CopySettingsService } from '../../core/services/copy-settings.service';
+import { PlatformGroupSettingsService } from '../../core/services/platform-group-settings.service';
+import { groupGamesByPlatform, resolvePrimaryRow } from '../../core/data/game-platform-groups';
 import { effectivePlatformIgdbId, locationFitsPlatform } from '../../core/data/game-copies';
 import { BulkActionResult, runBulkActionWithRetry } from './game-list-bulk-actions';
 import { IgdbProxyService } from '../../core/api/igdb-proxy.service';
@@ -203,11 +210,16 @@ import {
   normalizeGamePriority,
   resolveEffectiveGamePriority,
 } from '../../core/utils/game-priority.util';
-import { getGameStatusColor, getGameStatusIcon } from '../../core/utils/game-status-display.util';
+import {
+  getGameStatusColor,
+  getGameStatusIcon,
+  getGameStatusLabel,
+} from '../../core/utils/game-status-display.util';
 import { isNativePlatform } from '../../core/utils/native-platform.util';
 import { addIcons } from 'ionicons';
 import {
   star,
+  checkmark,
   ellipsisHorizontal,
   close,
   closeCircle,
@@ -277,6 +289,12 @@ type NotesToolbarAction =
 
 /** Numbers each list, so two lists of the same type (a tab and Series) never share element ids. */
 let nextGameListInstanceId = 0;
+
+interface DetailPlatformGroup {
+  rows: GameEntry[];
+  primary: GameEntry;
+  grouped: boolean;
+}
 
 @Component({
   selector: 'app-game-list',
@@ -564,6 +582,19 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly layoutModeService = inject(LayoutModeService);
   private readonly timePreferenceService = inject(TimePreferenceService);
   private readonly copySettingsService = inject(CopySettingsService);
+  private readonly platformGroupSettingsService = inject(PlatformGroupSettingsService);
+  /** A grouped card's matching rows, by the key of the row the card shows. Unset: none. */
+  private rowsByCardKey?: ReadonlyMap<string, GameEntry[]>;
+  /** A grouped card's shown row with How Long to Beat and review filled from another platform. */
+  private metricsByCardKey?: ReadonlyMap<string, GameEntry>;
+  /** Every row of the list, unfiltered, for the detail page's platform switcher. */
+  private latestListGames: GameEntry[] = [];
+  private detailPlatformGroupCache: {
+    games: GameEntry[];
+    settings: unknown;
+    igdbGameId: string;
+    group: DetailPlatformGroup | null;
+  } | null = null;
   private readonly pricePreferenceService = inject(PricePreferenceService);
   private readonly gameRowReleaseDateDisplayService = inject(GameRowReleaseDateDisplayService);
   private readonly igdbProxyService = inject(IgdbProxyService);
@@ -689,6 +720,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
       );
       const allGames$ = this.gameShelfService.watchList(this.listType).pipe(
         tap((games) => {
+          this.latestListGames = games;
           this.platformOptionsChange.emit(this.extractPlatforms(games));
           this.collectionOptionsChange.emit(this.extractCollections(games));
           this.gameTypeOptionsChange.emit(this.extractGameTypes(games));
@@ -706,6 +738,12 @@ export class GameListComponent implements OnChanges, OnDestroy {
         // sync, so only an actual change re-filters.
         this.copySettingsService.manualOnlyPlatformIds$.pipe(
           distinctUntilChanged((previous, next) => previous.join(',') === next.join(','))
+        ),
+        // Grouping choices fold Collection rows into cards; also re-emitted on every sync.
+        this.platformGroupSettingsService.settings$.pipe(
+          distinctUntilChanged(
+            (previous, next) => JSON.stringify(previous) === JSON.stringify(next)
+          )
         ),
       ]).pipe(
         switchMap(([games, filters, searchQuery, timePreference]) => {
@@ -727,9 +765,25 @@ export class GameListComponent implements OnChanges, OnDestroy {
               : of(undefined);
 
           return combineLatest([pricePreference$, utcDayChange$, localDayChange$]).pipe(
-            map(([pricePreference]) =>
-              this.applyFiltersAndSort(games, filters, searchQuery, timePreference, pricePreference)
-            )
+            map(([pricePreference]) => {
+              const filtered = this.applyFiltersAndSort(
+                games,
+                filters,
+                searchQuery,
+                timePreference,
+                pricePreference
+              );
+              const view = this.groupIntoCards(
+                games,
+                filtered,
+                filters,
+                timePreference,
+                pricePreference
+              );
+              this.rowsByCardKey = view.rowsByCardKey;
+              this.metricsByCardKey = view.metricsByCardKey;
+              return view.cards;
+            })
           );
         }),
         tap((games) => {
@@ -849,7 +903,22 @@ export class GameListComponent implements OnChanges, OnDestroy {
       platformIgdbId: game.platformIgdbId,
       title: game.title,
     });
-    await this.moveGame(game);
+    const rows = this.getCardRows(game);
+
+    if (rows.length > 1) {
+      // A grouped card holds every matching platform; move them together, like bulk Move.
+      const targetList = this.getOtherListType();
+      await this.gameShelfService.moveGamesToList(
+        rows.map((row) => ({ igdbGameId: row.igdbGameId, platformIgdbId: row.platformIgdbId })),
+        targetList
+      );
+      await this.presentToast(
+        `Moved ${String(rows.length)} platforms to ${this.getListLabel(targetList)}.`
+      );
+    } else {
+      await this.moveGame(game);
+    }
+
     await this.popoverController.dismiss();
   }
 
@@ -860,14 +929,25 @@ export class GameListComponent implements OnChanges, OnDestroy {
       title: game.title,
     });
     await this.popoverController.dismiss();
+    const rows = this.getCardRows(game);
 
     const confirmed = await this.confirmDelete({
       header: 'Delete Game',
-      message: `Delete ${this.getGameDisplayTitle(game)}?`,
+      message:
+        rows.length > 1
+          ? `Delete ${this.getGameDisplayTitle(game)} on ${String(rows.length)} platforms?`
+          : `Delete ${this.getGameDisplayTitle(game)}?`,
       confirmText: 'Delete',
     });
 
     if (!confirmed) {
+      return;
+    }
+
+    if (rows.length > 1) {
+      await this.gameShelfService.removeGames(
+        rows.map((row) => ({ igdbGameId: row.igdbGameId, platformIgdbId: row.platformIgdbId }))
+      );
       return;
     }
 
@@ -944,9 +1024,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   isAllDisplayedSelected(): boolean {
-    return (
-      this.displayedGames.length > 0 && this.selectedGameKeys.size === this.displayedGames.length
-    );
+    const selectable = this.getSelectableGames();
+    return selectable.length > 0 && this.selectedGameKeys.size === selectable.length;
   }
 
   clearSelectionMode(): void {
@@ -977,7 +1056,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    this.selectedGameKeys = new Set(this.displayedGames.map((game) => this.getGameKey(game)));
+    this.selectedGameKeys = new Set(this.getSelectableGames().map((game) => this.getGameKey(game)));
     this.selectionModeActive = true;
     this.emitSelectionState();
     this.changeDetectorRef.markForCheck();
@@ -985,14 +1064,16 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   async deleteSelectedGames(): Promise<void> {
     const selectedGames = this.getSelectedGames();
+    const selectedRows = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
     }
 
+    const countLabel = this.formatGameAndPlatformCount(selectedGames.length, selectedRows.length);
     const confirmed = await this.confirmDelete({
       header: 'Delete Selected Games',
-      message: `Delete ${String(selectedGames.length)} selected game${selectedGames.length === 1 ? '' : 's'}?`,
+      message: `Delete ${countLabel}?`,
       confirmText: 'Delete',
     });
 
@@ -1001,19 +1082,18 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     await this.gameShelfService.removeGames(
-      selectedGames.map((game) => ({
+      selectedRows.map((game) => ({
         igdbGameId: game.igdbGameId,
         platformIgdbId: game.platformIgdbId,
       }))
     );
     this.clearSelectionMode();
-    await this.presentToast(
-      `${String(selectedGames.length)} game${selectedGames.length === 1 ? '' : 's'} deleted.`
-    );
+    await this.presentToast(`${countLabel} deleted.`);
   }
 
   async exportSelectedGamesToCsv(): Promise<void> {
-    const selectedGames = this.getSelectedGames();
+    // One line per platform, as before grouping.
+    const selectedGames = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
@@ -1031,6 +1111,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   async moveSelectedGamesToOtherList(): Promise<void> {
     const selectedGames = this.getSelectedGames();
+    const selectedRows = this.getSelectedRows();
     const targetList = this.getOtherListType();
 
     if (selectedGames.length === 0) {
@@ -1038,7 +1119,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     await this.gameShelfService.moveGamesToList(
-      selectedGames.map((game) => ({
+      selectedRows.map((game) => ({
         igdbGameId: game.igdbGameId,
         platformIgdbId: game.platformIgdbId,
       })),
@@ -1046,7 +1127,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     );
     this.clearSelectionMode();
     await this.presentToast(
-      `Moved ${String(selectedGames.length)} game${selectedGames.length === 1 ? '' : 's'} to ${this.getListLabel(targetList)}.`
+      `Moved ${this.formatGameAndPlatformCount(selectedGames.length, selectedRows.length)} to ${this.getListLabel(targetList)}.`
     );
   }
 
@@ -1061,7 +1142,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.debugLogService.trace('ui.alert.presented', { type: 'status_select' });
     const alert = await this.alertController.create({
       header: 'Set Status',
-      message: `Apply status to ${String(selectedGames.length)} selected game${selectedGames.length === 1 ? '' : 's'}.`,
+      message: `Apply status to ${String(selectedGames.length)} selected game${selectedGames.length === 1 ? '' : 's'}.${this.describeShownPlatformOnly(selectedGames)}`,
       inputs: this.statusOptions.map((option) => ({
         type: 'radio' as const,
         label: option.label,
@@ -1111,8 +1192,9 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
+    const shownOnlyNote = this.describeShownPlatformOnlyToast(selectedGames);
     this.clearSelectionMode();
-    await this.presentToast('Status updated.');
+    await this.presentToast(`Status updated.${shownOnlyNote}`);
   }
 
   async setPriorityForSelectedGames(): Promise<void> {
@@ -1132,7 +1214,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     const choice = await this.presentPriorityAlert(
-      `Apply priority to ${String(games.length)} selected game${games.length === 1 ? '' : 's'}.`,
+      `Apply priority to ${String(games.length)} selected game${games.length === 1 ? '' : 's'}.${this.describeShownPlatformOnly(games)}`,
       null,
       'Apply'
     );
@@ -1155,17 +1237,19 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
+    const shownOnlyNote = this.describeShownPlatformOnlyToast(games);
     this.clearSelectionMode();
     await this.presentToast(
       skippedCount > 0
-        ? `Priority updated. Skipped ${String(skippedCount)} completed or dropped.`
-        : 'Priority updated.'
+        ? `Priority updated. Skipped ${String(skippedCount)} completed or dropped.${shownOnlyNote}`
+        : `Priority updated.${shownOnlyNote}`
     );
   }
 
   /** Adds or removes manual copies at the chosen locations on the selected Collection games. */
   async setCopiesForSelectedGames(): Promise<void> {
-    const games = this.getSelectedGames().filter((game) => game.listType === 'collection');
+    // Every platform of a grouped card: each one only takes locations that cover it.
+    const games = this.getSelectedRows().filter((game) => game.listType === 'collection');
 
     if (games.length === 0) {
       return;
@@ -1269,7 +1353,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     this.bulkTagModalTags = tags;
-    this.bulkTagModalGames = selectedGames;
+    this.bulkTagModalGames = this.getSelectedRows();
     this.isBulkTagModalOpen = true;
     this.debugLogService.trace('modal.bulk_tags.opened', { gameCount: selectedGames.length });
     this.changeDetectorRef.markForCheck();
@@ -1331,7 +1415,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   async refreshMetadataForSelectedGames(): Promise<void> {
-    const selectedGames = this.getSelectedGames();
+    const selectedGames = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
@@ -1385,7 +1469,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   async updateHltbForSelectedGames(): Promise<void> {
-    const selectedGames = this.getSelectedGames();
+    const selectedGames = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
@@ -1427,7 +1511,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   async updateReviewForSelectedGames(): Promise<void> {
-    const selectedGames = this.getSelectedGames();
+    const selectedGames = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
@@ -3514,6 +3598,14 @@ export class GameListComponent implements OnChanges, OnDestroy {
     return `${normalized.toFixed(hasDecimal ? 1 : 0)} h`;
   }
 
+  /**
+   * The values a list row shows for How Long to Beat and review score: a grouped card falls back
+   * to another platform's when the shown one has none, matching how the list sorts it.
+   */
+  getRowMetricsGame(game: GameEntry): GameEntry {
+    return this.metricsByCardKey?.get(this.getGameKey(game)) ?? game;
+  }
+
   getRowHltbHoursLabel(game: GameEntry): string | null {
     const preferred = this.selectRowHltbHours(game);
     return this.formatRowMainHours(preferred);
@@ -4275,7 +4367,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    const displayedIds = new Set(this.displayedGames.map((game) => this.getGameKey(game)));
+    const displayedIds = new Set(this.getSelectableGames().map((game) => this.getGameKey(game)));
     this.selectedGameKeys.forEach((gameKey) => {
       if (!displayedIds.has(gameKey)) {
         this.selectedGameKeys.delete(gameKey);
@@ -4374,7 +4466,161 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   private getSelectedGames(): GameEntry[] {
     const selectedKeys = this.selectedGameKeys;
-    return this.displayedGames.filter((game) => selectedKeys.has(this.getGameKey(game)));
+    return this.getSelectableGames().filter((game) => selectedKeys.has(this.getGameKey(game)));
+  }
+
+  /**
+   * Group by platform lists each platform of a grouped game in its own section, as its own row,
+   * so rows are selected one by one there. Everywhere else a grouped card is one item.
+   */
+  private isPlatformSplit(): boolean {
+    return this.groupBy === 'platform' && (this.rowsByCardKey?.size ?? 0) > 0;
+  }
+
+  /** What the list lets you select: cards, or each platform row under Group by platform. */
+  private getSelectableGames(): GameEntry[] {
+    if (!this.isPlatformSplit()) {
+      return this.displayedGames;
+    }
+
+    return this.displayedGames.flatMap(
+      (game) => this.rowsByCardKey?.get(this.getGameKey(game)) ?? [game]
+    );
+  }
+
+  /** The rows one list item stands for: a grouped card's matching platforms, else itself. */
+  private getCardRows(game: GameEntry): GameEntry[] {
+    if (this.isPlatformSplit()) {
+      return [game];
+    }
+
+    return this.rowsByCardKey?.get(this.getGameKey(game)) ?? [game];
+  }
+
+  /**
+   * A Collection game's platforms for the detail page, when it has two or more: primary first
+   * when grouped, else by date added. Null for one platform and outside the Collection.
+   */
+  getDetailPlatformGroup(game: GameEntry): DetailPlatformGroup | null {
+    if (game.listType !== 'collection') {
+      return null;
+    }
+
+    const settings = this.platformGroupSettingsService.getSettings();
+    const cache = this.detailPlatformGroupCache;
+    if (
+      cache &&
+      cache.games === this.latestListGames &&
+      cache.settings === settings &&
+      cache.igdbGameId === game.igdbGameId
+    ) {
+      return cache.group;
+    }
+
+    const rows = this.latestListGames.filter(
+      (row) => row.igdbGameId === game.igdbGameId && row.listType === 'collection'
+    );
+    let group: DetailPlatformGroup | null = null;
+
+    if (rows.length > 1) {
+      const grouped = !settings.ungroupedGameIds.includes(game.igdbGameId);
+      const [ordered] = groupGamesByPlatform(rows, {
+        primaryPlatforms: settings.primaryPlatforms,
+        ungroupedGameIds: [],
+      });
+      group = {
+        rows: ordered.rows,
+        primary: resolvePrimaryRow(rows, settings.primaryPlatforms).primary,
+        grouped,
+      };
+    }
+
+    this.detailPlatformGroupCache = {
+      games: this.latestListGames,
+      settings,
+      igdbGameId: game.igdbGameId,
+      group,
+    };
+    return group;
+  }
+
+  getDetailPlatformStatusLabel(row: GameEntry): string {
+    return row.status ? getGameStatusLabel(row.status) : 'No status';
+  }
+
+  /** Shows another platform of the open game, keeping the back stack. */
+  onDetailPlatformSelect(row: GameEntry): void {
+    if (this.selectedGame && this.getGameKey(this.selectedGame) === this.getGameKey(row)) {
+      return;
+    }
+
+    if (this.shouldBlockDetailNavigationForUnsavedNotes()) {
+      void this.presentToast('Notes are still saving. Please wait a moment.', 'warning');
+      return;
+    }
+
+    this.openGameDetailInternal(row);
+  }
+
+  async makeDetailPlatformPrimary(game: GameEntry): Promise<void> {
+    this.platformGroupSettingsService.setPrimaryPlatform(game.igdbGameId, game.platformIgdbId);
+    this.changeDetectorRef.markForCheck();
+    await this.presentToast(
+      `${this.getGameDisplayPlatformLabel(game)} is now the primary platform for ${this.getGameDisplayTitle(game)}.`
+    );
+  }
+
+  async setDetailGameGrouped(game: GameEntry, grouped: boolean): Promise<void> {
+    this.platformGroupSettingsService.setGrouped(game.igdbGameId, grouped);
+    this.changeDetectorRef.markForCheck();
+    await this.presentToast(
+      grouped
+        ? `${this.getGameDisplayTitle(game)} now shows as one card.`
+        : `${this.getGameDisplayTitle(game)} now shows a card for each platform.`
+    );
+  }
+
+  /** The selected cards' platform rows: every matching platform of a grouped card. */
+  private getSelectedRows(): GameEntry[] {
+    return this.getSelectedGames().flatMap((game) => this.getCardRows(game));
+  }
+
+  private formatGameAndPlatformCount(gameCount: number, rowCount: number): string {
+    const games = `${String(gameCount)} game${gameCount === 1 ? '' : 's'}`;
+    return rowCount > gameCount ? `${games} (${String(rowCount)} platforms)` : games;
+  }
+
+  /** Selected cards that hold more than one platform; status edits change only the shown one. */
+  private getSelectedGroupedCards(cards: GameEntry[]): GameEntry[] {
+    return cards.filter((card) => this.getCardRows(card).length > 1);
+  }
+
+  /** Sentence for a bulk sheet saying a grouped card changes only the platform it shows. */
+  private describeShownPlatformOnly(cards: GameEntry[]): string {
+    const grouped = this.getSelectedGroupedCards(cards);
+
+    if (grouped.length === 0) {
+      return '';
+    }
+
+    if (grouped.length === 1) {
+      const [card] = grouped;
+      return ` Only ${this.getGameDisplayPlatformLabel(card)} changes for ${this.getGameDisplayTitle(card)}. Its other platforms stay as they are.`;
+    }
+
+    return ` ${String(grouped.length)} of them are on more than one platform: only the platform each card shows changes.`;
+  }
+
+  private describeShownPlatformOnlyToast(cards: GameEntry[]): string {
+    const grouped = this.getSelectedGroupedCards(cards).length;
+
+    if (grouped === 0) {
+      return '';
+    }
+
+    return grouped === 1
+      ? ' Other platforms unchanged.'
+      : ` Shown platform only for ${String(grouped)} games.`;
   }
 
   private getListLabel(listType: ListType): string {
@@ -4467,9 +4713,27 @@ export class GameListComponent implements OnChanges, OnDestroy {
     );
   }
 
+  private groupIntoCards(
+    allGames: GameEntry[],
+    filteredGames: GameEntry[],
+    filters: GameListFilters,
+    timePreference: number,
+    pricePreference: number
+  ): GameCardsView {
+    return this.filteringEngine.groupIntoCards(
+      allGames,
+      filteredGames,
+      filters.sortField,
+      filters.sortDirection,
+      timePreference,
+      pricePreference,
+      filters.hltbMainHoursMin !== null || filters.hltbMainHoursMax !== null
+    );
+  }
+
   private buildGroupedView(games: GameEntry[], groupBy: GameGroupByField): GroupedGamesView {
     this.configureFilteringEngine();
-    return this.filteringEngine.buildGroupedView(games, groupBy);
+    return this.filteringEngine.buildGroupedView(games, groupBy, this.rowsByCardKey ?? new Map());
   }
 
   private configureFilteringEngine(): void {
@@ -4480,6 +4744,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.filteringEngine.setManualOnlyPlatformIds(
       this.copySettingsService.getManualOnlyPlatformIds()
     );
+    this.filteringEngine.setPlatformGroupSettings(this.platformGroupSettingsService.getSettings());
   }
 
   private compareTitles(leftTitle: string, rightTitle: string): number {
@@ -5252,6 +5517,18 @@ export class GameListComponent implements OnChanges, OnDestroy {
       name: game.platform,
       igdbId: game.platformIgdbId,
     };
+  }
+
+  /**
+   * The platform line on a list row: every matching platform for a grouped card ("PC, PS4"),
+   * only the row's own platform where each platform has its own row (group by platform).
+   */
+  getRowPlatformLabel(game: GameEntry, singlePlatform = false): string {
+    const rows = singlePlatform ? undefined : this.rowsByCardKey?.get(this.getGameKey(game));
+    if (!rows || rows.length < 2) {
+      return this.getGameDisplayPlatformLabel(game);
+    }
+    return rows.map((row) => this.getGameDisplayPlatformLabel(row)).join(', ');
   }
 
   getGameDisplayPlatformLabel(game: GameEntry): string {
@@ -6579,6 +6856,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
     addIcons({
       star,
+      checkmark,
       ellipsisHorizontal,
       close,
       closeCircle,

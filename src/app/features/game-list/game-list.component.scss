@@ -578,3 +578,82 @@ tiptap-editor.detail-note-editor
   > ul[data-type='taskList'] {
   padding-inline-start: 0;
 }
+
+// Platforms of a multi-platform Collection game, projected above Copies in game detail.
+// Same look as the Copies and Series sections (colors come from game detail).
+.detail-platforms {
+  padding-top: 20px;
+}
+
+.detail-platforms-title {
+  margin: 0 20px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.detail-platforms-card {
+  margin: 8px 16px 0;
+  overflow: hidden;
+  border: 1px solid var(--detail-border);
+  border-radius: 16px;
+  background: var(--detail-surface);
+}
+
+.detail-platforms-list {
+  padding: 0;
+  background: transparent;
+
+  ion-item {
+    --background: transparent;
+  }
+}
+
+.detail-platform-current {
+  --background: color-mix(in srgb, var(--ion-color-primary) 10%, transparent);
+}
+
+.detail-platform-label h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.detail-platform-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ion-color-medium);
+
+  ion-icon {
+    color: var(--ion-color-warning);
+  }
+}
+
+.detail-platforms-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--detail-border);
+}
+
+.detail-platforms-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px dashed rgba(var(--ion-text-color-rgb, 0, 0, 0), 0.3);
+  border-radius: 16px;
+  box-sizing: border-box;
+  background: transparent;
+  color: var(--ion-text-color);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}

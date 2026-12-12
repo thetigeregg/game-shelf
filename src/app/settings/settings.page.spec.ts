@@ -123,6 +123,10 @@ import {
   COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY,
 } from '../core/services/copy-settings.service';
 import {
+  PLATFORM_GROUP_PRIMARY_STORAGE_KEY,
+  PLATFORM_GROUP_UNGROUPED_STORAGE_KEY,
+} from '../core/services/platform-group-settings.service';
+import {
   SERIES_LISTS_STORAGE_KEY,
   SERIES_TIMELINE_STATUSES_STORAGE_KEY,
 } from '../core/services/series.service';
@@ -1365,6 +1369,38 @@ describe('SettingsPage CSV review fields', () => {
     });
     localStorage.removeItem(COPY_LOCATIONS_STORAGE_KEY);
     localStorage.removeItem(COPY_MANUAL_ONLY_PLATFORMS_STORAGE_KEY);
+  });
+
+  it('normalizes imported multi-platform grouping settings before persisting and syncing', async () => {
+    const page = createPage();
+
+    await page['applyImportedSettings']([
+      {
+        kind: 'setting',
+        key: PLATFORM_GROUP_PRIMARY_STORAGE_KEY,
+        value: JSON.stringify({ botw: 41, bad: -1 }),
+      },
+      {
+        kind: 'setting',
+        key: PLATFORM_GROUP_UNGROUPED_STORAGE_KEY,
+        value: JSON.stringify(['pocket', 'cotton', 'cotton']),
+      },
+    ]);
+
+    expect(localStorage.getItem(PLATFORM_GROUP_PRIMARY_STORAGE_KEY)).toBe('{"botw":41}');
+    expect(localStorage.getItem(PLATFORM_GROUP_UNGROUPED_STORAGE_KEY)).toBe('["cotton","pocket"]');
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: PLATFORM_GROUP_PRIMARY_STORAGE_KEY, value: '{"botw":41}' },
+    });
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: PLATFORM_GROUP_UNGROUPED_STORAGE_KEY, value: '["cotton","pocket"]' },
+    });
+    localStorage.removeItem(PLATFORM_GROUP_PRIMARY_STORAGE_KEY);
+    localStorage.removeItem(PLATFORM_GROUP_UNGROUPED_STORAGE_KEY);
   });
 
   it('normalizes imported ignored recommendations before persisting and syncing', async () => {

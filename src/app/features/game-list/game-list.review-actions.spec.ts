@@ -509,6 +509,245 @@ describe('game-list review actions', () => {
     expect(presentToast).toHaveBeenCalledWith('2 games deleted.');
   });
 
+  describe('grouped multi-platform cards', () => {
+    const hadesPc = createGame({
+      igdbGameId: '113112',
+      title: 'Hades',
+      platform: 'PC',
+      platformIgdbId: 6,
+      status: 'completed',
+    });
+    const hadesSwitch = createGame({
+      igdbGameId: '113112',
+      title: 'Hades',
+      platform: 'Switch',
+      platformIgdbId: 130,
+      status: 'wantToPlay',
+    });
+    const limbo = createGame({ igdbGameId: '1331', title: 'Limbo', platformIgdbId: 6 });
+
+    function setup(extra: Record<string, unknown> = {}) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const mocks = {
+        removeGames: vi.fn().mockResolvedValue(undefined),
+        moveGamesToList: vi.fn().mockResolvedValue(undefined),
+        setGameStatusForGames: vi.fn().mockResolvedValue(undefined),
+        clearSelectionMode: vi.fn(),
+        presentToast: vi.fn(() => Promise.resolve(undefined)),
+        confirmDelete: vi.fn((_options: { message: string }) => Promise.resolve(true)),
+      };
+      Object.assign(page, {
+        // Hades shows as its PC card, holding both platforms.
+        displayedGames: [hadesPc, limbo],
+        rowsByCardKey: new Map([['113112::6', [hadesPc, hadesSwitch]]]),
+        selectedGameKeys: new Set(['113112::6', '1331::6']),
+        listType: 'collection',
+        gameShelfService: mocks,
+        confirmDelete: mocks.confirmDelete,
+        clearSelectionMode: mocks.clearSelectionMode,
+        presentToast: mocks.presentToast,
+        getGameDisplayTitle: (game: GameEntry) => game.title,
+        getGameDisplayPlatformLabel: (game: GameEntry) => game.platform,
+        debugLogService: { trace: vi.fn() },
+        ...extra,
+      });
+      return { page, ...mocks };
+    }
+
+    it('deletes every platform of a grouped card and says so', async () => {
+      const t = setup();
+      await t.page.deleteSelectedGames();
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete 2 games (3 platforms)?');
+      expect(t.removeGames).toHaveBeenCalledWith([
+        { igdbGameId: '113112', platformIgdbId: 6 },
+        { igdbGameId: '113112', platformIgdbId: 130 },
+        { igdbGameId: '1331', platformIgdbId: 6 },
+      ]);
+      expect(t.presentToast).toHaveBeenCalledWith('2 games (3 platforms) deleted.');
+    });
+
+    it('moves every platform of a grouped card', async () => {
+      const t = setup();
+      await t.page.moveSelectedGamesToOtherList();
+      expect(t.moveGamesToList.mock.calls[0][0]).toHaveLength(3);
+      expect(t.presentToast).toHaveBeenCalledWith('Moved 2 games (3 platforms) to Wishlist.');
+    });
+
+    it('sets status only on the platform a grouped card shows, and says so', async () => {
+      const create = vi.fn((_options: { message: string }) =>
+        Promise.resolve({
+          present: vi.fn(() => Promise.resolve()),
+          onDidDismiss: vi.fn(() => Promise.resolve({ role: 'destructive' })),
+        })
+      );
+      const t = setup({ alertController: { create }, statusOptions: [] });
+      await t.page.setStatusForSelectedGames();
+      expect(create.mock.calls[0][0].message).toBe(
+        'Apply status to 2 selected games. Only PC changes for Hades. Its other platforms stay as they are.'
+      );
+      expect(t.setGameStatusForGames).toHaveBeenCalledWith(
+        [
+          { igdbGameId: '113112', platformIgdbId: 6 },
+          { igdbGameId: '1331', platformIgdbId: 6 },
+        ],
+        null
+      );
+      expect(t.presentToast).toHaveBeenCalledWith('Status updated. Other platforms unchanged.');
+    });
+
+    it('under Group by platform, acts only on the platform rows actually selected', async () => {
+      // Only the Switch row is selected: it isn't the card's shown row, but it has its own
+      // place under the Switch section.
+      const t = setup({
+        groupBy: 'platform',
+        selectedGameKeys: new Set(['113112::130']),
+      });
+      await t.page.deleteSelectedGames();
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete 1 game?');
+      expect(t.removeGames).toHaveBeenCalledWith([{ igdbGameId: '113112', platformIgdbId: 130 }]);
+    });
+
+    it('under Group by platform, Select all covers every platform row', () => {
+      const t = setup({
+        groupBy: 'platform',
+        selectedGameKeys: new Set(['113112::6', '113112::130', '1331::6']),
+        selectionModeActive: true,
+      });
+      expect(t.page.isAllDisplayedSelected()).toBe(true);
+    });
+
+    it('row actions Delete and Move cover every platform of a grouped card', async () => {
+      const t = setup({
+        popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
+      });
+      await t.page.removeGameFromPopover(hadesPc);
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete Hades on 2 platforms?');
+      expect(t.removeGames).toHaveBeenCalledWith([
+        { igdbGameId: '113112', platformIgdbId: 6 },
+        { igdbGameId: '113112', platformIgdbId: 130 },
+      ]);
+
+      await t.page.moveGameFromPopover(hadesPc);
+      expect(t.moveGamesToList).toHaveBeenCalledWith(
+        [
+          { igdbGameId: '113112', platformIgdbId: 6 },
+          { igdbGameId: '113112', platformIgdbId: 130 },
+        ],
+        'wishlist'
+      );
+      expect(t.presentToast).toHaveBeenCalledWith('Moved 2 platforms to Wishlist.');
+    });
+
+    it('counts grouped cards in the status sheet when several are selected', async () => {
+      const limboPc = { ...limbo };
+      const limbo360 = { ...limbo, platform: 'Xbox 360', platformIgdbId: 12 };
+      const create = vi.fn((_options: { message: string }) =>
+        Promise.resolve({
+          present: vi.fn(() => Promise.resolve()),
+          onDidDismiss: vi.fn(() => Promise.resolve({ role: 'cancel' })),
+        })
+      );
+      const t = setup({
+        displayedGames: [hadesPc, limboPc],
+        rowsByCardKey: new Map([
+          ['113112::6', [hadesPc, hadesSwitch]],
+          ['1331::6', [limboPc, limbo360]],
+        ]),
+        alertController: { create },
+        statusOptions: [],
+      });
+      await t.page.setStatusForSelectedGames();
+      expect(create.mock.calls[0][0].message).toBe(
+        'Apply status to 2 selected games. 2 of them are on more than one platform: only the platform each card shows changes.'
+      );
+      expect(t.setGameStatusForGames).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('detail page platforms', () => {
+    const botwSwitch = createGame({
+      igdbGameId: 'botw',
+      title: 'Breath of the Wild',
+      platform: 'Switch',
+      platformIgdbId: 130,
+      status: 'completed',
+      createdAt: '2024-01-01T00:00:00.000Z',
+    });
+    const botwWiiU = createGame({
+      igdbGameId: 'botw',
+      title: 'Breath of the Wild',
+      platform: 'Wii U',
+      platformIgdbId: 41,
+      createdAt: '2024-02-01T00:00:00.000Z',
+    });
+    const celeste = createGame({ igdbGameId: 'celeste', platformIgdbId: 130 });
+
+    function setup(settings = { primaryPlatforms: {}, ungroupedGameIds: [] as string[] }) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const settingsService = {
+        current: settings,
+        getSettings: vi.fn(() => settingsService.current),
+        setPrimaryPlatform: vi.fn(),
+        setGrouped: vi.fn(),
+      };
+      const presentToast = vi.fn(() => Promise.resolve(undefined));
+      Object.assign(page, {
+        latestListGames: [botwSwitch, botwWiiU, celeste],
+        platformGroupSettingsService: settingsService,
+        changeDetectorRef: { markForCheck: vi.fn() },
+        presentToast,
+        getGameDisplayTitle: (game: GameEntry) => game.title,
+        getGameDisplayPlatformLabel: (game: GameEntry) => game.platform,
+      });
+      return { page, settingsService, presentToast };
+    }
+
+    it('lists every Collection platform, primary first, by the default rule', () => {
+      const { page } = setup();
+      const group = page.getDetailPlatformGroup(botwWiiU);
+      expect(group?.rows).toEqual([botwSwitch, botwWiiU]);
+      expect(group?.primary).toBe(botwSwitch);
+      expect(group?.grouped).toBe(true);
+      expect(page.getDetailPlatformStatusLabel(botwSwitch)).toBe('Completed');
+      expect(page.getDetailPlatformStatusLabel(botwWiiU)).toBe('No status');
+    });
+
+    it("follows the user's primary pick and the ungrouped list", () => {
+      const { page } = setup({ primaryPlatforms: { botw: 41 }, ungroupedGameIds: ['botw'] });
+      const group = page.getDetailPlatformGroup(botwSwitch);
+      expect(group?.rows).toEqual([botwWiiU, botwSwitch]);
+      expect(group?.primary).toBe(botwWiiU);
+      expect(group?.grouped).toBe(false);
+    });
+
+    it('shows nothing for a single platform or outside the Collection', () => {
+      const { page } = setup();
+      expect(page.getDetailPlatformGroup(celeste)).toBeNull();
+      expect(page.getDetailPlatformGroup({ ...botwSwitch, listType: 'wishlist' })).toBeNull();
+    });
+
+    it('recomputes when the settings change', () => {
+      const { page, settingsService } = setup();
+      expect(page.getDetailPlatformGroup(botwWiiU)?.primary).toBe(botwSwitch);
+      settingsService.current = { primaryPlatforms: { botw: 41 }, ungroupedGameIds: [] };
+      expect(page.getDetailPlatformGroup(botwWiiU)?.primary).toBe(botwWiiU);
+    });
+
+    it('saves a primary pick and grouping choice with a toast', async () => {
+      const { page, settingsService, presentToast } = setup();
+      await page.makeDetailPlatformPrimary(botwWiiU);
+      expect(settingsService.setPrimaryPlatform).toHaveBeenCalledWith('botw', 41);
+      expect(presentToast).toHaveBeenCalledWith(
+        'Wii U is now the primary platform for Breath of the Wild.'
+      );
+      await page.setDetailGameGrouped(botwWiiU, false);
+      expect(settingsService.setGrouped).toHaveBeenCalledWith('botw', false);
+      expect(presentToast).toHaveBeenCalledWith(
+        'Breath of the Wild now shows a card for each platform.'
+      );
+    });
+  });
+
   describe('copies', () => {
     type AlertOptions = {
       message: string;
@@ -1780,6 +2019,10 @@ describe('game-list review actions', () => {
         copySettingsService: {
           manualOnlyPlatformIds$: of([]),
           getManualOnlyPlatformIds: () => [],
+        },
+        platformGroupSettingsService: {
+          settings$: of({ primaryPlatforms: {}, ungroupedGameIds: [] }),
+          getSettings: () => ({ primaryPlatforms: {}, ungroupedGameIds: [] }),
         },
         pricePreferenceService: { pricePreference$: of(10), getPricePreference: () => 10 },
         platformOrderService: { getDefaultOrder: () => [] },

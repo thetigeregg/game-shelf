@@ -94,12 +94,13 @@ One rule for every filter: **a card shows if at least one of its platform rows m
 
 ### Sorting
 
-| Sort                                                                           | Value used                                    |
-| ------------------------------------------------------------------------------ | --------------------------------------------- |
-| Release date, Releasing soon                                                   | Earliest release date across the group's rows |
-| Title                                                                          | Title of the row the card shows               |
-| Date added                                                                     | `createdAt` of the row the card shows         |
-| Review, Metacritic, How Long to Beat, priority, platform, time-adjusted scores | Value of the row the card shows               |
+| Sort                                                       | Value used                                                            |
+| ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| Release date, Releasing soon                               | Earliest release date across the group's rows                         |
+| Title                                                      | Title of the row the card shows                                       |
+| Date added                                                 | `createdAt` of the row the card shows                                 |
+| Review, Metacritic, How Long to Beat, time-adjusted scores | Value the card shows: its own, or another platform's when it has none |
+| Priority, platform                                         | Value of the row the card shows                                       |
 
 Price sort is Wishlist-only, so it never applies to a grouped card.
 

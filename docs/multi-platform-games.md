@@ -118,12 +118,12 @@ Selecting a card selects the rows it shows: every row when unfiltered, only the 
 
 ## Game page
 
-- A platform switcher at the top lists every row in the group. It opens on the primary row, or on the card's displayed row when opened from a filtered list.
+- A platform switcher under the title lists every Collection row of the game (grouped or not), as chips such as "Switch · Completed" with a star on the primary. It opens on the row the card shows. It appears only for games with two or more Collection platforms.
 - The switcher shows each platform's status next to its name ("Switch · Completed", "Wii U · Want to Play"). This is the only place a secondary row's status appears.
 - Everything below the switcher works on the selected row, exactly as today: status, rating, notes, tags, copies, price, review, compatibility, manuals, ROMs and metadata refresh.
 - "Make primary" on the selected row writes the primary setting.
 - "Don't group this game" adds the game to the ungrouped setting. When the game is ungrouped, the option reads "Group this game".
-- "Add another platform" opens the add flow for this game with the platforms you already own excluded. Search shows the same choice in place of the "Duplicate Game" alert when the game is already in the Collection on another platform.
+- **"Add another platform" is deferred.** Search already adds a second platform of a game you own: its "Duplicate Game" alert only fires for the same game on the same platform. A shortcut from the game page can come later if search proves clumsy.
 
 ## Other features
 
@@ -144,7 +144,7 @@ Client only, in the existing services. No server or schema changes.
 3. **List filtering and sorting:** run filters on rows (`game-list-filtering.ts`), then group the surviving rows into cards, then sort cards with the rules above. Group by platform puts a card under each of its platforms.
 4. **Card UI:** platform chips and the displayed-row choice.
 5. **Selection and bulk actions:** map cards to rows with the rules above, and name the affected platforms in the bulk sheets and toasts.
-6. **Game page:** platform switcher, make primary, don't group, add another platform. Change search's duplicate alert.
+6. **Game page:** platform switcher, make primary, don't group.
 7. **E2E fixtures:** a grouped pair, an ungrouped pair and a three-way filter case.
 
 Each step can ship on its own behind the grouping helper. Until step 3 lands, nothing is visible.
@@ -208,3 +208,4 @@ Filter cases to cover:
 - **2026-12-12: bulk status and priority** change only the row a card shows, and the bulk sheet and toast say so. (Simplified during build from "primary when unfiltered, every matching row when filtered".)
 - **2026-12-12: sorting by review, Metacritic, How Long to Beat** and other per-row values uses the row the card shows. Price sort is Wishlist-only, so it doesn't apply.
 - **2026-12-12: secondary statuses** show on the game page only, not on the card.
+- **2026-12-12: "Add another platform" deferred.** Adding through search already works for a new platform.

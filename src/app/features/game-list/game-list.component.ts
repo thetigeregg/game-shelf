@@ -116,6 +116,7 @@ import {
 } from './game-list-filtering';
 import { CopySettingsService } from '../../core/services/copy-settings.service';
 import { PlatformGroupSettingsService } from '../../core/services/platform-group-settings.service';
+import { groupGamesByPlatform, resolvePrimaryRow } from '../../core/data/game-platform-groups';
 import { effectivePlatformIgdbId, locationFitsPlatform } from '../../core/data/game-copies';
 import { BulkActionResult, runBulkActionWithRetry } from './game-list-bulk-actions';
 import { IgdbProxyService } from '../../core/api/igdb-proxy.service';
@@ -209,7 +210,11 @@ import {
   normalizeGamePriority,
   resolveEffectiveGamePriority,
 } from '../../core/utils/game-priority.util';
-import { getGameStatusColor, getGameStatusIcon } from '../../core/utils/game-status-display.util';
+import {
+  getGameStatusColor,
+  getGameStatusIcon,
+  getGameStatusLabel,
+} from '../../core/utils/game-status-display.util';
 import { isNativePlatform } from '../../core/utils/native-platform.util';
 import { addIcons } from 'ionicons';
 import {
@@ -283,6 +288,12 @@ type NotesToolbarAction =
 
 /** Numbers each list, so two lists of the same type (a tab and Series) never share element ids. */
 let nextGameListInstanceId = 0;
+
+interface DetailPlatformGroup {
+  rows: GameEntry[];
+  primary: GameEntry;
+  grouped: boolean;
+}
 
 @Component({
   selector: 'app-game-list',
@@ -573,6 +584,14 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly platformGroupSettingsService = inject(PlatformGroupSettingsService);
   /** A grouped card's matching rows, by the key of the row the card shows. Unset: none. */
   private rowsByCardKey?: ReadonlyMap<string, GameEntry[]>;
+  /** Every row of the list, unfiltered, for the detail page's platform switcher. */
+  private latestListGames: GameEntry[] = [];
+  private detailPlatformGroupCache: {
+    games: GameEntry[];
+    settings: unknown;
+    igdbGameId: string;
+    group: DetailPlatformGroup | null;
+  } | null = null;
   private readonly pricePreferenceService = inject(PricePreferenceService);
   private readonly gameRowReleaseDateDisplayService = inject(GameRowReleaseDateDisplayService);
   private readonly igdbProxyService = inject(IgdbProxyService);
@@ -698,6 +717,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
       );
       const allGames$ = this.gameShelfService.watchList(this.listType).pipe(
         tap((games) => {
+          this.latestListGames = games;
           this.platformOptionsChange.emit(this.extractPlatforms(games));
           this.collectionOptionsChange.emit(this.extractCollections(games));
           this.gameTypeOptionsChange.emit(this.extractGameTypes(games));
@@ -4404,6 +4424,90 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private getSelectedGames(): GameEntry[] {
     const selectedKeys = this.selectedGameKeys;
     return this.displayedGames.filter((game) => selectedKeys.has(this.getGameKey(game)));
+  }
+
+  /**
+   * A Collection game's platforms for the detail page, when it has two or more: primary first
+   * when grouped, else by date added. Null for one platform and outside the Collection.
+   */
+  getDetailPlatformGroup(game: GameEntry): DetailPlatformGroup | null {
+    if (game.listType !== 'collection') {
+      return null;
+    }
+
+    const settings = this.platformGroupSettingsService.getSettings();
+    const cache = this.detailPlatformGroupCache;
+    if (
+      cache &&
+      cache.games === this.latestListGames &&
+      cache.settings === settings &&
+      cache.igdbGameId === game.igdbGameId
+    ) {
+      return cache.group;
+    }
+
+    const rows = this.latestListGames.filter(
+      (row) => row.igdbGameId === game.igdbGameId && row.listType === 'collection'
+    );
+    let group: DetailPlatformGroup | null = null;
+
+    if (rows.length > 1) {
+      const grouped = !settings.ungroupedGameIds.includes(game.igdbGameId);
+      const [ordered] = groupGamesByPlatform(rows, {
+        primaryPlatforms: settings.primaryPlatforms,
+        ungroupedGameIds: [],
+      });
+      group = {
+        rows: ordered.rows,
+        primary: resolvePrimaryRow(rows, settings.primaryPlatforms).primary,
+        grouped,
+      };
+    }
+
+    this.detailPlatformGroupCache = {
+      games: this.latestListGames,
+      settings,
+      igdbGameId: game.igdbGameId,
+      group,
+    };
+    return group;
+  }
+
+  getDetailPlatformChipLabel(row: GameEntry): string {
+    const status = row.status ? getGameStatusLabel(row.status) : 'No status';
+    return `${this.getGameDisplayPlatformLabel(row)} · ${status}`;
+  }
+
+  /** Shows another platform of the open game, keeping the back stack. */
+  onDetailPlatformSelect(row: GameEntry): void {
+    if (this.selectedGame && this.getGameKey(this.selectedGame) === this.getGameKey(row)) {
+      return;
+    }
+
+    if (this.shouldBlockDetailNavigationForUnsavedNotes()) {
+      void this.presentToast('Notes are still saving. Please wait a moment.', 'warning');
+      return;
+    }
+
+    this.openGameDetailInternal(row);
+  }
+
+  async makeDetailPlatformPrimary(game: GameEntry): Promise<void> {
+    this.platformGroupSettingsService.setPrimaryPlatform(game.igdbGameId, game.platformIgdbId);
+    this.changeDetectorRef.markForCheck();
+    await this.presentToast(
+      `${this.getGameDisplayPlatformLabel(game)} is now the primary platform for ${this.getGameDisplayTitle(game)}.`
+    );
+  }
+
+  async setDetailGameGrouped(game: GameEntry, grouped: boolean): Promise<void> {
+    this.platformGroupSettingsService.setGrouped(game.igdbGameId, grouped);
+    this.changeDetectorRef.markForCheck();
+    await this.presentToast(
+      grouped
+        ? `${this.getGameDisplayTitle(game)} now shows as one card.`
+        : `${this.getGameDisplayTitle(game)} now shows a card for each platform.`
+    );
   }
 
   /** The selected cards' platform rows: every matching platform of a grouped card. */

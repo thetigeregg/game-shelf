@@ -621,6 +621,90 @@ describe('game-list review actions', () => {
     });
   });
 
+  describe('detail page platforms', () => {
+    const botwSwitch = createGame({
+      igdbGameId: 'botw',
+      title: 'Breath of the Wild',
+      platform: 'Switch',
+      platformIgdbId: 130,
+      status: 'completed',
+      createdAt: '2024-01-01T00:00:00.000Z',
+    });
+    const botwWiiU = createGame({
+      igdbGameId: 'botw',
+      title: 'Breath of the Wild',
+      platform: 'Wii U',
+      platformIgdbId: 41,
+      createdAt: '2024-02-01T00:00:00.000Z',
+    });
+    const celeste = createGame({ igdbGameId: 'celeste', platformIgdbId: 130 });
+
+    function setup(settings = { primaryPlatforms: {}, ungroupedGameIds: [] as string[] }) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const settingsService = {
+        current: settings,
+        getSettings: vi.fn(() => settingsService.current),
+        setPrimaryPlatform: vi.fn(),
+        setGrouped: vi.fn(),
+      };
+      const presentToast = vi.fn(() => Promise.resolve(undefined));
+      Object.assign(page, {
+        latestListGames: [botwSwitch, botwWiiU, celeste],
+        platformGroupSettingsService: settingsService,
+        changeDetectorRef: { markForCheck: vi.fn() },
+        presentToast,
+        getGameDisplayTitle: (game: GameEntry) => game.title,
+        getGameDisplayPlatformLabel: (game: GameEntry) => game.platform,
+      });
+      return { page, settingsService, presentToast };
+    }
+
+    it('lists every Collection platform, primary first, by the default rule', () => {
+      const { page } = setup();
+      const group = page.getDetailPlatformGroup(botwWiiU);
+      expect(group?.rows).toEqual([botwSwitch, botwWiiU]);
+      expect(group?.primary).toBe(botwSwitch);
+      expect(group?.grouped).toBe(true);
+      expect(page.getDetailPlatformChipLabel(botwSwitch)).toBe('Switch · Completed');
+      expect(page.getDetailPlatformChipLabel(botwWiiU)).toBe('Wii U · No status');
+    });
+
+    it("follows the user's primary pick and the ungrouped list", () => {
+      const { page } = setup({ primaryPlatforms: { botw: 41 }, ungroupedGameIds: ['botw'] });
+      const group = page.getDetailPlatformGroup(botwSwitch);
+      expect(group?.rows).toEqual([botwWiiU, botwSwitch]);
+      expect(group?.primary).toBe(botwWiiU);
+      expect(group?.grouped).toBe(false);
+    });
+
+    it('shows nothing for a single platform or outside the Collection', () => {
+      const { page } = setup();
+      expect(page.getDetailPlatformGroup(celeste)).toBeNull();
+      expect(page.getDetailPlatformGroup({ ...botwSwitch, listType: 'wishlist' })).toBeNull();
+    });
+
+    it('recomputes when the settings change', () => {
+      const { page, settingsService } = setup();
+      expect(page.getDetailPlatformGroup(botwWiiU)?.primary).toBe(botwSwitch);
+      settingsService.current = { primaryPlatforms: { botw: 41 }, ungroupedGameIds: [] };
+      expect(page.getDetailPlatformGroup(botwWiiU)?.primary).toBe(botwWiiU);
+    });
+
+    it('saves a primary pick and grouping choice with a toast', async () => {
+      const { page, settingsService, presentToast } = setup();
+      await page.makeDetailPlatformPrimary(botwWiiU);
+      expect(settingsService.setPrimaryPlatform).toHaveBeenCalledWith('botw', 41);
+      expect(presentToast).toHaveBeenCalledWith(
+        'Wii U is now the primary platform for Breath of the Wild.'
+      );
+      await page.setDetailGameGrouped(botwWiiU, false);
+      expect(settingsService.setGrouped).toHaveBeenCalledWith('botw', false);
+      expect(presentToast).toHaveBeenCalledWith(
+        'Breath of the Wild now shows a card for each platform.'
+      );
+    });
+  });
+
   describe('copies', () => {
     type AlertOptions = {
       message: string;

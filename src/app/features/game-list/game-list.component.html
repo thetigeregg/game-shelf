@@ -552,6 +552,42 @@
           (genreClick)="onDetailGenreClick()"
           (publisherClick)="onDetailPublisherClick()"
         >
+          @if (getDetailPlatformGroup(game); as platformGroup) {
+            <section detail-platforms class="detail-platforms" aria-label="Platforms">
+              <div class="detail-platforms-chips" role="group" aria-label="Choose a platform">
+                @for (row of platformGroup.rows; track getGameKey(row)) {
+                  <button
+                    type="button"
+                    class="detail-platform-chip"
+                    [class.detail-platform-chip-current]="getGameKey(row) === getGameKey(game)"
+                    [attr.aria-pressed]="getGameKey(row) === getGameKey(game)"
+                    (click)="onDetailPlatformSelect(row)"
+                  >
+                    @if (platformGroup.grouped && row === platformGroup.primary) {
+                      <ion-icon name="star" aria-label="Primary platform"></ion-icon>
+                    }
+                    <span>{{ getDetailPlatformChipLabel(row) }}</span>
+                  </button>
+                }
+              </div>
+              <div class="detail-platforms-actions">
+                @if (
+                  platformGroup.grouped && getGameKey(platformGroup.primary) !== getGameKey(game)
+                ) {
+                  <ion-button fill="clear" size="small" (click)="makeDetailPlatformPrimary(game)">
+                    Make primary
+                  </ion-button>
+                }
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  (click)="setDetailGameGrouped(game, !platformGroup.grouped)"
+                >
+                  {{ platformGroup.grouped ? "Don't group this game" : 'Group this game' }}
+                </ion-button>
+              </div>
+            </section>
+          }
           <ion-list lines="full" detail-secondary-content>
             <ion-list-header class="similar-games-header">
               <ion-label>More Like This</ion-label>

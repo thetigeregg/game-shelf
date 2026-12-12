@@ -578,3 +578,46 @@ tiptap-editor.detail-note-editor
   > ul[data-type='taskList'] {
   padding-inline-start: 0;
 }
+
+// Platforms of a multi-platform Collection game, projected under the detail header.
+.detail-platforms {
+  padding: 0 20px 4px;
+}
+
+.detail-platforms-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.detail-platform-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--detail-border, var(--ion-color-step-200));
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ion-text-color);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+
+  ion-icon {
+    font-size: 0.875rem;
+    color: var(--ion-color-warning);
+  }
+}
+
+.detail-platform-chip-current {
+  border-color: var(--ion-color-primary);
+  background: color-mix(in srgb, var(--ion-color-primary) 14%, transparent);
+  font-weight: 600;
+}
+
+.detail-platforms-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -8px;
+}

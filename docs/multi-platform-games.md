@@ -81,23 +81,25 @@ One rule for every filter: **a card shows if at least one of its platform rows m
 
 - Every filter is checked against one row at a time. With Status = Completed and Platform = Wii U, Breath of the Wild (Completed on Switch, Want to Play on Wii U) doesn't show, because no single row is a completed Wii U copy.
 - Want to Play shows Breath of the Wild with only its Wii U row. Completed shows it with only its Switch row.
-- Status, rating, priority, platform, tags, copies, copy location, compatibility, genres, release status, price, How Long to Beat and release-date filters all follow this rule. Exclusion filters remove a row, not the card. A card is hidden only when it has no rows left.
+- Status, rating, priority, platform, tags, copies, copy location, compatibility, genres, release status, How Long to Beat and release-date filters all follow this rule. Price filters and sorts are Wishlist-only today (`discounted` only applies to Wishlist rows), so they don't affect grouping. Exclusion filters remove a row, not the card. A card is hidden only when it has no rows left.
 - Game-level fields (genres, developers, franchises, series) are the same on every row, so they match all rows or none.
 - There's no "include other platforms" toggle.
 
 ### What a card shows
 
-- **Unfiltered:** the primary row's status, rating, priority, cover and title, plus a platform chip for every row (for example "PC · PS4"). A secondary row's status can appear as a small note such as "Completed on Switch".
+- **Unfiltered:** the primary row's status, rating, priority, cover and title, plus a platform chip for every row (for example "PC · PS4"). Secondary rows' statuses don't appear on the card. They're shown on the game page only.
 - **Filtered:** only the matching rows. The card shows the primary row if it matched, or else the first matching row by the primary rule.
 
 ### Sorting
 
-| Sort                                                                                           | Value used                                                |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Release date, Releasing soon                                                                   | Earliest release date across the group's rows             |
-| Title                                                                                          | Title of the row the card shows                           |
-| Date added                                                                                     | `createdAt` of the row the card shows                     |
-| Others (price, review, Metacritic, How Long to Beat, priority, platform, time-adjusted scores) | Value of the row the card shows. Open question, see below |
+| Sort                                                                           | Value used                                    |
+| ------------------------------------------------------------------------------ | --------------------------------------------- |
+| Release date, Releasing soon                                                   | Earliest release date across the group's rows |
+| Title                                                                          | Title of the row the card shows               |
+| Date added                                                                     | `createdAt` of the row the card shows         |
+| Review, Metacritic, How Long to Beat, priority, platform, time-adjusted scores | Value of the row the card shows               |
+
+Price sort is Wishlist-only, so it never applies to a grouped card.
 
 ### Group by platform
 
@@ -110,12 +112,14 @@ One rule for every filter: **a card shows if at least one of its platform rows m
 Selecting a card selects the rows it shows: every row when unfiltered, only the matching rows when filtered.
 
 - **Status, rating and priority** apply to the primary row when unfiltered, or to the selected rows when filtered. That way, setting Completed on an unfiltered card can't overwrite a secondary row's history.
+- **The UI must say which platforms an edit will change.** When the selection includes a grouped card, the bulk status, rating and priority sheets name the platforms the edit applies to, for example "Applies to the primary platform: Wii U for Breath of the Wild" for one card, or "Applies to 12 platforms (primary only for 3 grouped games)" for several. The toast after the change uses the same count.
 - **Tags, copies, move to Wishlist and delete** apply to every selected row. The confirmation counts rows ("3 games, 4 platforms").
 - **CSV export** writes one line per row, as today.
 
 ## Game page
 
 - A platform switcher at the top lists every row in the group. It opens on the primary row, or on the card's displayed row when opened from a filtered list.
+- The switcher shows each platform's status next to its name ("Switch · Completed", "Wii U · Want to Play"). This is the only place a secondary row's status appears.
 - Everything below the switcher works on the selected row, exactly as today: status, rating, notes, tags, copies, price, review, compatibility, manuals, ROMs and metadata refresh.
 - "Make primary" on the selected row writes the primary setting.
 - "Don't group this game" adds the game to the ungrouped setting. When the game is ungrouped, the option reads "Group this game".
@@ -138,8 +142,8 @@ Client only, in the existing services. No server or schema changes.
 1. **Grouping helper** in `src/app/core/utils/`: build groups from Collection rows by `igdbGameId`, apply the ungrouped setting, resolve the primary (setting, then rule), and compute the earliest release date. Generalize what `series-data.service.ts` already does. Unit tests cover the cases under Test data.
 2. **Settings service** for the two settings, synced like `CopySettingsService`.
 3. **List filtering and sorting:** run filters on rows (`game-list-filtering.ts`), then group the surviving rows into cards, then sort cards with the rules above. Group by platform puts a card under each of its platforms.
-4. **Card UI:** platform chips, a note for secondary statuses, and the displayed-row choice.
-5. **Selection and bulk actions:** map cards to rows with the rules above.
+4. **Card UI:** platform chips and the displayed-row choice.
+5. **Selection and bulk actions:** map cards to rows with the rules above, and name the affected platforms in the bulk sheets and toasts.
 6. **Game page:** platform switcher, make primary, don't group, add another platform. Change search's duplicate alert.
 7. **E2E fixtures:** a grouped pair, an ungrouped pair and a three-way filter case.
 
@@ -147,47 +151,38 @@ Each step can ship on its own behind the grouping helper. Until step 3 lands, no
 
 ## Test data
 
-Production Collection on 2026-12-12: **36 games on more than one platform, every one a pair (72 rows), none split across lists.** Known pairs and statuses ("–" = no status):
+Production Collection on 2026-12-12: **36 games on more than one platform, every one a pair (72 rows), none split across lists.** All 36 ("–" = no status; ratings from an earlier query):
 
-| Game                                                                         | Platforms (status / rating)                         | Case                                                            |
-| ---------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------- |
-| The Legend of Zelda: Breath of the Wild                                      | Switch: Completed · Wii U: –                        | Completed on secondary; you set Wii U as primary to play next   |
-| Bayonetta                                                                    | PC: Dropped · Xbox 360: –                           | Dropped placeholder; rule picks Xbox 360                        |
-| Metal Gear Rising: Revengeance                                               | PC: Dropped · Xbox 360: –                           | Dropped placeholder                                             |
-| Mass Effect 2                                                                | PC: Dropped · Xbox 360: –                           | Dropped placeholder                                             |
-| Psychonauts                                                                  | PC: Dropped · Xbox: –                               | Dropped placeholder                                             |
-| Resident Evil 6                                                              | PC: Dropped · PS3: –                                | Dropped placeholder                                             |
-| Steins;Gate                                                                  | PC: Dropped · Vita: –                               | Dropped placeholder; Vita is manual-only for copies             |
-| Metal Slug                                                                   | Neo Geo AES: Completed, 3.5 · PC: Dropped           | Rated primary; AES compatibility and NAS copy vs. Steam         |
-| Metal Slug X                                                                 | Neo Geo AES: – · PC: Dropped                        | Rule picks AES                                                  |
-| Metal Slug 2, Metal Slug 3                                                   | Neo Geo AES · PC                                    | Same statuses on both rows                                      |
-| Life Is Strange                                                              | PC: Want to Play · PS4: –                           | Rule picks PC; you set PS4 as primary. PS Store vs. Steam price |
-| Lake                                                                         | PC: Completed · PS5: –                              | Completed on PC, console preferred                              |
-| Half-Life                                                                    | PC: Completed · PS2: –                              |                                                                 |
-| Scribblenauts Unlimited                                                      | PC: Completed · Wii U: –                            |                                                                 |
-| Overcooked! 2                                                                | Switch: Completed · PC: Replay                      | Both statuses real; Replay is a positive signal                 |
-| Lovers in a Dangerous Spacetime                                              | Switch: – · PC: Replay                              | Rule picks PC                                                   |
-| Sonic & All-Stars Racing Transformed                                         | Vita: Completed, 2 · Xbox 360: –                    | Rating on one row                                               |
-| Cotton: Fantastic Night Dreams                                               | Neo Geo Pocket Color: Want to Play · PlayStation: – | Candidate for "don't group"                                     |
-| Pocket Fighter                                                               | PlayStation: – · WonderSwan: Want to Play           | Candidate for "don't group"                                     |
-| Danganronpa: Trigger Happy Havoc, Danganronpa 2, Danganronpa Another Episode | PC · Vita                                           | Same statuses on both rows; Vita manual-only                    |
-| Bastion, Call of Duty: Modern Warfare 2                                      | PC · Xbox 360                                       | Same statuses on both rows                                      |
-| Destiny 2, Far Cry 4, Minecraft                                              | PC · PS4                                            | Same statuses; PS Store vs. Steam                               |
-| Garou: Mark of the Wolves                                                    | Dreamcast · Neo Geo AES                             | Two non-PC platforms                                            |
-| Grand Theft Auto: San Andreas                                                | PC · Xbox                                           | Same statuses on both rows                                      |
+| Game                                                                                                                                            | Platforms (status)                                  | Case                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------- |
+| The Legend of Zelda: Breath of the Wild                                                                                                         | Switch: Completed · Wii U: –                        | Completed on secondary; you set Wii U as primary to play next |
+| Bayonetta                                                                                                                                       | PC: Dropped · Xbox 360: –                           | Dropped placeholder; rule picks Xbox 360                      |
+| Metal Gear Rising: Revengeance                                                                                                                  | PC: Dropped · Xbox 360: –                           | Dropped placeholder                                           |
+| Mass Effect 2                                                                                                                                   | PC: Dropped · Xbox 360: –                           | Dropped placeholder                                           |
+| Psychonauts                                                                                                                                     | PC: Dropped · Xbox: –                               | Dropped placeholder                                           |
+| Resident Evil 6                                                                                                                                 | PC: Dropped · PS3: –                                | Dropped placeholder                                           |
+| Steins;Gate                                                                                                                                     | PC: Dropped · Vita: –                               | Dropped placeholder; Vita is manual-only for copies           |
+| Metal Slug                                                                                                                                      | Neo Geo AES: Completed (3.5) · PC: Dropped          | Rated primary; AES compatibility and NAS copy vs. Steam copy  |
+| Metal Slug X                                                                                                                                    | Neo Geo AES: – · PC: Dropped                        | Rule picks AES                                                |
+| Metal Slug 2, Metal Slug 3                                                                                                                      | Neo Geo AES: – · PC: –                              | No status on either row; tie goes to the row added first      |
+| Life Is Strange                                                                                                                                 | PC: Want to Play · PS4: –                           | Rule picks PC; you set PS4 as primary                         |
+| Lake                                                                                                                                            | PC: Completed · PS5: –                              | Completed on PC, console preferred                            |
+| Half-Life                                                                                                                                       | PC: Completed · PS2: –                              |                                                               |
+| Scribblenauts Unlimited                                                                                                                         | PC: Completed · Wii U: –                            |                                                               |
+| Overcooked! 2                                                                                                                                   | Switch: Completed · PC: Replay                      | Both statuses real; Replay is a positive signal               |
+| Lovers in a Dangerous Spacetime                                                                                                                 | Switch: – · PC: Replay                              | Rule picks PC                                                 |
+| Sonic & All-Stars Racing Transformed                                                                                                            | Vita: Completed (2) · Xbox 360: –                   | Rating on one row                                             |
+| Cotton: Fantastic Night Dreams                                                                                                                  | Neo Geo Pocket Color: Want to Play · PlayStation: – | Candidate for "don't group"                                   |
+| Pocket Fighter                                                                                                                                  | PlayStation: – · WonderSwan: Want to Play           | Candidate for "don't group"                                   |
+| Garou: Mark of the Wolves                                                                                                                       | Dreamcast: – · Neo Geo AES: –                       | Two non-PC platforms, no status                               |
+| Sega Superstars Tennis                                                                                                                          | Wii: – · Xbox 360: –                                | Two non-PC platforms, no status                               |
+| The Elder Scrolls III: Morrowind                                                                                                                | PC: – · Xbox: –                                     | No status on either row                                       |
+| Bastion, Call of Duty: Modern Warfare 2, Saints Row IV, The Elder Scrolls IV: Oblivion                                                          | PC: Completed · Xbox 360: Completed                 | Completed on both rows                                        |
+| Grand Theft Auto: San Andreas                                                                                                                   | PC: Completed · Xbox: Completed                     | Completed on both rows                                        |
+| Destiny 2, Far Cry 4, Minecraft                                                                                                                 | PC: Completed · PS4: Completed                      | Completed on both rows                                        |
+| Danganronpa: Trigger Happy Havoc, Danganronpa 2: Goodbye Despair, Danganronpa Another Episode: Ultra Despair Girls, Terraria, The Wolf Among Us | PC: Completed · Vita: Completed                     | Completed on both rows; Vita manual-only                      |
 
-The other 11 pairs aren't listed yet. Query to list all 36:
-
-```sql
-SELECT payload->>'title' AS title,
-       string_agg(payload->>'platform' || ': ' || coalesce(payload->>'status', '-'), ' | '
-                  ORDER BY payload->>'platform') AS platforms
-FROM games
-WHERE payload->>'listType' = 'collection'
-GROUP BY igdb_game_id, payload->>'title'
-HAVING count(*) > 1
-ORDER BY title;
-```
+The 13 games completed on both rows show one card under Completed, with both platforms on it. They're the main check that filtering by status doesn't show a game twice.
 
 Filter cases to cover:
 
@@ -198,11 +193,8 @@ Filter cases to cover:
 - Platform PS4 shows Life is Strange even with PC as primary.
 - Group by platform shows Metal Slug under both Neo Geo AES and PC.
 - Ungrouped Cotton shows two cards.
-
-## Open questions
-
-- **Sort by a per-row value** (price, review, How Long to Beat, priority, platform, time-adjusted scores): use the displayed row's value, as proposed, or the best value in the group (lowest price, highest score)?
-- **Secondary status note:** show it on the card always, only for Completed, or only on the game page?
+- Completed shows Oblivion once, with both PC and Xbox 360 on the card.
+- A bulk status change on an unfiltered Breath of the Wild card changes only Wii U, and the sheet says so.
 
 ## Decisions
 
@@ -213,3 +205,6 @@ Filter cases to cover:
 - **2026-12-12: sorting.** Release date uses the earliest date in the group. Title and date added use the displayed row.
 - **2026-12-12: group by platform** lists the game under every platform it has.
 - **2026-12-12: recommendations** stay per row.
+- **2026-12-12: bulk status, rating and priority** change only the primary row on an unfiltered card, and the bulk sheet and toast name the platforms that change.
+- **2026-12-12: sorting by review, Metacritic, How Long to Beat** and other per-row values uses the row the card shows. Price sort is Wishlist-only, so it doesn't apply.
+- **2026-12-12: secondary statuses** show on the game page only, not on the card.

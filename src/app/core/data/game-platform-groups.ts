@@ -202,3 +202,46 @@ export function earliestReleaseDate(rows: readonly GroupableGame[]): string | nu
   }
   return earliest?.value ?? null;
 }
+
+/** How Long to Beat fields, copied together so one platform's times stay together. */
+const HLTB_FIELDS = ['hltbMainHours', 'hltbMainExtraHours', 'hltbCompletionistHours'] as const;
+function hasAnyValue(game: GameEntry, fields: readonly (keyof GameEntry)[]): boolean {
+  return fields.some((field) => game[field] !== null && game[field] !== undefined);
+}
+
+function hasReviewScore(game: GameEntry): boolean {
+  return hasAnyValue(game, ['reviewScore', 'metacriticScore']);
+}
+
+/**
+ * The shown row with How Long to Beat and review score filled from another platform when it has
+ * none: the primary first, then the rest in group order. Returns `shown` itself when nothing is
+ * missing or no other platform has a value. Each set is copied whole, from a single platform.
+ */
+export function withMetricsFallback(shown: GameEntry, group: GamePlatformGroup): GameEntry {
+  const candidates = [group.primary, ...group.rows].filter((row) => row !== shown);
+  const hltbSource = hasAnyValue(shown, HLTB_FIELDS)
+    ? null
+    : candidates.find((row) => hasAnyValue(row, HLTB_FIELDS));
+  const reviewSource = hasReviewScore(shown) ? null : candidates.find(hasReviewScore);
+
+  if (!hltbSource && !reviewSource) {
+    return shown;
+  }
+
+  const filled: GameEntry = { ...shown };
+  if (hltbSource) {
+    for (const field of HLTB_FIELDS) {
+      filled[field] = hltbSource[field];
+    }
+  }
+  if (reviewSource) {
+    filled.reviewScore = reviewSource.reviewScore;
+    filled.reviewSource = reviewSource.reviewSource;
+    filled.reviewUrl = reviewSource.reviewUrl;
+    filled.mobyScore = reviewSource.mobyScore;
+    filled.metacriticScore = reviewSource.metacriticScore;
+    filled.metacriticUrl = reviewSource.metacriticUrl;
+  }
+  return filled;
+}

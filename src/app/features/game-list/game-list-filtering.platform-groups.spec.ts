@@ -185,4 +185,69 @@ describe('GameListFilteringEngine.groupIntoCards', () => {
     expect(grouped.sections[0].games).toBe(cards);
     expect(grouped.splitsPlatforms).toBeUndefined();
   });
+
+  describe('How Long to Beat and review fallback', () => {
+    // Sable: PC is primary with times and a score; the Xbox row has neither.
+    const sablePc = makeGame('sable', 'Sable', 6, 'PC', 'wantToPlay', {
+      hltbMainHours: 10,
+      hltbMainExtraHours: 14,
+      reviewScore: 76,
+      reviewSource: 'metacritic',
+      metacriticScore: 76,
+    });
+    const sableXbox = makeGame('sable', 'Sable', 169, 'Xbox Series X|S', null);
+    const shortGame = makeGame('short', 'Short', 6, 'PC', 'wantToPlay', {
+      hltbMainHours: 2,
+      reviewScore: 90,
+      reviewSource: 'metacritic',
+    });
+    const longGame = makeGame('long', 'Long', 6, 'PC', 'wantToPlay', {
+      hltbMainHours: 30,
+      reviewScore: 60,
+      reviewSource: 'metacritic',
+    });
+    const games = [sablePc, sableXbox, shortGame, longGame];
+
+    function xboxPrimaryEngine() {
+      const engine = new GameListFilteringEngine('__none__');
+      engine.setPlatformGroupSettings({ primaryPlatforms: { sable: 169 }, ungroupedGameIds: [] });
+      return engine;
+    }
+
+    it("fills a shown row's missing values from another platform, for the row only", () => {
+      // Xbox is primary, so the card shows the Xbox row.
+      const { cards, metricsByCardKey } = view(xboxPrimaryEngine(), {}, games);
+      expect(cards).toContain(sableXbox);
+      const metrics = metricsByCardKey.get('sable::169');
+      expect(metrics?.hltbMainHours).toBe(10);
+      expect(metrics?.hltbMainExtraHours).toBe(14);
+      expect(metrics?.reviewScore).toBe(76);
+      expect(metrics?.platformIgdbId).toBe(169);
+      // The row itself is untouched, so the game page shows its own (missing) values.
+      expect(sableXbox.hltbMainHours).toBeUndefined();
+    });
+
+    it('leaves cards whose shown row has its own values', () => {
+      const { metricsByCardKey } = view(createEngine({}), {}, games);
+      expect(metricsByCardKey.size).toBe(0);
+    });
+
+    it('sorts by the filled values (How Long to Beat ascending)', () => {
+      const { cards } = view(
+        xboxPrimaryEngine(),
+        { sortField: 'hltb', sortDirection: 'asc' },
+        games
+      );
+      expect(cards.map((card) => card.igdbGameId)).toEqual(['short', 'sable', 'long']);
+    });
+
+    it('sorts by the filled values (review descending)', () => {
+      const { cards } = view(
+        xboxPrimaryEngine(),
+        { sortField: 'review', sortDirection: 'desc' },
+        games
+      );
+      expect(cards.map((card) => card.igdbGameId)).toEqual(['short', 'sable', 'long']);
+    });
+  });
 });

@@ -8,9 +8,10 @@ import {
   normalizePrimaryPlatforms,
   normalizeUngroupedGameIds,
   resolvePrimaryRow,
+  withMetricsFallback,
   type GroupableGame,
 } from './game-platform-groups';
-import type { GameStatus } from '../models/game.models';
+import type { GameEntry, GameStatus } from '../models/game.models';
 
 const PC = 6;
 const XBOX_360 = 12;
@@ -203,5 +204,48 @@ describe('normalizers', () => {
       'pocket',
     ]);
     expect(normalizeUngroupedGameIds('cotton')).toEqual([]);
+  });
+});
+
+describe('withMetricsFallback', () => {
+  function entry(platformIgdbId: number, overrides: Partial<GameEntry> = {}): GameEntry {
+    return {
+      igdbGameId: 'g',
+      title: 'G',
+      platformIgdbId,
+      platform: String(platformIgdbId),
+      coverUrl: null,
+      coverSource: 'none',
+      releaseDate: null,
+      releaseYear: null,
+      listType: 'collection',
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+      ...overrides,
+    };
+  }
+
+  it('prefers the primary, then other rows, copying each set from one platform', () => {
+    const shown = entry(1, { reviewScore: 80, reviewSource: 'metacritic' });
+    const primary = entry(2, { hltbMainHours: 5 });
+    const other = entry(3, { hltbMainHours: 9, hltbCompletionistHours: 20, reviewScore: 40 });
+    const [group] = groupGamesByPlatform([shown, primary, other], {
+      primaryPlatforms: { g: 2 },
+      ungroupedGameIds: [],
+    });
+    const filled = withMetricsFallback(shown, group);
+    expect(filled.hltbMainHours).toBe(5);
+    expect(filled.hltbCompletionistHours).toBeUndefined();
+    expect(filled.reviewScore).toBe(80);
+  });
+
+  it('returns the row itself when nothing is missing or nothing can fill it', () => {
+    const shown = entry(1, { hltbMainHours: 3, metacriticScore: 70 });
+    const bare = entry(2);
+    const [group] = groupGamesByPlatform([shown, bare]);
+    expect(withMetricsFallback(shown, group)).toBe(shown);
+    expect(withMetricsFallback(bare, group)).not.toBe(bare);
+    const [emptyGroup] = groupGamesByPlatform([entry(1), entry(2)]);
+    expect(withMetricsFallback(emptyGroup.primary, emptyGroup)).toBe(emptyGroup.primary);
   });
 });

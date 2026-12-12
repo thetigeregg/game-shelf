@@ -89,6 +89,8 @@ One rule for every filter: **a card shows if at least one of its platform rows m
 
 - **Unfiltered:** the primary row's status, rating, priority, cover and title, plus a platform line listing every row, comma separated (for example "PC, PS4"), each using your custom platform name when one is set. Secondary rows' statuses don't appear on the card. They're shown on the game page only.
 - **Filtered:** only the matching rows. The card shows the primary row if it matched, or else the first matching row by the primary rule.
+- **How Long to Beat and review score** come from the row the card shows. When it has none, the card uses the primary's, then another platform's, each set copied whole from one platform. Sorting uses the same values, so a card's number matches its position. The game page always shows each platform's own values.
+- **Cover** comes from the row the card shows (custom cover first), so a platform-specific box art, such as TheGamesDB covers for Cotton, follows the shown platform. The game page shows the selected platform's cover.
 
 ### Sorting
 
@@ -209,3 +211,5 @@ Filter cases to cover:
 - **2026-12-12: sorting by review, Metacritic, How Long to Beat** and other per-row values uses the row the card shows. Price sort is Wishlist-only, so it doesn't apply.
 - **2026-12-12: secondary statuses** show on the game page only, not on the card.
 - **2026-12-12: "Add another platform" deferred.** Adding through search already works for a new platform.
+- **2026-12-12: How Long to Beat and review fallback.** A card with no value of its own uses the primary's, then another platform's, for display and sorting. The game page keeps each platform's own values.
+- **2026-12-12: platform line** is comma separated and uses custom platform names.

@@ -584,6 +584,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly platformGroupSettingsService = inject(PlatformGroupSettingsService);
   /** A grouped card's matching rows, by the key of the row the card shows. Unset: none. */
   private rowsByCardKey?: ReadonlyMap<string, GameEntry[]>;
+  /** A grouped card's shown row with How Long to Beat and review filled from another platform. */
+  private metricsByCardKey?: ReadonlyMap<string, GameEntry>;
   /** Every row of the list, unfiltered, for the detail page's platform switcher. */
   private latestListGames: GameEntry[] = [];
   private detailPlatformGroupCache: {
@@ -770,8 +772,15 @@ export class GameListComponent implements OnChanges, OnDestroy {
                 timePreference,
                 pricePreference
               );
-              const view = this.groupIntoCards(games, filtered, filters);
+              const view = this.groupIntoCards(
+                games,
+                filtered,
+                filters,
+                timePreference,
+                pricePreference
+              );
               this.rowsByCardKey = view.rowsByCardKey;
+              this.metricsByCardKey = view.metricsByCardKey;
               return view.cards;
             })
           );
@@ -3563,6 +3572,14 @@ export class GameListComponent implements OnChanges, OnDestroy {
     return `${normalized.toFixed(hasDecimal ? 1 : 0)} h`;
   }
 
+  /**
+   * The values a list row shows for How Long to Beat and review score: a grouped card falls back
+   * to another platform's when the shown one has none, matching how the list sorts it.
+   */
+  getRowMetricsGame(game: GameEntry): GameEntry {
+    return this.metricsByCardKey?.get(this.getGameKey(game)) ?? game;
+  }
+
   getRowHltbHoursLabel(game: GameEntry): string | null {
     const preferred = this.selectRowHltbHours(game);
     return this.formatRowMainHours(preferred);
@@ -4650,13 +4667,17 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private groupIntoCards(
     allGames: GameEntry[],
     filteredGames: GameEntry[],
-    filters: GameListFilters
+    filters: GameListFilters,
+    timePreference: number,
+    pricePreference: number
   ): GameCardsView {
     return this.filteringEngine.groupIntoCards(
       allGames,
       filteredGames,
       filters.sortField,
-      filters.sortDirection
+      filters.sortDirection,
+      timePreference,
+      pricePreference
     );
   }
 

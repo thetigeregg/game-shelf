@@ -595,6 +595,49 @@ describe('game-list review actions', () => {
       expect(t.presentToast).toHaveBeenCalledWith('Status updated. Other platforms unchanged.');
     });
 
+    it('under Group by platform, acts only on the platform rows actually selected', async () => {
+      // Only the Switch row is selected: it isn't the card's shown row, but it has its own
+      // place under the Switch section.
+      const t = setup({
+        groupBy: 'platform',
+        selectedGameKeys: new Set(['113112::130']),
+      });
+      await t.page.deleteSelectedGames();
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete 1 game?');
+      expect(t.removeGames).toHaveBeenCalledWith([{ igdbGameId: '113112', platformIgdbId: 130 }]);
+    });
+
+    it('under Group by platform, Select all covers every platform row', () => {
+      const t = setup({
+        groupBy: 'platform',
+        selectedGameKeys: new Set(['113112::6', '113112::130', '1331::6']),
+        selectionModeActive: true,
+      });
+      expect(t.page.isAllDisplayedSelected()).toBe(true);
+    });
+
+    it('row actions Delete and Move cover every platform of a grouped card', async () => {
+      const t = setup({
+        popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
+      });
+      await t.page.removeGameFromPopover(hadesPc);
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete Hades on 2 platforms?');
+      expect(t.removeGames).toHaveBeenCalledWith([
+        { igdbGameId: '113112', platformIgdbId: 6 },
+        { igdbGameId: '113112', platformIgdbId: 130 },
+      ]);
+
+      await t.page.moveGameFromPopover(hadesPc);
+      expect(t.moveGamesToList).toHaveBeenCalledWith(
+        [
+          { igdbGameId: '113112', platformIgdbId: 6 },
+          { igdbGameId: '113112', platformIgdbId: 130 },
+        ],
+        'wishlist'
+      );
+      expect(t.presentToast).toHaveBeenCalledWith('Moved 2 platforms to Wishlist.');
+    });
+
     it('counts grouped cards in the status sheet when several are selected', async () => {
       const limboPc = { ...limbo };
       const limbo360 = { ...limbo, platform: 'Xbox 360', platformIgdbId: 12 };

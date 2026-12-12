@@ -171,7 +171,8 @@ export class GameListFilteringEngine {
    * its primary row when it matched, else the first match by the default rule. Cards keep the
    * position of the row they show, except for sorts on values a card can take from another
    * platform: release dates use the earliest across all its rows, and How Long to Beat and
-   * review scores fall back to another platform's when the shown row has none.
+   * review scores fall back to another platform's when the shown row has none (How Long to
+   * Beat only without an hours filter, which already judged each row on its own times).
    */
   groupIntoCards(
     allGames: GameEntry[],
@@ -179,7 +180,8 @@ export class GameListFilteringEngine {
     sortField: GameListFilters['sortField'],
     sortDirection: GameListFilters['sortDirection'],
     timePreference = 15,
-    pricePreference = 10
+    pricePreference = 10,
+    hltbFiltered = false
   ): GameCardsView {
     const groupByRowKey = this.getPlatformGroups(allGames);
     const visibleByGroup = new Map<GamePlatformGroup, Set<GameEntry>>();
@@ -222,7 +224,8 @@ export class GameListFilteringEngine {
       if (visibleRows.length > 1) {
         rowsByCardKey.set(key, visibleRows);
       }
-      const metrics = withMetricsFallback(shown, group);
+      // An hours filter judged each row on its own times, so don't borrow another platform's.
+      const metrics = withMetricsFallback(shown, group, { fillHltb: !hltbFiltered });
       if (metrics !== shown) {
         metricsByCardKey.set(key, metrics);
       }

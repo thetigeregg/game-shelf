@@ -80,7 +80,15 @@ function view(
 ) {
   const active = filters(filterOverrides);
   const filtered = engine.applyFiltersAndSort(games, active, '');
-  return engine.groupIntoCards(games, filtered, active.sortField, active.sortDirection);
+  return engine.groupIntoCards(
+    games,
+    filtered,
+    active.sortField,
+    active.sortDirection,
+    15,
+    10,
+    active.hltbMainHoursMin !== null || active.hltbMainHoursMax !== null
+  );
 }
 
 function createEngine(primaryPlatforms: Record<string, number> = { botw: 41 }) {
@@ -225,6 +233,15 @@ describe('GameListFilteringEngine.groupIntoCards', () => {
       expect(metrics?.platformIgdbId).toBe(169);
       // The row itself is untouched, so the game page shows its own (missing) values.
       expect(sableXbox.hltbMainHours).toBeUndefined();
+    });
+
+    it("doesn't borrow How Long to Beat while an hours filter is active", () => {
+      // The Xbox row has no hours, so it passes a max 5 h filter; PC's 10 h must not fill it.
+      const { cards, metricsByCardKey } = view(xboxPrimaryEngine(), { hltbMainHoursMax: 5 }, games);
+      expect(cards).toContain(sableXbox);
+      const metrics = metricsByCardKey.get('sable::169');
+      expect(metrics?.hltbMainHours).toBeUndefined();
+      expect(metrics?.reviewScore).toBe(76);
     });
 
     it('leaves cards whose shown row has its own values', () => {

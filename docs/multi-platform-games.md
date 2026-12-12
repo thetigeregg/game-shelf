@@ -89,7 +89,7 @@ One rule for every filter: **a card shows if at least one of its platform rows m
 
 - **Unfiltered:** the primary row's status, rating, priority, cover and title, plus a platform line listing every row, comma separated (for example "PC, PS4"), each using your custom platform name when one is set. Secondary rows' statuses don't appear on the card. They're shown on the game page only.
 - **Filtered:** only the matching rows. The card shows the primary row if it matched, or else the first matching row by the primary rule.
-- **How Long to Beat and review score** come from the row the card shows. When it has none, the card uses the primary's, then another platform's, each set copied whole from one platform. Sorting uses the same values, so a card's number matches its position. The game page always shows each platform's own values.
+- **How Long to Beat and review score** come from the row the card shows. When it has none, the card uses the primary's, then another platform's (How Long to Beat only when no hours filter is active, since that filter judged each platform on its own times), each set copied whole from one platform. Sorting uses the same values, so a card's number matches its position. The game page always shows each platform's own values.
 - **Cover** comes from the row the card shows (custom cover first), so a platform-specific box art, such as TheGamesDB covers for Cotton, follows the shown platform. The game page shows the selected platform's cover.
 
 ### Sorting
@@ -118,6 +118,8 @@ Selecting a card selects the rows it shows: every row when unfiltered, only the 
 - **The sheet and toast say so.** With one grouped card selected, the sheet reads, for example, "Only Wii U changes for Breath of the Wild. Its other platforms stay as they are." With several: "3 of them are on more than one platform: only the platform each card shows changes." The toast adds "Other platforms unchanged." or "Shown platform only for 3 games."
 - **Tags, copies, move to Wishlist, delete and the refresh actions** (metadata, How Long to Beat, review) apply to every selected row. Delete and move count both, for example "Delete 2 games (3 platforms)?". Copies only use locations that cover each row's platform, as before.
 - **CSV export** writes one line per row, as today.
+- **Group by platform** lists each platform of a grouped game as its own row, so there each row is selected on its own and actions apply only to the rows highlighted.
+- **Row actions** (the ⋯ menu or swipe on a card): Delete and Move to Wishlist cover every platform on the card, like the bulk versions, and say so ("Delete Hades on 2 platforms?").
 
 ## Game page
 

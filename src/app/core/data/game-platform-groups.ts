@@ -218,11 +218,16 @@ function hasReviewScore(game: GameEntry): boolean {
  * none: the primary first, then the rest in group order. Returns `shown` itself when nothing is
  * missing or no other platform has a value. Each set is copied whole, from a single platform.
  */
-export function withMetricsFallback(shown: GameEntry, group: GamePlatformGroup): GameEntry {
+export function withMetricsFallback(
+  shown: GameEntry,
+  group: GamePlatformGroup,
+  options: { fillHltb?: boolean } = {}
+): GameEntry {
   const candidates = [group.primary, ...group.rows].filter((row) => row !== shown);
-  const hltbSource = hasAnyValue(shown, HLTB_FIELDS)
-    ? null
-    : candidates.find((row) => hasAnyValue(row, HLTB_FIELDS));
+  const hltbSource =
+    options.fillHltb === false || hasAnyValue(shown, HLTB_FIELDS)
+      ? null
+      : candidates.find((row) => hasAnyValue(row, HLTB_FIELDS));
   const reviewSource = hasReviewScore(shown) ? null : candidates.find(hasReviewScore);
 
   if (!hltbSource && !reviewSource) {

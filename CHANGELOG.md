@@ -4601,3 +4601,7 @@
 ## v1.122.0 - 2026-12-11
 
 - 4b084a94 feat(series): label owned games from copies (#765)
+
+## v1.123.0 - 2026-12-12
+
+- ba2616dc feat(games): group multi-platform Collection games into one card (#766)

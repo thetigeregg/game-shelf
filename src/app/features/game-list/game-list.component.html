@@ -51,7 +51,13 @@
                   <ion-list>
                     @for (game of section.games; track trackByExternalId($index, game)) {
                       <ng-container
-                        *ngTemplateOutlet="gameRowTemplate; context: { $implicit: game }"
+                        *ngTemplateOutlet="
+                          gameRowTemplate;
+                          context: {
+                            $implicit: game,
+                            singlePlatform: groupedView.splitsPlatforms === true,
+                          }
+                        "
                       ></ng-container>
                     }
                   </ion-list>
@@ -73,7 +79,12 @@
   <div style="height: var(--game-list-bottom-inset, 0px)" aria-hidden="true"></div>
 }
 
-<ng-template #gameRowTemplate let-game let-fromSimilarDetailSection="fromSimilarDetailSection">
+<ng-template
+  #gameRowTemplate
+  let-game
+  let-fromSimilarDetailSection="fromSimilarDetailSection"
+  let-singlePlatform="singlePlatform"
+>
   <ion-item-sliding #slidingItem [disabled]="selectionModeActive">
     <ion-item
       lines="full"
@@ -104,7 +115,7 @@
               }
               <p>{{ getGameReleaseDateLabel(game) }}</p>
               <p class="game-row-platform">
-                {{ getGameDisplayPlatformLabel(game) }}
+                {{ getRowPlatformLabel(game, singlePlatform === true) }}
                 @if (listType === 'collection' && getCompatIndicatorColor(game); as compatColor) {
                   <ion-icon
                     name="radio-button-on"

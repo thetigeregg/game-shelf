@@ -1781,6 +1781,10 @@ describe('game-list review actions', () => {
           manualOnlyPlatformIds$: of([]),
           getManualOnlyPlatformIds: () => [],
         },
+        platformGroupSettingsService: {
+          settings$: of({ primaryPlatforms: {}, ungroupedGameIds: [] }),
+          getSettings: () => ({ primaryPlatforms: {}, ungroupedGameIds: [] }),
+        },
         pricePreferenceService: { pricePreference$: of(10), getPricePreference: () => 10 },
         platformOrderService: { getDefaultOrder: () => [] },
         platformCustomizationService: { getDisplayNames: () => ({}) },

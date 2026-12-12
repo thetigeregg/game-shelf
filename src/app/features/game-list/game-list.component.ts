@@ -108,8 +108,14 @@ import { LayoutModeService } from '../../core/services/layout-mode.service';
 import { PricePreferenceService } from '../../core/services/price-preference.service';
 import { TimePreferenceService } from '../../core/services/time-preference.service';
 import { GameRowReleaseDateDisplayService } from '../../core/services/game-row-release-date-display.service';
-import { GameListFilteringEngine, GameGroupSection, GroupedGamesView } from './game-list-filtering';
+import {
+  GameCardsView,
+  GameListFilteringEngine,
+  GameGroupSection,
+  GroupedGamesView,
+} from './game-list-filtering';
 import { CopySettingsService } from '../../core/services/copy-settings.service';
+import { PlatformGroupSettingsService } from '../../core/services/platform-group-settings.service';
 import { effectivePlatformIgdbId, locationFitsPlatform } from '../../core/data/game-copies';
 import { BulkActionResult, runBulkActionWithRetry } from './game-list-bulk-actions';
 import { IgdbProxyService } from '../../core/api/igdb-proxy.service';
@@ -564,6 +570,9 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly layoutModeService = inject(LayoutModeService);
   private readonly timePreferenceService = inject(TimePreferenceService);
   private readonly copySettingsService = inject(CopySettingsService);
+  private readonly platformGroupSettingsService = inject(PlatformGroupSettingsService);
+  /** A grouped card's matching rows, by the key of the row the card shows. */
+  private rowsByCardKey: ReadonlyMap<string, GameEntry[]> = new Map();
   private readonly pricePreferenceService = inject(PricePreferenceService);
   private readonly gameRowReleaseDateDisplayService = inject(GameRowReleaseDateDisplayService);
   private readonly igdbProxyService = inject(IgdbProxyService);
@@ -707,6 +716,12 @@ export class GameListComponent implements OnChanges, OnDestroy {
         this.copySettingsService.manualOnlyPlatformIds$.pipe(
           distinctUntilChanged((previous, next) => previous.join(',') === next.join(','))
         ),
+        // Grouping choices fold Collection rows into cards; also re-emitted on every sync.
+        this.platformGroupSettingsService.settings$.pipe(
+          distinctUntilChanged(
+            (previous, next) => JSON.stringify(previous) === JSON.stringify(next)
+          )
+        ),
       ]).pipe(
         switchMap(([games, filters, searchQuery, timePreference]) => {
           const pricePreference$ =
@@ -727,9 +742,18 @@ export class GameListComponent implements OnChanges, OnDestroy {
               : of(undefined);
 
           return combineLatest([pricePreference$, utcDayChange$, localDayChange$]).pipe(
-            map(([pricePreference]) =>
-              this.applyFiltersAndSort(games, filters, searchQuery, timePreference, pricePreference)
-            )
+            map(([pricePreference]) => {
+              const filtered = this.applyFiltersAndSort(
+                games,
+                filters,
+                searchQuery,
+                timePreference,
+                pricePreference
+              );
+              const view = this.groupIntoCards(games, filtered, filters);
+              this.rowsByCardKey = view.rowsByCardKey;
+              return view.cards;
+            })
           );
         }),
         tap((games) => {
@@ -4467,9 +4491,22 @@ export class GameListComponent implements OnChanges, OnDestroy {
     );
   }
 
+  private groupIntoCards(
+    allGames: GameEntry[],
+    filteredGames: GameEntry[],
+    filters: GameListFilters
+  ): GameCardsView {
+    return this.filteringEngine.groupIntoCards(
+      allGames,
+      filteredGames,
+      filters.sortField,
+      filters.sortDirection
+    );
+  }
+
   private buildGroupedView(games: GameEntry[], groupBy: GameGroupByField): GroupedGamesView {
     this.configureFilteringEngine();
-    return this.filteringEngine.buildGroupedView(games, groupBy);
+    return this.filteringEngine.buildGroupedView(games, groupBy, this.rowsByCardKey);
   }
 
   private configureFilteringEngine(): void {
@@ -4480,6 +4517,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.filteringEngine.setManualOnlyPlatformIds(
       this.copySettingsService.getManualOnlyPlatformIds()
     );
+    this.filteringEngine.setPlatformGroupSettings(this.platformGroupSettingsService.getSettings());
   }
 
   private compareTitles(leftTitle: string, rightTitle: string): number {
@@ -5252,6 +5290,18 @@ export class GameListComponent implements OnChanges, OnDestroy {
       name: game.platform,
       igdbId: game.platformIgdbId,
     };
+  }
+
+  /**
+   * The platform line on a list row: every matching platform for a grouped card ("PC · PS4"),
+   * only the row's own platform where each platform has its own row (group by platform).
+   */
+  getRowPlatformLabel(game: GameEntry, singlePlatform = false): string {
+    const rows = singlePlatform ? undefined : this.rowsByCardKey.get(this.getGameKey(game));
+    if (!rows || rows.length < 2) {
+      return this.getGameDisplayPlatformLabel(game);
+    }
+    return rows.map((row) => this.getGameDisplayPlatformLabel(row)).join(' · ');
   }
 
   getGameDisplayPlatformLabel(game: GameEntry): string {

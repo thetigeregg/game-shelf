@@ -39,6 +39,15 @@ import {
   resolveNormalizedCriticScoreForGame,
 } from '../../core/utils/time-adjusted-score.util';
 import { isTasFeatureEnabled } from '../../core/config/runtime-config';
+import {
+  displayedRow,
+  earliestReleaseDate,
+  EMPTY_PLATFORM_GROUP_SETTINGS,
+  gameRowKey,
+  groupGamesByPlatform,
+  type GamePlatformGroup,
+  type GamePlatformGroupSettings,
+} from '../../core/data/game-platform-groups';
 
 export interface GameGroupSection {
   key: string;
@@ -50,6 +59,16 @@ export interface GroupedGamesView {
   grouped: boolean;
   sections: GameGroupSection[];
   totalCount: number;
+  /** Group by platform: each row sits in its own platform's section, so rows show one platform. */
+  splitsPlatforms?: boolean;
+}
+
+/** Filtered rows folded into cards (docs/multi-platform-games.md). */
+export interface GameCardsView {
+  /** One entry per card: the row the card shows, in list order. */
+  cards: GameEntry[];
+  /** Card row key → the card's matching rows, primary first. Only cards with 2+ rows. */
+  rowsByCardKey: Map<string, GameEntry[]>;
 }
 
 export type PlatformDisplayNameMap = Record<string, string>;
@@ -110,12 +129,124 @@ export class GameListFilteringEngine {
   private readonly canonicalPlatformLabelByCustomLabelKey = new Map<string, string>();
 
   private manualOnlyPlatformIgdbIds: readonly number[] = [];
+  private platformGroupSettings: GamePlatformGroupSettings = EMPTY_PLATFORM_GROUP_SETTINGS;
+  private platformGroupsCache: {
+    sourceGames: GameEntry[];
+    settings: GamePlatformGroupSettings;
+    groupByRowKey: Map<string, GamePlatformGroup>;
+  } | null = null;
 
   constructor(private readonly noneTagFilterValue: string) {}
 
   /** Platforms where only manual copies count, for the Copies filter. */
   setManualOnlyPlatformIds(platformIgdbIds: readonly number[]): void {
     this.manualOnlyPlatformIgdbIds = platformIgdbIds;
+  }
+
+  /** Primary picks and ungrouped games, for folding Collection rows into cards. */
+  setPlatformGroupSettings(settings: GamePlatformGroupSettings): void {
+    this.platformGroupSettings = settings;
+  }
+
+  /**
+   * Folds filtered rows into cards: a game's matching Collection rows become one card showing
+   * its primary row when it matched, else the first match by the default rule. Cards keep the
+   * position of the row they show, except release-date sorts, which use the game's earliest
+   * release date across all its rows.
+   */
+  groupIntoCards(
+    allGames: GameEntry[],
+    filteredGames: GameEntry[],
+    sortField: GameListFilters['sortField'],
+    sortDirection: GameListFilters['sortDirection']
+  ): GameCardsView {
+    const groupByRowKey = this.getPlatformGroups(allGames);
+    const visibleByGroup = new Map<GamePlatformGroup, Set<GameEntry>>();
+    const positionByRow = new Map<GameEntry, number>();
+
+    filteredGames.forEach((game, index) => {
+      positionByRow.set(game, index);
+      const group = groupByRowKey.get(gameRowKey(game));
+      if (!group || group.rows.length < 2) {
+        return;
+      }
+      const visible = visibleByGroup.get(group);
+      if (visible) {
+        visible.add(game);
+      } else {
+        visibleByGroup.set(group, new Set([game]));
+      }
+    });
+
+    if (visibleByGroup.size === 0) {
+      return { cards: filteredGames, rowsByCardKey: new Map() };
+    }
+
+    const rowsByCardKey = new Map<string, GameEntry[]>();
+    const hiddenRows = new Set<GameEntry>();
+    const earliestByCard = new Map<GameEntry, string | null>();
+
+    visibleByGroup.forEach((visible, group) => {
+      // Group rows are the stored entries, and filteredGames holds the same objects.
+      const visibleRows = group.rows.filter((row) => visible.has(row));
+      const shown = displayedRow(group, visibleRows);
+      if (!shown) {
+        return;
+      }
+      visibleRows.forEach((row) => {
+        if (row !== shown) {
+          hiddenRows.add(row);
+        }
+      });
+      if (visibleRows.length > 1) {
+        rowsByCardKey.set(gameRowKey(shown), visibleRows);
+      }
+      earliestByCard.set(shown, earliestReleaseDate(group.rows));
+    });
+
+    const cards = filteredGames.filter((game) => !hiddenRows.has(game));
+
+    if (sortField !== 'releaseDate' && sortField !== 'releasingSoon') {
+      return { cards, rowsByCardKey };
+    }
+
+    // Sort by the earliest date: compare stand-ins that carry it, then map back.
+    const today = this.getDateOnly(new Date().toISOString());
+    const standIns = new Map<GameEntry, GameEntry>(
+      cards.map((card) => [
+        card,
+        earliestByCard.has(card)
+          ? { ...card, releaseDate: earliestByCard.get(card) ?? null }
+          : card,
+      ])
+    );
+    const sorted = [...cards].sort((left, right) => {
+      const leftStandIn = standIns.get(left) ?? left;
+      const rightStandIn = standIns.get(right) ?? right;
+      const compared =
+        sortField === 'releaseDate'
+          ? this.compareReleaseDatesUnknownLast(leftStandIn, rightStandIn, sortDirection)
+          : this.compareGamesByReleasingSoon(leftStandIn, rightStandIn, today);
+      return compared || (positionByRow.get(left) ?? 0) - (positionByRow.get(right) ?? 0);
+    });
+    return { cards: sorted, rowsByCardKey };
+  }
+
+  private getPlatformGroups(games: GameEntry[]): Map<string, GamePlatformGroup> {
+    const cache = this.platformGroupsCache;
+    if (cache && cache.sourceGames === games && cache.settings === this.platformGroupSettings) {
+      return cache.groupByRowKey;
+    }
+    const groupByRowKey = new Map<string, GamePlatformGroup>();
+    groupGamesByPlatform(games, this.platformGroupSettings).forEach((group) => {
+      group.rows.forEach((row) => groupByRowKey.set(gameRowKey(row), group));
+    });
+    this.platformGroupsCache = {
+      sourceGames: games,
+      settings: this.platformGroupSettings,
+      groupByRowKey,
+    };
+    return groupByRowKey;
   }
 
   setPlatformOrder(platformNames: string[]): void {
@@ -400,7 +531,15 @@ export class GameListFilteringEngine {
     );
   }
 
-  buildGroupedView(games: GameEntry[], groupBy: GameGroupByField): GroupedGamesView {
+  /**
+   * Sections for the list. `rowsByCardKey` (from groupIntoCards) lets group by platform list a
+   * card under every platform it matched, each time as that platform's row.
+   */
+  buildGroupedView(
+    games: GameEntry[],
+    groupBy: GameGroupByField,
+    rowsByCardKey: ReadonlyMap<string, GameEntry[]> = new Map()
+  ): GroupedGamesView {
     if (groupBy === 'none') {
       return {
         grouped: false,
@@ -410,8 +549,12 @@ export class GameListFilteringEngine {
     }
 
     const sectionsMap = new Map<string, GameEntry[]>();
+    const splitsPlatforms = groupBy === 'platform' && rowsByCardKey.size > 0;
+    const sectionRows = splitsPlatforms
+      ? games.flatMap((game) => rowsByCardKey.get(gameRowKey(game)) ?? [game])
+      : games;
 
-    games.forEach((game) => {
+    sectionRows.forEach((game) => {
       this.getGroupTitlesForGame(game, groupBy).forEach((title) => {
         const normalized = title.trim();
 
@@ -435,6 +578,7 @@ export class GameListFilteringEngine {
       grouped: true,
       sections: sortedSections,
       totalCount: games.length,
+      ...(splitsPlatforms ? { splitsPlatforms } : {}),
     };
   }
 

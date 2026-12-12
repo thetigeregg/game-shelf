@@ -571,8 +571,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly timePreferenceService = inject(TimePreferenceService);
   private readonly copySettingsService = inject(CopySettingsService);
   private readonly platformGroupSettingsService = inject(PlatformGroupSettingsService);
-  /** A grouped card's matching rows, by the key of the row the card shows. */
-  private rowsByCardKey: ReadonlyMap<string, GameEntry[]> = new Map();
+  /** A grouped card's matching rows, by the key of the row the card shows. Unset: none. */
+  private rowsByCardKey?: ReadonlyMap<string, GameEntry[]>;
   private readonly pricePreferenceService = inject(PricePreferenceService);
   private readonly gameRowReleaseDateDisplayService = inject(GameRowReleaseDateDisplayService);
   private readonly igdbProxyService = inject(IgdbProxyService);
@@ -1009,14 +1009,16 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   async deleteSelectedGames(): Promise<void> {
     const selectedGames = this.getSelectedGames();
+    const selectedRows = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
     }
 
+    const countLabel = this.formatGameAndPlatformCount(selectedGames.length, selectedRows.length);
     const confirmed = await this.confirmDelete({
       header: 'Delete Selected Games',
-      message: `Delete ${String(selectedGames.length)} selected game${selectedGames.length === 1 ? '' : 's'}?`,
+      message: `Delete ${countLabel}?`,
       confirmText: 'Delete',
     });
 
@@ -1025,19 +1027,18 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     await this.gameShelfService.removeGames(
-      selectedGames.map((game) => ({
+      selectedRows.map((game) => ({
         igdbGameId: game.igdbGameId,
         platformIgdbId: game.platformIgdbId,
       }))
     );
     this.clearSelectionMode();
-    await this.presentToast(
-      `${String(selectedGames.length)} game${selectedGames.length === 1 ? '' : 's'} deleted.`
-    );
+    await this.presentToast(`${countLabel} deleted.`);
   }
 
   async exportSelectedGamesToCsv(): Promise<void> {
-    const selectedGames = this.getSelectedGames();
+    // One line per platform, as before grouping.
+    const selectedGames = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
@@ -1055,6 +1056,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   async moveSelectedGamesToOtherList(): Promise<void> {
     const selectedGames = this.getSelectedGames();
+    const selectedRows = this.getSelectedRows();
     const targetList = this.getOtherListType();
 
     if (selectedGames.length === 0) {
@@ -1062,7 +1064,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     await this.gameShelfService.moveGamesToList(
-      selectedGames.map((game) => ({
+      selectedRows.map((game) => ({
         igdbGameId: game.igdbGameId,
         platformIgdbId: game.platformIgdbId,
       })),
@@ -1070,7 +1072,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     );
     this.clearSelectionMode();
     await this.presentToast(
-      `Moved ${String(selectedGames.length)} game${selectedGames.length === 1 ? '' : 's'} to ${this.getListLabel(targetList)}.`
+      `Moved ${this.formatGameAndPlatformCount(selectedGames.length, selectedRows.length)} to ${this.getListLabel(targetList)}.`
     );
   }
 
@@ -1085,7 +1087,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     this.debugLogService.trace('ui.alert.presented', { type: 'status_select' });
     const alert = await this.alertController.create({
       header: 'Set Status',
-      message: `Apply status to ${String(selectedGames.length)} selected game${selectedGames.length === 1 ? '' : 's'}.`,
+      message: `Apply status to ${String(selectedGames.length)} selected game${selectedGames.length === 1 ? '' : 's'}.${this.describeShownPlatformOnly(selectedGames)}`,
       inputs: this.statusOptions.map((option) => ({
         type: 'radio' as const,
         label: option.label,
@@ -1135,8 +1137,9 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
+    const shownOnlyNote = this.describeShownPlatformOnlyToast(selectedGames);
     this.clearSelectionMode();
-    await this.presentToast('Status updated.');
+    await this.presentToast(`Status updated.${shownOnlyNote}`);
   }
 
   async setPriorityForSelectedGames(): Promise<void> {
@@ -1156,7 +1159,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     const choice = await this.presentPriorityAlert(
-      `Apply priority to ${String(games.length)} selected game${games.length === 1 ? '' : 's'}.`,
+      `Apply priority to ${String(games.length)} selected game${games.length === 1 ? '' : 's'}.${this.describeShownPlatformOnly(games)}`,
       null,
       'Apply'
     );
@@ -1179,17 +1182,19 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
+    const shownOnlyNote = this.describeShownPlatformOnlyToast(games);
     this.clearSelectionMode();
     await this.presentToast(
       skippedCount > 0
-        ? `Priority updated. Skipped ${String(skippedCount)} completed or dropped.`
-        : 'Priority updated.'
+        ? `Priority updated. Skipped ${String(skippedCount)} completed or dropped.${shownOnlyNote}`
+        : `Priority updated.${shownOnlyNote}`
     );
   }
 
   /** Adds or removes manual copies at the chosen locations on the selected Collection games. */
   async setCopiesForSelectedGames(): Promise<void> {
-    const games = this.getSelectedGames().filter((game) => game.listType === 'collection');
+    // Every platform of a grouped card: each one only takes locations that cover it.
+    const games = this.getSelectedRows().filter((game) => game.listType === 'collection');
 
     if (games.length === 0) {
       return;
@@ -1293,7 +1298,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     this.bulkTagModalTags = tags;
-    this.bulkTagModalGames = selectedGames;
+    this.bulkTagModalGames = this.getSelectedRows();
     this.isBulkTagModalOpen = true;
     this.debugLogService.trace('modal.bulk_tags.opened', { gameCount: selectedGames.length });
     this.changeDetectorRef.markForCheck();
@@ -1355,7 +1360,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   async refreshMetadataForSelectedGames(): Promise<void> {
-    const selectedGames = this.getSelectedGames();
+    const selectedGames = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
@@ -1409,7 +1414,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   async updateHltbForSelectedGames(): Promise<void> {
-    const selectedGames = this.getSelectedGames();
+    const selectedGames = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
@@ -1451,7 +1456,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   async updateReviewForSelectedGames(): Promise<void> {
-    const selectedGames = this.getSelectedGames();
+    const selectedGames = this.getSelectedRows();
 
     if (selectedGames.length === 0) {
       return;
@@ -4401,6 +4406,53 @@ export class GameListComponent implements OnChanges, OnDestroy {
     return this.displayedGames.filter((game) => selectedKeys.has(this.getGameKey(game)));
   }
 
+  /** The selected cards' platform rows: every matching platform of a grouped card. */
+  private getSelectedRows(): GameEntry[] {
+    return this.getSelectedGames().flatMap(
+      (game) => this.rowsByCardKey?.get(this.getGameKey(game)) ?? [game]
+    );
+  }
+
+  private formatGameAndPlatformCount(gameCount: number, rowCount: number): string {
+    const games = `${String(gameCount)} game${gameCount === 1 ? '' : 's'}`;
+    return rowCount > gameCount ? `${games} (${String(rowCount)} platforms)` : games;
+  }
+
+  /** Selected cards that hold more than one platform; status edits change only the shown one. */
+  private getSelectedGroupedCards(cards: GameEntry[]): GameEntry[] {
+    return cards.filter(
+      (card) => (this.rowsByCardKey?.get(this.getGameKey(card))?.length ?? 0) > 1
+    );
+  }
+
+  /** Sentence for a bulk sheet saying a grouped card changes only the platform it shows. */
+  private describeShownPlatformOnly(cards: GameEntry[]): string {
+    const grouped = this.getSelectedGroupedCards(cards);
+
+    if (grouped.length === 0) {
+      return '';
+    }
+
+    if (grouped.length === 1) {
+      const [card] = grouped;
+      return ` Only ${this.getGameDisplayPlatformLabel(card)} changes for ${this.getGameDisplayTitle(card)}. Its other platforms stay as they are.`;
+    }
+
+    return ` ${String(grouped.length)} of them are on more than one platform: only the platform each card shows changes.`;
+  }
+
+  private describeShownPlatformOnlyToast(cards: GameEntry[]): string {
+    const grouped = this.getSelectedGroupedCards(cards).length;
+
+    if (grouped === 0) {
+      return '';
+    }
+
+    return grouped === 1
+      ? ' Other platforms unchanged.'
+      : ` Shown platform only for ${String(grouped)} games.`;
+  }
+
   private getListLabel(listType: ListType): string {
     return listType === 'collection' ? 'Collection' : 'Wishlist';
   }
@@ -4506,7 +4558,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   private buildGroupedView(games: GameEntry[], groupBy: GameGroupByField): GroupedGamesView {
     this.configureFilteringEngine();
-    return this.filteringEngine.buildGroupedView(games, groupBy, this.rowsByCardKey);
+    return this.filteringEngine.buildGroupedView(games, groupBy, this.rowsByCardKey ?? new Map());
   }
 
   private configureFilteringEngine(): void {
@@ -5297,7 +5349,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
    * only the row's own platform where each platform has its own row (group by platform).
    */
   getRowPlatformLabel(game: GameEntry, singlePlatform = false): string {
-    const rows = singlePlatform ? undefined : this.rowsByCardKey.get(this.getGameKey(game));
+    const rows = singlePlatform ? undefined : this.rowsByCardKey?.get(this.getGameKey(game));
     if (!rows || rows.length < 2) {
       return this.getGameDisplayPlatformLabel(game);
     }

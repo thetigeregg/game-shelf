@@ -111,9 +111,9 @@ Price sort is Wishlist-only, so it never applies to a grouped card.
 
 Selecting a card selects the rows it shows: every row when unfiltered, only the matching rows when filtered.
 
-- **Status, rating and priority** apply to the primary row when unfiltered, or to the selected rows when filtered. That way, setting Completed on an unfiltered card can't overwrite a secondary row's history.
-- **The UI must say which platforms an edit will change.** When the selection includes a grouped card, the bulk status, rating and priority sheets name the platforms the edit applies to, for example "Applies to the primary platform: Wii U for Breath of the Wild" for one card, or "Applies to 12 platforms (primary only for 3 grouped games)" for several. The toast after the change uses the same count.
-- **Tags, copies, move to Wishlist and delete** apply to every selected row. The confirmation counts rows ("3 games, 4 platforms").
+- **Status and priority** (the app has no bulk rating) change only the row the card shows: the primary when unfiltered, or the shown match when filtered. That way, a bulk edit can't overwrite another platform's history. When a filter matched several rows of a card, they still change only the shown row; edit the others on the game page.
+- **The sheet and toast say so.** With one grouped card selected, the sheet reads, for example, "Only Wii U changes for Breath of the Wild. Its other platforms stay as they are." With several: "3 of them are on more than one platform: only the platform each card shows changes." The toast adds "Other platforms unchanged." or "Shown platform only for 3 games."
+- **Tags, copies, move to Wishlist, delete and the refresh actions** (metadata, How Long to Beat, review) apply to every selected row. Delete and move count both, for example "Delete 2 games (3 platforms)?". Copies only use locations that cover each row's platform, as before.
 - **CSV export** writes one line per row, as today.
 
 ## Game page
@@ -205,6 +205,6 @@ Filter cases to cover:
 - **2026-12-12: sorting.** Release date uses the earliest date in the group. Title and date added use the displayed row.
 - **2026-12-12: group by platform** lists the game under every platform it has.
 - **2026-12-12: recommendations** stay per row.
-- **2026-12-12: bulk status, rating and priority** change only the primary row on an unfiltered card, and the bulk sheet and toast name the platforms that change.
+- **2026-12-12: bulk status and priority** change only the row a card shows, and the bulk sheet and toast say so. (Simplified during build from "primary when unfiltered, every matching row when filtered".)
 - **2026-12-12: sorting by review, Metacritic, How Long to Beat** and other per-row values uses the row the card shows. Price sort is Wishlist-only, so it doesn't apply.
 - **2026-12-12: secondary statuses** show on the game page only, not on the card.

@@ -509,6 +509,118 @@ describe('game-list review actions', () => {
     expect(presentToast).toHaveBeenCalledWith('2 games deleted.');
   });
 
+  describe('grouped multi-platform cards', () => {
+    const hadesPc = createGame({
+      igdbGameId: '113112',
+      title: 'Hades',
+      platform: 'PC',
+      platformIgdbId: 6,
+      status: 'completed',
+    });
+    const hadesSwitch = createGame({
+      igdbGameId: '113112',
+      title: 'Hades',
+      platform: 'Switch',
+      platformIgdbId: 130,
+      status: 'wantToPlay',
+    });
+    const limbo = createGame({ igdbGameId: '1331', title: 'Limbo', platformIgdbId: 6 });
+
+    function setup(extra: Record<string, unknown> = {}) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const mocks = {
+        removeGames: vi.fn().mockResolvedValue(undefined),
+        moveGamesToList: vi.fn().mockResolvedValue(undefined),
+        setGameStatusForGames: vi.fn().mockResolvedValue(undefined),
+        clearSelectionMode: vi.fn(),
+        presentToast: vi.fn(() => Promise.resolve(undefined)),
+        confirmDelete: vi.fn((_options: { message: string }) => Promise.resolve(true)),
+      };
+      Object.assign(page, {
+        // Hades shows as its PC card, holding both platforms.
+        displayedGames: [hadesPc, limbo],
+        rowsByCardKey: new Map([['113112::6', [hadesPc, hadesSwitch]]]),
+        selectedGameKeys: new Set(['113112::6', '1331::6']),
+        listType: 'collection',
+        gameShelfService: mocks,
+        confirmDelete: mocks.confirmDelete,
+        clearSelectionMode: mocks.clearSelectionMode,
+        presentToast: mocks.presentToast,
+        getGameDisplayTitle: (game: GameEntry) => game.title,
+        getGameDisplayPlatformLabel: (game: GameEntry) => game.platform,
+        debugLogService: { trace: vi.fn() },
+        ...extra,
+      });
+      return { page, ...mocks };
+    }
+
+    it('deletes every platform of a grouped card and says so', async () => {
+      const t = setup();
+      await t.page.deleteSelectedGames();
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete 2 games (3 platforms)?');
+      expect(t.removeGames).toHaveBeenCalledWith([
+        { igdbGameId: '113112', platformIgdbId: 6 },
+        { igdbGameId: '113112', platformIgdbId: 130 },
+        { igdbGameId: '1331', platformIgdbId: 6 },
+      ]);
+      expect(t.presentToast).toHaveBeenCalledWith('2 games (3 platforms) deleted.');
+    });
+
+    it('moves every platform of a grouped card', async () => {
+      const t = setup();
+      await t.page.moveSelectedGamesToOtherList();
+      expect(t.moveGamesToList.mock.calls[0][0]).toHaveLength(3);
+      expect(t.presentToast).toHaveBeenCalledWith('Moved 2 games (3 platforms) to Wishlist.');
+    });
+
+    it('sets status only on the platform a grouped card shows, and says so', async () => {
+      const create = vi.fn((_options: { message: string }) =>
+        Promise.resolve({
+          present: vi.fn(() => Promise.resolve()),
+          onDidDismiss: vi.fn(() => Promise.resolve({ role: 'destructive' })),
+        })
+      );
+      const t = setup({ alertController: { create }, statusOptions: [] });
+      await t.page.setStatusForSelectedGames();
+      expect(create.mock.calls[0][0].message).toBe(
+        'Apply status to 2 selected games. Only PC changes for Hades. Its other platforms stay as they are.'
+      );
+      expect(t.setGameStatusForGames).toHaveBeenCalledWith(
+        [
+          { igdbGameId: '113112', platformIgdbId: 6 },
+          { igdbGameId: '1331', platformIgdbId: 6 },
+        ],
+        null
+      );
+      expect(t.presentToast).toHaveBeenCalledWith('Status updated. Other platforms unchanged.');
+    });
+
+    it('counts grouped cards in the status sheet when several are selected', async () => {
+      const limboPc = { ...limbo };
+      const limbo360 = { ...limbo, platform: 'Xbox 360', platformIgdbId: 12 };
+      const create = vi.fn((_options: { message: string }) =>
+        Promise.resolve({
+          present: vi.fn(() => Promise.resolve()),
+          onDidDismiss: vi.fn(() => Promise.resolve({ role: 'cancel' })),
+        })
+      );
+      const t = setup({
+        displayedGames: [hadesPc, limboPc],
+        rowsByCardKey: new Map([
+          ['113112::6', [hadesPc, hadesSwitch]],
+          ['1331::6', [limboPc, limbo360]],
+        ]),
+        alertController: { create },
+        statusOptions: [],
+      });
+      await t.page.setStatusForSelectedGames();
+      expect(create.mock.calls[0][0].message).toBe(
+        'Apply status to 2 selected games. 2 of them are on more than one platform: only the platform each card shows changes.'
+      );
+      expect(t.setGameStatusForGames).not.toHaveBeenCalled();
+    });
+  });
+
   describe('copies', () => {
     type AlertOptions = {
       message: string;

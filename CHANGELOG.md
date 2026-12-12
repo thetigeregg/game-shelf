@@ -4605,3 +4605,7 @@
 ## v1.123.0 - 2026-12-12
 
 - ba2616dc feat(games): group multi-platform Collection games into one card (#766)
+
+## v1.123.1 - 2026-12-12
+
+- d7bdfbbf fix(games): keep game page copies and platforms in sync (#767)

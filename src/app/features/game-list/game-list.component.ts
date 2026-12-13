@@ -117,7 +117,11 @@ import {
 import { CopySettingsService } from '../../core/services/copy-settings.service';
 import { PlatformGroupSettingsService } from '../../core/services/platform-group-settings.service';
 import { groupGamesByPlatform, resolvePrimaryRow } from '../../core/data/game-platform-groups';
-import { effectivePlatformIgdbId, locationFitsPlatform } from '../../core/data/game-copies';
+import {
+  collectCopyLocationFilterValues,
+  effectivePlatformIgdbId,
+  locationFitsPlatform,
+} from '../../core/data/game-copies';
 import { BulkActionResult, runBulkActionWithRetry } from './game-list-bulk-actions';
 import { IgdbProxyService } from '../../core/api/igdb-proxy.service';
 import { environment } from '../../../environments/environment';
@@ -431,11 +435,14 @@ export class GameListComponent implements OnChanges, OnDestroy {
   @Output() gameTypeOptionsChange = new EventEmitter<GameType[]>();
   @Output() genreOptionsChange = new EventEmitter<string[]>();
   @Output() tagOptionsChange = new EventEmitter<string[]>();
+  /** Copy-location filter values some Collection game has a copy at. */
+  @Output() copyLocationOptionsChange = new EventEmitter<string[]>();
   @Output() displayedGamesChange = new EventEmitter<GameEntry[]>();
   @Output() selectionStateChange = new EventEmitter<GameListSelectionState>();
   @Output() metadataFilterSelected = new EventEmitter<MetadataFilterSelection>();
 
   games$: Observable<GameEntry[]> = of([]);
+  private lastCopyLocationOptionsKey: string | null = null;
   groupedView$: Observable<GroupedGamesView> = of({ grouped: false, sections: [], totalCount: 0 });
   rowReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
   isGameDetailModalOpen = false;
@@ -719,6 +726,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   ngOnChanges(changes: SimpleChanges): void {
     if ('listType' in changes && changes['listType'].currentValue) {
       this.clearDetailGamePayloadCache();
+      this.lastCopyLocationOptionsKey = null;
       this.listType$.next(this.listType);
       this.rowReleaseDateDisplay = this.gameRowReleaseDateDisplayService.getPreference(
         this.listType
@@ -763,7 +771,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
           )
         ),
       ]).pipe(
-        switchMap(([games, filters, searchQuery, timePreference]) => {
+        switchMap(([games, filters, searchQuery, timePreference, manualOnlyPlatformIds]) => {
+          this.emitCopyLocationOptions(games, manualOnlyPlatformIds);
           const pricePreference$ =
             this.listType === 'wishlist' && filters.sortField === 'ptas'
               ? this.pricePreferenceService.pricePreference$
@@ -4777,6 +4786,23 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
   private extractGameTypes(games: GameEntry[]): GameType[] {
     return this.filteringEngine.extractGameTypes(games);
+  }
+
+  /** Copies are only tracked on Collection games; emits only when the values change. */
+  private emitCopyLocationOptions(
+    games: GameEntry[],
+    manualOnlyPlatformIds: readonly number[]
+  ): void {
+    if (this.listType !== 'collection') {
+      return;
+    }
+    const options = collectCopyLocationFilterValues(games, manualOnlyPlatformIds);
+    const key = options.join('\n');
+    if (key === this.lastCopyLocationOptionsKey) {
+      return;
+    }
+    this.lastCopyLocationOptionsKey = key;
+    this.copyLocationOptionsChange.emit(options);
   }
 
   private extractTags(games: GameEntry[]): string[] {

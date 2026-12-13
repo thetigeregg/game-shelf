@@ -216,6 +216,7 @@ export class ListPageComponent {
   gameTypeOptions: GameType[] = [];
   genreOptions: string[] = [];
   tagOptions: string[] = [];
+  copyLocationValues: string[] = [];
   displayedGames: GameEntry[] = [];
   listSearchQuery = '';
   listSearchQueryInput = '';
@@ -487,6 +488,20 @@ export class ListPageComponent {
         ...this.filters,
         gameTypes: normalizedSelection,
         excludedGameTypes: normalizedExcludedSelection,
+      };
+    }
+  }
+
+  onCopyLocationOptionsChange(copyLocationValues: string[]): void {
+    this.copyLocationValues = copyLocationValues;
+    const normalizedSelection = this.filters.copyLocations.filter((value) =>
+      copyLocationValues.includes(value)
+    );
+
+    if (normalizedSelection.length !== this.filters.copyLocations.length) {
+      this.filters = {
+        ...this.filters,
+        copyLocations: normalizedSelection,
       };
     }
   }

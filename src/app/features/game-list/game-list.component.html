@@ -1608,7 +1608,9 @@
 
     <ion-content class="ion-padding gs-safe-bottom">
       <ion-text color="medium">
-        <p>Choose a rating for {{ ratingTargetGame?.title || 'this game' }}.</p>
+        <p>
+          Choose a rating for {{ ratingTargetGame?.title || 'this game' }}.{{ ratingTargetNote }}
+        </p>
       </ion-text>
 
       <ion-range
@@ -1639,6 +1641,7 @@
   [isApplying]="isBulkTagApplying"
   [tags]="bulkTagModalTags"
   [games]="bulkTagModalGames"
+  [subject]="bulkTagModalSubject"
   (dismiss)="closeBulkTagModal()"
   (applyChanges)="applyBulkTagChanges($event)"
 ></app-bulk-tag-modal>

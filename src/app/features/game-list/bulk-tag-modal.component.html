@@ -16,8 +16,8 @@
 
     <ion-content class="gs-safe-bottom">
       <p class="bulk-tag-hint">
-        {{ games.length }} selected game{{ games.length === 1 ? '' : 's' }}. Tags you don't change
-        stay as they are.
+        {{ subject || games.length + ' selected game' + (games.length === 1 ? '' : 's') }}. Tags you
+        don't change stay as they are.
       </p>
       <ion-list>
         @for (row of rows; track row.tagId) {

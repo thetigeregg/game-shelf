@@ -53,6 +53,8 @@ export class BulkTagModalComponent implements OnChanges {
   @Input() isApplying = false;
   @Input() tags: readonly Tag[] = [];
   @Input() games: readonly GameEntry[] = [];
+  /** Names what the tags change, such as "2 games (3 platforms) selected"; defaults to a game count. */
+  @Input() subject = '';
   @Output() dismiss = new EventEmitter<void>();
   @Output() applyChanges = new EventEmitter<TagChanges>();
 

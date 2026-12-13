@@ -530,7 +530,10 @@ describe('game-list review actions', () => {
       const page = Object.create(GameListComponent.prototype) as GameListComponent;
       const mocks = {
         removeGames: vi.fn().mockResolvedValue(undefined),
+        removeGame: vi.fn().mockResolvedValue(undefined),
+        moveGame: vi.fn().mockResolvedValue(undefined),
         moveGamesToList: vi.fn().mockResolvedValue(undefined),
+        listTags: vi.fn().mockResolvedValue([{ id: 1, name: 'Co-op' }]),
         setGameStatusForGames: vi.fn().mockResolvedValue(undefined),
         clearSelectionMode: vi.fn(),
         presentToast: vi.fn(() => Promise.resolve(undefined)),
@@ -542,6 +545,10 @@ describe('game-list review actions', () => {
         rowsByCardKey: new Map([['113112::6', [hadesPc, hadesSwitch]]]),
         selectedGameKeys: new Set(['113112::6', '1331::6']),
         listType: 'collection',
+        latestListGames: [hadesPc, hadesSwitch, limbo],
+        platformGroupSettingsService: {
+          getSettings: () => ({ primaryPlatforms: {}, ungroupedGameIds: [] }),
+        },
         gameShelfService: mocks,
         confirmDelete: mocks.confirmDelete,
         clearSelectionMode: mocks.clearSelectionMode,
@@ -621,7 +628,7 @@ describe('game-list review actions', () => {
         popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
       });
       await t.page.removeGameFromPopover(hadesPc);
-      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete Hades on 2 platforms?');
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete Hades on PC and Switch?');
       expect(t.removeGames).toHaveBeenCalledWith([
         { igdbGameId: '113112', platformIgdbId: 6 },
         { igdbGameId: '113112', platformIgdbId: 130 },
@@ -635,7 +642,98 @@ describe('game-list review actions', () => {
         ],
         'wishlist'
       );
-      expect(t.presentToast).toHaveBeenCalledWith('Moved 2 platforms to Wishlist.');
+      expect(t.presentToast).toHaveBeenCalledWith('Moved Hades on PC and Switch to Wishlist.');
+    });
+
+    it('row actions on a filtered card name the platform and say the other one stays', async () => {
+      // A filter left only Switch on the card; PC is still in the Collection.
+      const t = setup({
+        displayedGames: [hadesSwitch],
+        rowsByCardKey: new Map([['113112::130', [hadesSwitch]]]),
+        popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
+      });
+      await t.page.removeGameFromPopover(hadesSwitch);
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe(
+        'Delete Hades on Switch? Its other platform stays in your Collection.'
+      );
+
+      await t.page.moveGameFromPopover(hadesSwitch);
+      expect(t.moveGamesToList).toHaveBeenCalledWith(
+        [{ igdbGameId: '113112', platformIgdbId: 130 }],
+        'wishlist'
+      );
+      expect(t.presentToast).toHaveBeenCalledWith(
+        'Moved Hades on Switch to Wishlist. Its other platform stays in your Collection.'
+      );
+    });
+
+    it('row actions on a one-platform game keep the plain wording', async () => {
+      const t = setup({ popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) } });
+      await t.page.removeGameFromPopover(limbo);
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe('Delete Limbo?');
+      await t.page.moveGameFromPopover(limbo);
+      expect(t.presentToast).toHaveBeenCalledWith('Moved Limbo to Wishlist.');
+    });
+
+    it('game page Delete and Move name the shown platform', async () => {
+      const closeGameDetailModalInternal = vi.fn();
+      const t = setup({
+        selectedGame: hadesSwitch,
+        dismissDetailActionsPopover: vi.fn(() => Promise.resolve()),
+        closeGameDetailModalInternal,
+        closeGameDetailModal: vi.fn(() => Promise.resolve()),
+        removeGame: vi.fn(() => Promise.resolve()),
+      });
+      await t.page.deleteSelectedGameFromPopover();
+      expect(t.confirmDelete.mock.calls[0][0].message).toBe(
+        'Delete Hades on Switch? Its other platform stays in your Collection.'
+      );
+      expect(closeGameDetailModalInternal).toHaveBeenCalledOnce();
+
+      await t.page.moveSelectedGameFromPopover();
+      expect(t.moveGame).toHaveBeenCalledWith('113112', 130, 'wishlist');
+      expect(t.presentToast).toHaveBeenCalledWith(
+        'Moved Hades on Switch to Wishlist. Its other platform stays in your Collection.'
+      );
+    });
+
+    it('row status, priority and rating on a grouped card say only the shown platform changes', async () => {
+      const create = vi.fn((_options: { message: string }) =>
+        Promise.resolve({
+          present: vi.fn(() => Promise.resolve()),
+          onDidDismiss: vi.fn(() => Promise.resolve({ role: 'cancel' })),
+        })
+      );
+      const presentPriorityAlert = vi.fn(() => Promise.resolve(undefined));
+      const t = setup({
+        alertController: { create },
+        statusOptions: [],
+        presentPriorityAlert,
+        popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
+      });
+      const note = ' Only PC changes. Its other platforms stay as they are.';
+
+      await t.page.openStatusForGameFromPopover(hadesPc);
+      expect(create.mock.calls[0][0].message).toBe(`Choose a status for Hades.${note}`);
+      await t.page.openPriorityForGameFromPopover(hadesPc);
+      expect(presentPriorityAlert.mock.calls[0]).toContain(`Choose a priority for Hades.${note}`);
+      await t.page.openRatingForGameFromPopover(hadesPc);
+      expect(t.page.ratingTargetNote).toBe(note);
+
+      await t.page.openRatingForGameFromPopover(limbo);
+      expect(t.page.ratingTargetNote).toBe('');
+    });
+
+    it('row Set tags on a grouped card tags every platform it holds', async () => {
+      const t = setup({
+        popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
+        changeDetectorRef: { markForCheck: vi.fn() },
+        isBulkTagApplying: false,
+      });
+      await t.page.openTagsForGameFromPopover(hadesPc);
+      expect(t.page.isBulkTagModalOpen).toBe(true);
+      expect(t.page.bulkTagModalGames).toEqual([hadesPc, hadesSwitch]);
+      expect(t.page.bulkTagModalSubject).toBe('Hades on PC and Switch');
     });
 
     it('counts grouped cards in the status sheet when several are selected', async () => {
@@ -1200,6 +1298,7 @@ describe('game-list review actions', () => {
       expect(t.page.hasSelectedGameModalOpen).toBe(true);
       expect(t.page.bulkTagModalTags).toEqual([tag]);
       expect(t.page.bulkTagModalGames).toEqual(t.games);
+      expect(t.page.bulkTagModalSubject).toBe('2 games selected');
       expect(t.updateGameTagsForGames).not.toHaveBeenCalled();
 
       await t.page.applyBulkTagChanges(changes);
@@ -1356,6 +1455,10 @@ describe('game-list review actions', () => {
 
     Object.assign(page, {
       selectedGame: target,
+      latestListGames: [target],
+      platformGroupSettingsService: {
+        getSettings: () => ({ primaryPlatforms: {}, ungroupedGameIds: [] }),
+      },
       dismissDetailActionsPopover,
       moveGame,
       closeGameDetailModal,

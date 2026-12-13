@@ -462,6 +462,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   isBulkTagApplying = false;
   bulkTagModalTags: Tag[] = [];
   bulkTagModalGames: GameEntry[] = [];
+  bulkTagModalSubject = '';
   externalMetadataPendingAction: ExternalMetadataAction | null = null;
   externalMetadataProvider: ExternalMetadataProvider | null = null;
   selectedGame: GameEntry | null = null;
@@ -474,6 +475,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   visibleSimilarDiscoveryGamesCount = GameListComponent.SIMILAR_DISCOVERY_PAGE_SIZE;
   isSimilarDiscoveryGamesLoading = false;
   ratingTargetGame: GameEntry | null = null;
+  /** Extra sentence after the rating prompt, such as which platform of a grouped card changes. */
+  ratingTargetNote = '';
   ratingDraft: GameRating = 3;
   clearRatingOnSave = false;
   imagePickerQuery = '';
@@ -918,22 +921,16 @@ export class GameListComponent implements OnChanges, OnDestroy {
       platformIgdbId: game.platformIgdbId,
       title: game.title,
     });
+    // A grouped card holds every matching platform; move them together, like bulk Move.
     const rows = this.getCardRows(game);
-
-    if (rows.length > 1) {
-      // A grouped card holds every matching platform; move them together, like bulk Move.
-      const targetList = this.getOtherListType();
-      await this.gameShelfService.moveGamesToList(
-        rows.map((row) => ({ igdbGameId: row.igdbGameId, platformIgdbId: row.platformIgdbId })),
-        targetList
-      );
-      await this.presentToast(
-        `Moved ${String(rows.length)} platforms to ${this.getListLabel(targetList)}.`
-      );
-    } else {
-      await this.moveGame(game);
-    }
-
+    const targetList = this.getOtherListType();
+    // Worded before moving: afterwards the moved rows have left this list.
+    const message = `Moved ${this.describeGameOnRows(game, rows)} to ${this.getListLabel(targetList)}.${this.describeOtherPlatformsKept(game, rows)}`;
+    await this.gameShelfService.moveGamesToList(
+      rows.map((row) => ({ igdbGameId: row.igdbGameId, platformIgdbId: row.platformIgdbId })),
+      targetList
+    );
+    await this.presentToast(message);
     await this.popoverController.dismiss();
   }
 
@@ -948,10 +945,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
     const confirmed = await this.confirmDelete({
       header: 'Delete Game',
-      message:
-        rows.length > 1
-          ? `Delete ${this.getGameDisplayTitle(game)} on ${String(rows.length)} platforms?`
-          : `Delete ${this.getGameDisplayTitle(game)}?`,
+      message: `Delete ${this.describeGameOnRows(game, rows)}?${this.describeOtherPlatformsKept(game, rows)}`,
       confirmText: 'Delete',
     });
 
@@ -976,6 +970,14 @@ export class GameListComponent implements OnChanges, OnDestroy {
       title: game.title,
     });
     await this.popoverController.dismiss();
+    const rows = this.getCardRows(game);
+
+    if (rows.length > 1) {
+      // Like bulk tags: a grouped card's tags go on every platform it holds.
+      await this.openBulkTagModal(rows, this.describeGameOnRows(game, rows));
+      return;
+    }
+
     await this.openTagsPicker(game);
   }
 
@@ -986,7 +988,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
       title: game.title,
     });
     await this.popoverController.dismiss();
-    await this.openStatusPicker(game);
+    await this.openStatusPicker(game, this.describeShownPlatformOnlyForCard(game));
   }
 
   async openPriorityForGameFromPopover(game: GameEntry): Promise<void> {
@@ -996,7 +998,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
       title: game.title,
     });
     await this.popoverController.dismiss();
-    await this.openPriorityPicker(game);
+    await this.openPriorityPicker(game, this.describeShownPlatformOnlyForCard(game));
   }
 
   async openRatingForGameFromPopover(game: GameEntry): Promise<void> {
@@ -1006,7 +1008,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
       title: game.title,
     });
     await this.popoverController.dismiss();
-    this.openRatingPicker(game);
+    this.openRatingPicker(game, this.describeShownPlatformOnlyForCard(game));
   }
 
   getOtherListLabel(): string {
@@ -1355,6 +1357,15 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
+    const selectedRows = this.getSelectedRows();
+    await this.openBulkTagModal(
+      selectedRows,
+      `${this.formatGameAndPlatformCount(selectedGames.length, selectedRows.length)} selected`
+    );
+  }
+
+  /** Opens the tag picker on several platform rows; `subject` names them in its hint. */
+  private async openBulkTagModal(rows: GameEntry[], subject: string): Promise<void> {
     const tags = await this.gameShelfService.listTags();
 
     if (tags.length === 0) {
@@ -1368,9 +1379,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     this.bulkTagModalTags = tags;
-    this.bulkTagModalGames = this.getSelectedRows();
+    this.bulkTagModalGames = rows;
+    this.bulkTagModalSubject = subject;
     this.isBulkTagModalOpen = true;
-    this.debugLogService.trace('modal.bulk_tags.opened', { gameCount: selectedGames.length });
+    this.debugLogService.trace('modal.bulk_tags.opened', { gameCount: rows.length });
     this.changeDetectorRef.markForCheck();
   }
 
@@ -2687,7 +2699,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     const target = this.selectedGame;
     const confirmed = await this.confirmDelete({
       header: 'Delete Game',
-      message: `Delete ${this.getGameDisplayTitle(target)}?`,
+      message: `Delete ${this.describeGameOnRows(target, [target])}?${this.describeOtherPlatformsKept(target, [target])}`,
       confirmText: 'Delete',
     });
 
@@ -2887,7 +2899,19 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    await this.moveGame(this.selectedGame);
+    const target = this.selectedGame;
+    const kept = this.describeOtherPlatformsKept(target, [target]);
+
+    if (kept.length === 0) {
+      await this.moveGame(target);
+    } else {
+      // Another platform stays behind, so name the one that moved.
+      const targetList = this.getOtherListType();
+      const message = `Moved ${this.describeGameOnRows(target, [target])} to ${this.getListLabel(targetList)}.${kept}`;
+      await this.gameShelfService.moveGame(target.igdbGameId, target.platformIgdbId, targetList);
+      await this.presentToast(message);
+    }
+
     await this.closeGameDetailModal();
   }
 
@@ -4613,6 +4637,46 @@ export class GameListComponent implements OnChanges, OnDestroy {
     return rowCount > gameCount ? `${games} (${String(rowCount)} platforms)` : games;
   }
 
+  /**
+   * The game's title, naming the platforms when the game is on several in the Collection:
+   * "Hades on PC and Switch". Just the title for a one-platform game or outside the Collection.
+   */
+  private describeGameOnRows(game: GameEntry, rows: GameEntry[]): string {
+    const title = this.getGameDisplayTitle(game);
+
+    if (!this.getDetailPlatformGroup(game)) {
+      return title;
+    }
+
+    const names = rows.map((row) => this.getGameDisplayPlatformLabel(row));
+    const platforms =
+      names.length > 1
+        ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+        : names[0];
+    return `${title} on ${platforms}`;
+  }
+
+  /** Sentence saying the game's other Collection platforms stay, or '' when `rows` are all of them. */
+  private describeOtherPlatformsKept(game: GameEntry, rows: GameEntry[]): string {
+    const group = this.getDetailPlatformGroup(game);
+    const keptCount = group ? group.rows.length - rows.length : 0;
+
+    if (keptCount <= 0) {
+      return '';
+    }
+
+    return keptCount === 1
+      ? ' Its other platform stays in your Collection.'
+      : ' Its other platforms stay in your Collection.';
+  }
+
+  /** For a row action on a grouped card that changes only the platform the card shows. */
+  private describeShownPlatformOnlyForCard(card: GameEntry): string {
+    return this.getCardRows(card).length > 1
+      ? ` Only ${this.getGameDisplayPlatformLabel(card)} changes. Its other platforms stay as they are.`
+      : '';
+  }
+
   /** Selected cards that hold more than one platform; status edits change only the shown one. */
   private getSelectedGroupedCards(cards: GameEntry[]): GameEntry[] {
     return cards.filter((card) => this.getCardRows(card).length > 1);
@@ -6269,14 +6333,14 @@ export class GameListComponent implements OnChanges, OnDestroy {
     return role === 'confirm';
   }
 
-  private async openStatusPicker(game: GameEntry): Promise<void> {
+  private async openStatusPicker(game: GameEntry, note = ''): Promise<void> {
     const currentStatus = normalizeGameStatus(game.status);
     let nextStatus = currentStatus;
 
     this.debugLogService.trace('ui.alert.presented', { type: 'game_status_select' });
     const alert = await this.alertController.create({
       header: 'Set Status',
-      message: `Choose a status for ${this.getGameDisplayTitle(game)}.`,
+      message: `Choose a status for ${this.getGameDisplayTitle(game)}.${note}`,
       inputs: [
         ...this.statusOptions.map((option) => ({
           type: 'radio' as const,
@@ -6328,9 +6392,9 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
   }
 
-  private async openPriorityPicker(game: GameEntry): Promise<void> {
+  private async openPriorityPicker(game: GameEntry, note = ''): Promise<void> {
     const choice = await this.presentPriorityAlert(
-      `Choose a priority for ${this.getGameDisplayTitle(game)}.`,
+      `Choose a priority for ${this.getGameDisplayTitle(game)}.${note}`,
       resolveEffectiveGamePriority(game),
       'Save'
     );
@@ -6657,9 +6721,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
     });
   }
 
-  private openRatingPicker(game: GameEntry): void {
+  private openRatingPicker(game: GameEntry, note = ''): void {
     const currentRating = normalizeGameRating(game.rating);
     this.ratingTargetGame = game;
+    this.ratingTargetNote = note;
     this.ratingDraft = currentRating ?? 3;
     this.clearRatingOnSave = false;
     this.debugLogService.trace('modal.rating.opened', {

@@ -119,13 +119,14 @@ Selecting a card selects the rows it shows: every row when unfiltered, only the 
 - **Tags, copies, move to Wishlist, delete and the refresh actions** (metadata, How Long to Beat, review) apply to every selected row. Delete and move count both, for example "Delete 2 games (3 platforms)?". Copies only use locations that cover each row's platform, as before.
 - **CSV export** writes one line per row, as today.
 - **Group by platform** lists each platform of a grouped game as its own row, so there each row is selected on its own and actions apply only to the rows highlighted.
-- **Row actions** (the ⋯ menu or swipe on a card): Delete and Move to Wishlist cover every platform on the card, like the bulk versions, and say so ("Delete Hades on 2 platforms?").
+- **Row actions** (the ⋯ menu or swipe on a card): Delete, Move to Wishlist and Set tags cover every platform on the card, like the bulk versions. Delete and Move name the platforms ("Delete Hades on PC and Switch?"). When a filter left only some of a game's platforms on the card, they also say the rest stay ("Delete Hades on Switch? Its other platform stays in your Collection."). Set tags on a grouped card opens the bulk tag picker, so a tag on only some platforms starts mixed. Set status, priority and rating change only the platform the card shows, and the prompt says so ("Only PC changes. Its other platforms stay as they are.").
 
 ## Game page
 
 - A **Platforms** section above Copies, styled like Copies and Series, lists every Collection row of the game (grouped or not): platform name, its status, a star with "Primary", and a check on the platform being shown. Tapping a row switches to it. It opens on the row the card shows, and appears only for games with two or more Collection platforms.
 - The switcher shows each platform's status next to its name ("Switch · Completed", "Wii U · Want to Play"). This is the only place a secondary row's status appears.
 - Everything below the switcher works on the selected row, exactly as today: status, rating, notes, tags, copies, price, review, compatibility, manuals, ROMs and metadata refresh.
+- **Delete and Move to Wishlist** on the game page act on the platform being shown. For a game on more than one Collection platform they name it and say the rest stay ("Delete Hades on Switch? Its other platform stays in your Collection.").
 - "Make <platform> primary", at the bottom of the section, writes the primary setting for the platform being shown.
 - "Don't group this game" adds the game to the ungrouped setting. When the game is ungrouped, the option reads "Group this game".
 - **"Add another platform" is deferred.** Search already adds a second platform of a game you own: its "Duplicate Game" alert only fires for the same game on the same platform. A shortcut from the game page can come later if search proves clumsy.
@@ -216,3 +217,6 @@ Filter cases to cover:
 - **2026-12-12: "Add another platform" deferred.** Adding through search already works for a new platform.
 - **2026-12-12: How Long to Beat and review fallback.** A card with no value of its own uses the primary's, then another platform's, for display and sorting. The game page keeps each platform's own values.
 - **2026-12-12: platform line** is comma separated and uses custom platform names.
+- **2026-12-13: row-menu tags** cover every platform on the card, like bulk tags. Tags describe the game far more often than one copy, and adding a tag overwrites nothing. Status, priority and rating from the row menu stay on the shown platform and say so. Tags for one platform are set on the game page.
+- **2026-12-13: the mixed state is for editors only.** Pickers that edit several platforms show a tag on some of them as mixed. Filters keep checking one platform at a time, since that's what keeps combined filters such as Completed + Wii U correct.
+- **2026-12-13: single-platform Delete and Move name the platform** whenever the game has other Collection platforms (game page, filtered card, ungrouped card), so it's clear the rest stay.

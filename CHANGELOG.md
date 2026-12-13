@@ -4609,3 +4609,7 @@
 ## v1.123.1 - 2026-12-12
 
 - d7bdfbbf fix(games): keep game page copies and platforms in sync (#767)
+
+## v1.123.2 - 2026-12-13
+
+- c855eda6 fix(search): allow adding a game on platforms not yet owned (#768)

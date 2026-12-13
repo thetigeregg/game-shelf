@@ -255,7 +255,7 @@ describe('GameSearchComponent', () => {
     expect(component.getActionLabel('100', result)).toBe('In Library');
   });
 
-  it('returns In Library when only one of multiple platforms is on the shelf', async () => {
+  it('keeps Add available when only one of multiple platforms is on the shelf', async () => {
     const result = makeResult({
       platformOptions: [
         { id: 21, name: 'GameCube' },
@@ -277,6 +277,31 @@ describe('GameSearchComponent', () => {
     await Promise.resolve();
 
     expect(component.isResultInLibrary(result)).toBe(true);
+    expect(component.isResultFullyInLibrary(result)).toBe(false);
+    expect(component.getActionLabel('100', result)).toBe('Add');
+    expect(component.getLibraryBadgeLabel(result)).toBe('In Library: PlayStation 2');
+  });
+
+  it('returns In Library when every platform is on the shelf', async () => {
+    const result = makeResult({
+      platformOptions: [
+        { id: 21, name: 'GameCube' },
+        { id: 8, name: 'PlayStation 2' },
+      ],
+      platforms: ['GameCube', 'PlayStation 2'],
+    });
+    gameShelfService.listLibraryGames.mockResolvedValue([
+      { igdbGameId: '100', platformIgdbId: 8, title: 'Metroid Prime', listType: 'wishlist' },
+      { igdbGameId: '100', platformIgdbId: 21, title: 'Metroid Prime', listType: 'collection' },
+    ]);
+
+    component.ngOnInit();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(component.isResultFullyInLibrary(result)).toBe(true);
+    expect(component.getActionLabel('100', result)).toBe('In Library');
+    expect(component.getLibraryBadgeLabel(result)).toBe('In Library');
   });
 
   it('does not mark results as in library without platform options', async () => {

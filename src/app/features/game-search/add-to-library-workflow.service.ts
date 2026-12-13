@@ -27,6 +27,11 @@ export class AddToLibraryWorkflowService {
   async addToLibrary(result: GameCatalogResult, listType: ListType): Promise<AddToLibraryResult> {
     const platformSelection = await this.resolvePlatformSelection(result);
 
+    if (platformSelection === 'all-owned') {
+      await this.presentDuplicateAlert(result.title, '');
+      return { status: 'duplicate' };
+    }
+
     if (platformSelection === undefined) {
       return { status: 'cancelled' };
     }
@@ -69,16 +74,29 @@ export class AddToLibraryWorkflowService {
 
   private async resolvePlatformSelection(
     result: GameCatalogResult
-  ): Promise<SelectedPlatform | undefined> {
-    const platforms = this.getPlatformOptions(result);
+  ): Promise<SelectedPlatform | 'all-owned' | undefined> {
+    const allPlatforms = this.getPlatformOptions(result);
 
-    if (platforms.length === 0) {
+    if (allPlatforms.length === 0) {
       await this.presentPlatformRequiredAlert(result.title);
       return undefined;
     }
 
-    if (platforms.length === 1) {
-      return platforms[0];
+    if (allPlatforms.length === 1) {
+      return allPlatforms[0];
+    }
+
+    // Offer only the platforms not already in the library, so owning a game on one platform
+    // doesn't block adding it on another.
+    const owned = await Promise.all(
+      allPlatforms.map((platform) =>
+        this.gameShelfService.findGameByIdentity(result.igdbGameId, platform.id)
+      )
+    );
+    const platforms = allPlatforms.filter((_, index) => !owned[index]);
+
+    if (platforms.length === 0) {
+      return 'all-owned';
     }
 
     let selectedIndex = 0;

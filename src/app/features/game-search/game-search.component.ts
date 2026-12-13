@@ -379,20 +379,40 @@ export class GameSearchComponent implements OnInit, OnChanges, OnDestroy {
       .join(' ');
   }
 
+  /** True when the game is in the library on at least one of its platforms. */
   isResultInLibrary(result: GameCatalogResult): boolean {
+    return this.countLibraryPlatforms(result).owned > 0;
+  }
+
+  /** True when the game is in the library on every one of its platforms: nothing left to add. */
+  isResultFullyInLibrary(result: GameCatalogResult): boolean {
+    const { owned, total } = this.countLibraryPlatforms(result);
+    return total > 0 && owned === total;
+  }
+
+  getLibraryBadgeLabel(result: GameCatalogResult): string {
+    if (this.isResultFullyInLibrary(result)) {
+      return 'In Library';
+    }
+
+    const ownedNames = this.getPlatformOptions(result)
+      .filter((platform) =>
+        this.libraryIdentityKeys.has(getGameKey(result.igdbGameId, platform.id))
+      )
+      .map((platform) => this.getPlatformDisplayName(platform.name, platform.id));
+    return `In Library: ${ownedNames.join(', ')}`;
+  }
+
+  private countLibraryPlatforms(result: GameCatalogResult): { owned: number; total: number } {
     if (this.actionMode !== 'add') {
-      return false;
+      return { owned: 0, total: 0 };
     }
 
     const platforms = this.getPlatformOptions(result);
-
-    if (platforms.length === 0) {
-      return false;
-    }
-
-    return platforms.some((platform) =>
+    const owned = platforms.filter((platform) =>
       this.libraryIdentityKeys.has(getGameKey(result.igdbGameId, platform.id))
-    );
+    ).length;
+    return { owned, total: platforms.length };
   }
 
   getActionLabel(externalId: string, result?: GameCatalogResult): string {
@@ -400,7 +420,7 @@ export class GameSearchComponent implements OnInit, OnChanges, OnDestroy {
       return this.isAdding(externalId) ? 'Selecting...' : 'Select';
     }
 
-    if (result && this.isResultInLibrary(result)) {
+    if (result && this.isResultFullyInLibrary(result)) {
       return 'In Library';
     }
 

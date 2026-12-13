@@ -66,7 +66,7 @@
           @if (isResultInLibrary(result) || getGameTypeBadgeLabel(result)) {
             <div class="game-badges">
               @if (isResultInLibrary(result)) {
-                <ion-badge class="in-library-badge">In Library</ion-badge>
+                <ion-badge class="in-library-badge">{{ getLibraryBadgeLabel(result) }}</ion-badge>
               }
               @if (getGameTypeBadgeLabel(result); as gameTypeBadgeLabel) {
                 <ion-badge class="game-type-badge">{{ gameTypeBadgeLabel }}</ion-badge>
@@ -79,7 +79,7 @@
           slot="end"
           fill="outline"
           size="small"
-          [disabled]="isAdding(result.igdbGameId) || isResultInLibrary(result)"
+          [disabled]="isAdding(result.igdbGameId) || isResultFullyInLibrary(result)"
           (click)="onActionButtonClick($event, result)"
         >
           {{ getActionLabel(result.igdbGameId, result) }}

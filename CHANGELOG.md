@@ -4617,3 +4617,7 @@
 ## v1.123.3 - 2026-12-13
 
 - 9741ccd9 fix(filters): offer only copy locations Collection games use (#769)
+
+## v1.123.4 - 2026-12-13
+
+- 36deae4e fix(games): name platforms in grouped game actions (#770)

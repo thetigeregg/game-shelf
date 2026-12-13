@@ -6,6 +6,7 @@ import {
   addableCopyLocations,
   buildCopyLocationId,
   canonicalPlatformGroupId,
+  collectCopyLocationFilterValues,
   describeSourceCopy,
   effectivePlatformIgdbId,
   hasCountedCopy,
@@ -161,6 +162,28 @@ describe('game copies', () => {
     // An automatic copy on a manual-only platform doesn't count.
     expect(matchesCopyLocationFilter(game, ['auto:pc'], [38])).toBe(false);
     expect(matchesCopyLocationFilter(base, ['auto:pc', 'psp'], [])).toBe(false);
+  });
+
+  it('collects the copy location filter values some game has a copy at', () => {
+    const games = [
+      {
+        platformIgdbId: 38,
+        customPlatformIgdbId: null,
+        copies: [{ locationId: 'psp', addedAt: 'x' }],
+      },
+      { platformIgdbId: 38, customPlatformIgdbId: null, sourceCopies: [COPY] },
+      {
+        platformIgdbId: 6,
+        customPlatformIgdbId: null,
+        copies: [{ locationId: 'ps-vita', addedAt: 'x' }],
+        sourceCopies: [{ ...COPY, kind: 'store' as const, status: 'fileMissing' as const }],
+      },
+      { platformIgdbId: 6, customPlatformIgdbId: null, copies: null, sourceCopies: null },
+    ];
+    expect(collectCopyLocationFilterValues(games, [])).toEqual(['auto:pc', 'ps-vita', 'psp']);
+    // An automatic copy on a manual-only platform doesn't count, so its source isn't offered.
+    expect(collectCopyLocationFilterValues(games, [38])).toEqual(['ps-vita', 'psp']);
+    expect(collectCopyLocationFilterValues([], [])).toEqual([]);
   });
 
   it('describes an automatic copy by place and status', () => {

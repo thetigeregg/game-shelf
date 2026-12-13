@@ -183,10 +183,13 @@ describe('GameFiltersMenuComponent', () => {
 
     component.copyLocations = [
       { id: 'ps-vita', name: 'PS Vita', kind: 'hardware', platformIgdbIds: [46] },
+      { id: 'psp', name: 'PSP', kind: 'hardware', platformIgdbIds: [38] },
     ];
+    expect(component.copyLocationOptions).toEqual([]);
+    // Only locations and sources some game has a copy at are offered.
+    component.copyLocationValues = ['auto:nas', 'auto:store', 'ps-vita', 'deleted-location'];
     expect(component.copyLocationOptions.map((option) => option.label)).toEqual([
       'LaunchBox (NAS)',
-      'LaunchBox (PC)',
       'Storefronts',
       'PS Vita',
     ]);

@@ -4613,3 +4613,7 @@
 ## v1.123.2 - 2026-12-13
 
 - c855eda6 fix(search): allow adding a game on platforms not yet owned (#768)
+
+## v1.123.3 - 2026-12-13
+
+- 9741ccd9 fix(filters): offer only copy locations Collection games use (#769)

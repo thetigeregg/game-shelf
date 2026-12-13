@@ -244,6 +244,39 @@ export function matchesCopyLocationFilter(
   );
 }
 
+/**
+ * The copy-location filter values at least one game matches: manual location ids, and
+ * `auto:<kind>` for automatic copies that count. Sorted, so callers can compare lists.
+ */
+export function collectCopyLocationFilterValues(
+  games: readonly Pick<
+    GameEntry,
+    'copies' | 'sourceCopies' | 'platformIgdbId' | 'customPlatformIgdbId'
+  >[],
+  manualOnlyPlatformIgdbIds: readonly number[]
+): string[] {
+  const values = new Set<string>();
+  for (const game of games) {
+    for (const copy of normalizeGameCopies(game.copies)) {
+      values.add(copy.locationId);
+    }
+    const sourceCopies = normalizeSourceCopies(game.sourceCopies);
+    if (!sourceCopies) {
+      continue;
+    }
+    const manualOnly = isManualOnlyPlatform(
+      effectivePlatformIgdbId(game),
+      manualOnlyPlatformIgdbIds
+    );
+    for (const copy of sourceCopies) {
+      if (isSourceCopyCounted(copy, manualOnly)) {
+        values.add(`auto:${copy.kind}`);
+      }
+    }
+  }
+  return Array.from(values).sort();
+}
+
 const STATUS_TEXT: Record<SourceCopyStatus, string> = {
   present: 'file found',
   installed: 'installed',

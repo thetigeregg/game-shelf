@@ -804,6 +804,23 @@ describe('ListPageComponent', () => {
     expect(component.filters.collections).toEqual(['Prime']);
   });
 
+  it('trims copy location selections no game has a copy at', () => {
+    const component = createComponent();
+    component.filters = {
+      ...DEFAULT_GAME_LIST_FILTERS,
+      copyLocations: ['ps-vita', 'auto:nas'],
+    };
+
+    component.onCopyLocationOptionsChange(['auto:nas', 'psp']);
+
+    expect(component.copyLocationValues).toEqual(['auto:nas', 'psp']);
+    expect(component.filters.copyLocations).toEqual(['auto:nas']);
+
+    const unchanged = component.filters;
+    component.onCopyLocationOptionsChange(['auto:nas']);
+    expect(component.filters).toBe(unchanged);
+  });
+
   it('closes popovers synchronously', () => {
     const component = createComponent();
 

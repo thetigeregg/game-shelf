@@ -177,6 +177,8 @@ export class GameFiltersMenuComponent implements OnChanges {
   @Input() platformOptions: string[] = [];
   /** The user's copy locations, for the Copy location filter. */
   @Input() copyLocations: CopyLocation[] = [];
+  /** Copy-location filter values some game in the list has a copy at; only these are offered. */
+  @Input() copyLocationValues: string[] = [];
   @Input() collectionOptions: string[] = [];
   @Input() gameTypeOptions: GameType[] = [];
   @Input() genreOptions: string[] = [];
@@ -306,12 +308,13 @@ export class GameFiltersMenuComponent implements OnChanges {
     this.updateFilters();
   }
 
-  /** Automatic sources, then the user's copy locations. */
+  /** Automatic sources, then the user's copy locations, limited to those some game has. */
   get copyLocationOptions(): { value: string; label: string }[] {
+    const available = new Set(this.copyLocationValues);
     return [
       ...COPY_SOURCE_FILTER_OPTIONS,
       ...this.copyLocations.map((location) => ({ value: location.id, label: location.name })),
-    ];
+    ].filter((option) => available.has(option.value));
   }
 
   onCopyLocationSelectionChange(value: string[] | string | null | undefined): void {

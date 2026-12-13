@@ -2049,6 +2049,71 @@ describe('game-list review actions', () => {
     expect(page.getDetailPlatformGroup(shown)).toBeNull();
   });
 
+  it('emits copy location options for the whole Collection when they change', () => {
+    const withCopy = (igdbGameId: string, locationId: string): GameEntry => ({
+      ...createGame({ igdbGameId, listType: 'collection' }),
+      copies: [{ locationId, addedAt: '2026-01-01T00:00:00.000Z' }],
+    });
+    const rows$ = new BehaviorSubject<GameEntry[]>([
+      withCopy('1', 'psp'),
+      withCopy('2', 'ps-vita'),
+    ]);
+    const filters$ = new BehaviorSubject<GameListFilters>(DEFAULT_GAME_LIST_FILTERS);
+    const copyLocationOptionsChange = { emit: vi.fn() };
+    const emitter = { emit: vi.fn() };
+    const settings = { primaryPlatforms: {}, ungroupedGameIds: [] };
+    const page = Object.create(GameListComponent.prototype) as GameListComponent;
+    Object.assign(page, {
+      listType: 'collection',
+      listType$: new BehaviorSubject<'collection' | 'wishlist' | null>(null),
+      filters$,
+      searchQuery$: new BehaviorSubject(''),
+      groupBy$: new BehaviorSubject('none'),
+      filteringEngine: new GameListFilteringEngine('__none__'),
+      selectionModeActive: false,
+      selectedGameKeys: new Set<string>(),
+      displayedGames: [],
+      expandedSectionKeys: [],
+      platformOptionsChange: emitter,
+      collectionOptionsChange: emitter,
+      gameTypeOptionsChange: emitter,
+      genreOptionsChange: emitter,
+      tagOptionsChange: emitter,
+      copyLocationOptionsChange,
+      displayedGamesChange: emitter,
+      selectionStateChange: emitter,
+      changeDetectorRef: { markForCheck: vi.fn() },
+      gameRowReleaseDateDisplayService: { getPreference: () => 'full' },
+      gameShelfService: { watchList: () => rows$.asObservable() },
+      timePreferenceService: { timePreference$: of(15) },
+      copySettingsService: {
+        manualOnlyPlatformIds$: of([]),
+        getManualOnlyPlatformIds: () => [],
+      },
+      platformGroupSettingsService: { settings$: of(settings), getSettings: () => settings },
+      pricePreferenceService: { pricePreference$: of(10), getPricePreference: () => 10 },
+      platformOrderService: { getDefaultOrder: () => [] },
+      platformCustomizationService: { getDisplayNames: () => ({}) },
+    });
+    page.ngOnChanges({
+      listType: { currentValue: 'collection', previousValue: undefined, firstChange: true },
+    } as never);
+
+    const subscription = page.games$.subscribe();
+    expect(copyLocationOptionsChange.emit).toHaveBeenCalledTimes(1);
+    expect(copyLocationOptionsChange.emit).toHaveBeenLastCalledWith(['ps-vita', 'psp']);
+
+    // Filtering the list down doesn't narrow the options.
+    filters$.next({ ...DEFAULT_GAME_LIST_FILTERS, copyLocations: ['psp'] });
+    expect(copyLocationOptionsChange.emit).toHaveBeenCalledTimes(1);
+
+    rows$.next([withCopy('1', 'psp')]);
+    expect(copyLocationOptionsChange.emit).toHaveBeenCalledTimes(2);
+    expect(copyLocationOptionsChange.emit).toHaveBeenLastCalledWith(['psp']);
+
+    subscription.unsubscribe();
+  });
+
   describe('releasing soon day rollover', () => {
     function createListPipeline(
       sortField: GameListFilters['sortField'],

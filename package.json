@@ -111,7 +111,7 @@
     "@thetigeregg/lint-staged-config": "^2.0.0",
     "@thetigeregg/ncu-config": "^3.1.0",
     "@thetigeregg/prettier-config": "^2.0.0",
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/sql.js": "^1.16.1",
     "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/parser": "^8.75.0",

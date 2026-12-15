@@ -124,10 +124,10 @@ import { DebugLogService } from '../core/services/debug-log.service';
 import { NativeLogger } from '../core/plugins/native-logger.plugin';
 import { isNativePlatform } from '../core/utils/native-platform.util';
 import {
+  COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY,
   NotificationService,
   RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY,
   RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY,
-  ReleaseNotificationEventsPreference,
 } from '../core/services/notification.service';
 import {
   getAppVersion,
@@ -171,6 +171,15 @@ import {
   GameRowReleaseDateDisplayService,
   WISHLIST_RELEASE_DATE_DISPLAY_STORAGE_KEY,
 } from '../core/services/game-row-release-date-display.service';
+import {
+  COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY,
+  CompatIndicatorDisplayService,
+} from '../core/services/compat-indicator-display.service';
+import {
+  COMPAT_TRACKED_PLATFORMS,
+  parsePlatformIdList,
+} from '../core/data/emulation-compat-platforms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { addIcons } from 'ionicons';
 import {
   close,
@@ -189,6 +198,8 @@ import {
   heart,
   gameController,
   albums,
+  notifications,
+  radioButtonOn,
 } from 'ionicons/icons';
 import { normalizeGamePriority } from '../core/utils/game-priority.util';
 import { normalizeGameCopies } from '../core/data/game-copies';
@@ -313,21 +324,16 @@ export class SettingsPage {
   clientWriteTokenConfigured = false;
   verboseTracingEnabled = false;
   pushNotificationsSupported = false;
-  releaseNotificationsEnabled = false;
-  releaseNotificationEvents: ReleaseNotificationEventsPreference = {
-    set: true,
-    changed: true,
-    removed: true,
-    day: true,
-    sale: true,
-    compatibilityChanged: true,
-  };
   imageCacheLimitMb = 200;
   imageCacheUsageMb = 0;
   timePreference = 15;
   pricePreference = 10;
   collectionReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
   wishlistReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
+  compatIndicatorPlatformIds: number[] = COMPAT_TRACKED_PLATFORMS.map(
+    (platform) => platform.igdbId
+  );
+  readonly compatTrackedPlatforms = COMPAT_TRACKED_PLATFORMS;
   isPlatformOrderModalOpen = false;
   isPlatformOrderLoading = false;
   platformOrderItems: PlatformCustomizationItem[] = [];
@@ -386,6 +392,7 @@ export class SettingsPage {
   private readonly timePreferenceService = inject(TimePreferenceService);
   private readonly pricePreferenceService = inject(PricePreferenceService);
   private readonly gameRowReleaseDateDisplayService = inject(GameRowReleaseDateDisplayService);
+  private readonly compatIndicatorDisplayService = inject(CompatIndicatorDisplayService);
   private readonly preferenceStorage = inject(PreferenceStorageService);
 
   constructor() {
@@ -393,8 +400,6 @@ export class SettingsPage {
     this.clientWriteTokenConfigured = this.clientWriteAuthService.hasToken();
     this.verboseTracingEnabled = this.debugLogService.isVerboseTracingEnabled();
     this.pushNotificationsSupported = this.notificationService.isPushSupported();
-    this.releaseNotificationsEnabled = this.notificationService.isReleaseNotificationsEnabled();
-    this.releaseNotificationEvents = this.notificationService.readReleaseEventPreferences();
     this.imageCacheLimitMb = this.imageCacheService.getLimitMb();
     this.timePreference = this.timePreferenceService.getTimePreference();
     this.pricePreference = this.pricePreferenceService.getPricePreference();
@@ -402,6 +407,11 @@ export class SettingsPage {
       this.gameRowReleaseDateDisplayService.getPreference('collection');
     this.wishlistReleaseDateDisplay =
       this.gameRowReleaseDateDisplayService.getPreference('wishlist');
+    this.compatIndicatorDisplayService.hiddenPlatformIds$
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        this.compatIndicatorPlatformIds = this.readCompatIndicatorPlatformIds();
+      });
     void this.refreshImageCacheUsage();
     addIcons({
       close,
@@ -420,6 +430,8 @@ export class SettingsPage {
       heart,
       gameController,
       albums,
+      notifications,
+      radioButtonOn,
     });
   }
 
@@ -520,6 +532,28 @@ export class SettingsPage {
     );
   }
 
+  /** The select lists platforms that show the dot; storage keeps the hidden list. */
+  onCompatIndicatorPlatformsChange(value: unknown): void {
+    const selected = new Set(
+      Array.isArray(value) ? value.filter((id): id is number => typeof id === 'number') : []
+    );
+    const hidden = this.compatTrackedPlatforms
+      .map((platform) => platform.igdbId)
+      .filter((igdbId) => !selected.has(igdbId));
+    this.compatIndicatorDisplayService.setHiddenPlatformIds(hidden);
+    this.compatIndicatorPlatformIds = this.readCompatIndicatorPlatformIds();
+    this.queueSettingUpsert(
+      COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY,
+      JSON.stringify(this.compatIndicatorDisplayService.getHiddenPlatformIds())
+    );
+  }
+
+  private readCompatIndicatorPlatformIds(): number[] {
+    return this.compatTrackedPlatforms
+      .map((platform) => platform.igdbId)
+      .filter((igdbId) => this.compatIndicatorDisplayService.isShownForPlatform(igdbId));
+  }
+
   async showAttributions(): Promise<void> {
     const alert = await this.alertController.create({
       header: 'Attributions',
@@ -599,31 +633,6 @@ export class SettingsPage {
     this.clientWriteAuthService.clearToken();
     this.clientWriteTokenConfigured = false;
     await this.presentToast('Device write token removed.');
-  }
-
-  async onReleaseNotificationsEnabledChange(enabled: boolean): Promise<void> {
-    if (enabled) {
-      const result = await this.notificationService.enableReleaseNotifications();
-      this.releaseNotificationsEnabled = result.ok;
-      await this.presentToast(result.message, result.ok ? 'primary' : 'warning');
-      return;
-    }
-
-    const previousEnabledState = this.releaseNotificationsEnabled;
-    const result = await this.notificationService.disableReleaseNotifications();
-    this.releaseNotificationsEnabled = result.ok ? false : previousEnabledState;
-    await this.presentToast(result.message, result.ok ? 'primary' : 'warning');
-  }
-
-  onReleaseEventToggleChange(
-    eventKey: keyof ReleaseNotificationEventsPreference,
-    enabled: boolean
-  ): void {
-    this.releaseNotificationEvents = {
-      ...this.releaseNotificationEvents,
-      [eventKey]: enabled,
-    };
-    this.persistReleaseNotificationEvents();
   }
 
   async purgeLocalImageCache(): Promise<void> {
@@ -1065,6 +1074,10 @@ export class SettingsPage {
 
   openAdminDiscoveryMatches(): void {
     void this.router.navigateByUrl('/admin/discovery-matches');
+  }
+
+  openNotificationSettings(): void {
+    void this.router.navigateByUrl('/settings/notifications');
   }
 
   openCopySettings(): void {
@@ -3451,19 +3464,14 @@ export class SettingsPage {
 
       if (row.key === RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY) {
         const normalizedEnabled = coercePreferenceBoolean(row.value, true);
-        const previousEnabledState = this.notificationService.isReleaseNotificationsEnabled();
 
         if (normalizedEnabled) {
           this.notificationService.setReleaseNotificationsEnabled(true);
-          this.releaseNotificationsEnabled = true;
           await this.notificationService.registerCurrentDeviceIfPermitted();
         } else {
           const result = await this.notificationService.unregisterCurrentDevice();
           if (result.ok) {
             this.notificationService.setReleaseNotificationsEnabled(false);
-            this.releaseNotificationsEnabled = false;
-          } else {
-            this.releaseNotificationsEnabled = previousEnabledState;
           }
         }
       }
@@ -3497,7 +3505,23 @@ export class SettingsPage {
           // Ignore storage write failures.
         }
 
-        this.releaseNotificationEvents = this.notificationService.readReleaseEventPreferences();
+        this.queueSettingUpsert(row.key, normalizedValue);
+      }
+
+      if (row.key === COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY) {
+        const hidden = parsePlatformIdList(row.value);
+        this.compatIndicatorDisplayService.setHiddenPlatformIds(hidden);
+        this.compatIndicatorPlatformIds = this.readCompatIndicatorPlatformIds();
+        this.queueSettingUpsert(row.key, JSON.stringify(hidden));
+      }
+
+      if (row.key === COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY) {
+        const normalizedValue = JSON.stringify(parsePlatformIdList(row.value));
+        try {
+          this.preferenceStorage.setItem(row.key, normalizedValue);
+        } catch {
+          // Ignore storage write failures.
+        }
         this.queueSettingUpsert(row.key, normalizedValue);
       }
 
@@ -3664,18 +3688,6 @@ export class SettingsPage {
         customName,
       };
     });
-  }
-
-  private persistReleaseNotificationEvents(): void {
-    const value = JSON.stringify(this.releaseNotificationEvents);
-
-    try {
-      this.preferenceStorage.setItem(RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY, value);
-    } catch {
-      // Ignore storage write failures.
-    }
-
-    this.queueSettingUpsert(RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY, value);
   }
 
   private queueSettingUpsert(key: string, value: string): void {

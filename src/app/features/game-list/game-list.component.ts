@@ -108,6 +108,7 @@ import { LayoutModeService } from '../../core/services/layout-mode.service';
 import { PricePreferenceService } from '../../core/services/price-preference.service';
 import { TimePreferenceService } from '../../core/services/time-preference.service';
 import { GameRowReleaseDateDisplayService } from '../../core/services/game-row-release-date-display.service';
+import { CompatIndicatorDisplayService } from '../../core/services/compat-indicator-display.service';
 import {
   GameCardsView,
   GameListFilteringEngine,
@@ -445,6 +446,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private lastCopyLocationOptionsKey: string | null = null;
   groupedView$: Observable<GroupedGamesView> = of({ grouped: false, sections: [], totalCount: 0 });
   rowReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
+  private hiddenCompatIndicatorPlatformIds: ReadonlySet<number> = new Set();
   isGameDetailModalOpen = false;
   isGameDetailFabVisible = false;
   isGameDetailFabEntered = false;
@@ -609,6 +611,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   } | null = null;
   private readonly pricePreferenceService = inject(PricePreferenceService);
   private readonly gameRowReleaseDateDisplayService = inject(GameRowReleaseDateDisplayService);
+  private readonly compatIndicatorDisplayService = inject(CompatIndicatorDisplayService);
   private readonly igdbProxyService = inject(IgdbProxyService);
   private readonly addToLibraryWorkflow = inject(AddToLibraryWorkflowService);
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
@@ -5653,6 +5656,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   getCompatIndicatorColor(game: GameEntry): string | null {
+    if (this.hiddenCompatIndicatorPlatformIds.has(game.platformIgdbId)) {
+      return null;
+    }
+
     if (game.compatStatus === 'perfect') {
       return 'compat-perfect';
     }
@@ -6936,6 +6943,13 @@ export class GameListComponent implements OnChanges, OnDestroy {
       )
       .subscribe((releaseDateDisplay) => {
         this.rowReleaseDateDisplay = releaseDateDisplay;
+        this.changeDetectorRef.markForCheck();
+      });
+
+    this.compatIndicatorDisplayService.hiddenPlatformIds$
+      .pipe(takeUntilDestroyed())
+      .subscribe((hiddenPlatformIds) => {
+        this.hiddenCompatIndicatorPlatformIds = hiddenPlatformIds;
         this.changeDetectorRef.markForCheck();
       });
 

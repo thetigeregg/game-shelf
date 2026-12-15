@@ -26,6 +26,11 @@ export const routes: Routes = [
       import('./metadata-validator/metadata-validator.page').then((m) => m.MetadataValidatorPage),
   },
   {
+    path: 'settings/notifications',
+    loadComponent: () =>
+      import('./settings/notification-settings.page').then((m) => m.NotificationSettingsPage),
+  },
+  {
     path: 'settings/copies',
     loadComponent: () => import('./settings/copy-settings.page').then((m) => m.CopySettingsPage),
   },

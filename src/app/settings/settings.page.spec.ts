@@ -63,6 +63,8 @@ vi.mock('ionicons/icons', () => ({
   heart: {},
   gameController: {},
   albums: {},
+  notifications: {},
+  radioButtonOn: {},
 }));
 
 const { nativeExportLogsSpy, nativeClearLogsSpy } = vi.hoisted(() => ({
@@ -101,6 +103,7 @@ import { DebugLogService } from '../core/services/debug-log.service';
 import { GameSyncService } from '../core/services/game-sync.service';
 import { ClientWriteAuthService } from '../core/services/client-write-auth.service';
 import {
+  COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY,
   RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY,
   RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY,
 } from '../core/services/notification.service';
@@ -117,6 +120,11 @@ import {
   GameRowReleaseDateDisplayService,
   WISHLIST_RELEASE_DATE_DISPLAY_STORAGE_KEY,
 } from '../core/services/game-row-release-date-display.service';
+import {
+  COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY,
+  CompatIndicatorDisplayService,
+} from '../core/services/compat-indicator-display.service';
+import { COMPAT_TRACKED_PLATFORMS } from '../core/data/emulation-compat-platforms';
 import { RECOMMENDATION_IGNORED_STORAGE_KEY } from '../core/services/recommendation-ignore.service';
 import {
   COPY_LOCATIONS_STORAGE_KEY,
@@ -1100,6 +1108,75 @@ describe('SettingsPage CSV review fields', () => {
     });
   });
 
+  it('stores deselected compatibility dot platforms as hidden and queues the list', () => {
+    const page = createPage();
+    const allIds = COMPAT_TRACKED_PLATFORMS.map((platform) => platform.igdbId);
+    expect(page.compatIndicatorPlatformIds).toEqual(allIds);
+
+    page.onCompatIndicatorPlatformsChange(allIds.filter((id) => id !== 8 && id !== 37));
+
+    expect(page.compatIndicatorPlatformIds).toEqual(allIds.filter((id) => id !== 8 && id !== 37));
+    expect(TestBed.inject(CompatIndicatorDisplayService).isShownForPlatform(8)).toBe(false);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenLastCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, value: '[8,37]' },
+    });
+
+    page.onCompatIndicatorPlatformsChange(null);
+    expect(page.compatIndicatorPlatformIds).toEqual([]);
+  });
+
+  it('updates the dot selection when the hidden list changes elsewhere', () => {
+    const page = createPage();
+
+    TestBed.inject(CompatIndicatorDisplayService).setHiddenPlatformIds([37]);
+
+    expect(page.compatIndicatorPlatformIds).not.toContain(37);
+    expect(page.compatIndicatorPlatformIds).toContain(8);
+  });
+
+  it('links to the notifications page only when push is supported', () => {
+    const template = readFileSync(
+      resolve(process.cwd(), 'src/app/settings/settings.page.html'),
+      'utf8'
+    );
+    expect(template).toMatch(
+      /@if \(pushNotificationsSupported\) \{\s*<ion-item button detail="true" \(click\)="openNotificationSettings\(\)">/
+    );
+
+    const navigateSpy = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+    const page = createPage();
+    page.openNotificationSettings();
+    expect(navigateSpy).toHaveBeenCalledWith('/settings/notifications');
+  });
+
+  it('applies and queues imported compatibility display and muted platform settings', async () => {
+    const page = createPage();
+
+    await page['applyImportedSettings']([
+      { kind: 'setting', key: COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, value: '[9, "x"]' },
+      {
+        kind: 'setting',
+        key: COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY,
+        value: JSON.stringify([21, 'x', 21]),
+      },
+    ]);
+
+    expect(page.compatIndicatorPlatformIds).not.toContain(9);
+    expect(localStorage.getItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY)).toBe('[21]');
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, value: '[9]' },
+    });
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY, value: '[21]' },
+    });
+  });
+
   it('debounces outbox writes while typing time preference', () => {
     vi.useFakeTimers();
     const page = createPage();
@@ -1596,7 +1673,6 @@ describe('SettingsPage CSV review fields', () => {
     expect(unregisterSpy).toHaveBeenCalledOnce();
     expect(setEnabledSpy).not.toHaveBeenCalledWith(false);
     expect(localStorage.getItem(RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY)).toBe('true');
-    expect(page.releaseNotificationsEnabled).toBe(true);
   });
 
   it('normalizes imported release notification events before applying and syncing', async () => {
@@ -1616,7 +1692,7 @@ describe('SettingsPage CSV review fields', () => {
       },
     ]);
 
-    expect(page.releaseNotificationEvents).toEqual({
+    expect(page['notificationService'].readReleaseEventPreferences()).toEqual({
       set: false,
       changed: true,
       removed: true,
@@ -1655,7 +1731,7 @@ describe('SettingsPage CSV review fields', () => {
       },
     ]);
 
-    expect(page.releaseNotificationEvents).toEqual({
+    expect(page['notificationService'].readReleaseEventPreferences()).toEqual({
       set: false,
       changed: false,
       removed: false,
@@ -1666,44 +1742,6 @@ describe('SettingsPage CSV review fields', () => {
     expect(localStorage.getItem(RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY)).toBe(
       '{"set":false,"changed":false,"removed":false,"day":false,"sale":false,"compatibilityChanged":true}'
     );
-  });
-
-  it('keeps release notifications disabled when disable succeeds', async () => {
-    const page = createPage();
-    const notificationService = page['notificationService'];
-    const disableSpy = vi
-      .spyOn(notificationService, 'disableReleaseNotifications')
-      .mockResolvedValue({
-        ok: true,
-        message: 'disabled',
-      });
-    const setEnabledSpy = vi.spyOn(notificationService, 'setReleaseNotificationsEnabled');
-    page.releaseNotificationsEnabled = true;
-
-    await page.onReleaseNotificationsEnabledChange(false);
-
-    expect(disableSpy).toHaveBeenCalledOnce();
-    expect(page.releaseNotificationsEnabled).toBe(false);
-    expect(setEnabledSpy).not.toHaveBeenCalled();
-  });
-
-  it('rolls release notifications toggle back when disable fails', async () => {
-    const page = createPage();
-    const notificationService = page['notificationService'];
-    const disableSpy = vi
-      .spyOn(notificationService, 'disableReleaseNotifications')
-      .mockResolvedValue({
-        ok: false,
-        message: 'failed',
-      });
-    const setEnabledSpy = vi.spyOn(notificationService, 'setReleaseNotificationsEnabled');
-    page.releaseNotificationsEnabled = true;
-
-    await page.onReleaseNotificationsEnabledChange(false);
-
-    expect(disableSpy).toHaveBeenCalledOnce();
-    expect(page.releaseNotificationsEnabled).toBe(true);
-    expect(setEnabledSpy).not.toHaveBeenCalled();
   });
 
   it('exportDebugLogs flushes JS logs and shares JS-only content on web', async () => {

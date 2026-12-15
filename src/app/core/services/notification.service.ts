@@ -16,9 +16,14 @@ import {
 } from '../utils/open-game-query-params';
 import { PreferenceStorageService } from '../storage/preference-storage.service';
 import { DebugLogService } from './debug-log.service';
+import { parsePlatformIdList } from '../data/emulation-compat-platforms';
 
 export const RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY = 'game-shelf:notifications:release:enabled';
 export const RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY = 'game-shelf:notifications:release:events';
+// JSON array of platform IGDB ids whose compat-status pushes are muted. Stored as
+// a mute list so newly tracked platforms notify by default.
+export const COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY =
+  'game-shelf:notifications:compat:muted-platforms';
 const FCM_DEVICE_TOKEN_STORAGE_KEY = 'game-shelf:notifications:fcm-token';
 const GAME_TARGET_LIST_ROUTES = new Set(['/tabs/wishlist', '/tabs/collection']);
 
@@ -153,6 +158,38 @@ export class NotificationService {
         compatibilityChanged: true,
       };
     }
+  }
+
+  setReleaseEventPreferences(preferences: ReleaseNotificationEventsPreference): void {
+    const value = JSON.stringify(preferences);
+    try {
+      this.preferenceStorage.setItem(RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY, value);
+    } catch {
+      // Ignore storage write failures.
+    }
+
+    this.queueSettingUpsert(RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY, value);
+  }
+
+  readCompatMutedPlatformIds(): number[] {
+    try {
+      return parsePlatformIdList(
+        this.preferenceStorage.getItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY)
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  setCompatMutedPlatformIds(platformIds: readonly number[]): void {
+    const value = JSON.stringify(parsePlatformIdList(JSON.stringify(platformIds)));
+    try {
+      this.preferenceStorage.setItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY, value);
+    } catch {
+      // Ignore storage write failures.
+    }
+
+    this.queueSettingUpsert(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY, value);
   }
 
   async requestPermissionAndRegister(): Promise<{ ok: boolean; message: string }> {

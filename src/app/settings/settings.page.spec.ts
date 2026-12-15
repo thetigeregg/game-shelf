@@ -1127,6 +1127,15 @@ describe('SettingsPage CSV review fields', () => {
     expect(page.compatIndicatorPlatformIds).toEqual([]);
   });
 
+  it('updates the dot selection when the hidden list changes elsewhere', () => {
+    const page = createPage();
+
+    TestBed.inject(CompatIndicatorDisplayService).setHiddenPlatformIds([37]);
+
+    expect(page.compatIndicatorPlatformIds).not.toContain(37);
+    expect(page.compatIndicatorPlatformIds).toContain(8);
+  });
+
   it('links to the notifications page only when push is supported', () => {
     const template = readFileSync(
       resolve(process.cwd(), 'src/app/settings/settings.page.html'),

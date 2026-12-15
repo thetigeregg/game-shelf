@@ -4,6 +4,7 @@ import {
   COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY,
   CompatIndicatorDisplayService,
 } from './compat-indicator-display.service';
+import { SyncEventsService } from './sync-events.service';
 
 describe('CompatIndicatorDisplayService', () => {
   beforeEach(() => {
@@ -36,6 +37,15 @@ describe('CompatIndicatorDisplayService', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: [CompatIndicatorDisplayService] });
     expect(TestBed.inject(CompatIndicatorDisplayService).getHiddenPlatformIds()).toEqual([37]);
+  });
+
+  it('re-reads storage when a sync pull changes settings', () => {
+    const service = TestBed.inject(CompatIndicatorDisplayService);
+    localStorage.setItem(COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, '[46]');
+
+    TestBed.inject(SyncEventsService).emitChanged();
+
+    expect(service.isShownForPlatform(46)).toBe(false);
   });
 
   it('refreshes from storage and ignores malformed values', () => {

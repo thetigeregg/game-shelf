@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   IonBackButton,
   IonButtons,
@@ -19,6 +20,7 @@ import {
   NotificationService,
   ReleaseNotificationEventsPreference,
 } from '../core/services/notification.service';
+import { SyncEventsService } from '../core/services/sync-events.service';
 
 /** Settings → Notifications: push opt-in, per-event toggles and compat platforms. */
 @Component({
@@ -45,12 +47,23 @@ export class NotificationSettingsPage {
   private readonly notificationService = inject(NotificationService);
   private readonly toastController = inject(ToastController);
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
+  private readonly syncEvents = inject(SyncEventsService);
 
   readonly compatTrackedPlatforms = COMPAT_TRACKED_PLATFORMS;
   releaseNotificationsEnabled = this.notificationService.isReleaseNotificationsEnabled();
   releaseNotificationEvents: ReleaseNotificationEventsPreference =
     this.notificationService.readReleaseEventPreferences();
   compatNotificationPlatformIds: number[] = this.readCompatNotificationPlatformIds();
+
+  constructor() {
+    // Re-read after pulled setting changes so a later edit never saves a stale selection.
+    this.syncEvents.changed$.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.releaseNotificationsEnabled = this.notificationService.isReleaseNotificationsEnabled();
+      this.releaseNotificationEvents = this.notificationService.readReleaseEventPreferences();
+      this.compatNotificationPlatformIds = this.readCompatNotificationPlatformIds();
+      this.changeDetectorRef.markForCheck();
+    });
+  }
 
   async onReleaseNotificationsEnabledChange(enabled: boolean): Promise<void> {
     const previousEnabledState = this.releaseNotificationsEnabled;

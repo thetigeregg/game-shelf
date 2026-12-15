@@ -1,5 +1,7 @@
 import { Injectable, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BehaviorSubject } from 'rxjs';
+import { SyncEventsService } from './sync-events.service';
 import { PreferenceStorageService } from '../storage/preference-storage.service';
 import { parsePlatformIdList } from '../data/emulation-compat-platforms';
 
@@ -12,8 +14,16 @@ export const COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY =
 @Injectable({ providedIn: 'root' })
 export class CompatIndicatorDisplayService {
   private readonly preferenceStorage = inject(PreferenceStorageService);
+  private readonly syncEvents = inject(SyncEventsService);
   private readonly hiddenSubject = new BehaviorSubject<ReadonlySet<number>>(this.loadFromStorage());
   readonly hiddenPlatformIds$ = this.hiddenSubject.asObservable();
+
+  constructor() {
+    // Pulled setting changes land in storage; re-read so other devices' edits apply live.
+    this.syncEvents.changed$.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.refreshFromStorage();
+    });
+  }
 
   isShownForPlatform(platformIgdbId: number): boolean {
     return !this.hiddenSubject.value.has(platformIgdbId);

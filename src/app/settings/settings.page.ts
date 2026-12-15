@@ -179,6 +179,7 @@ import {
   COMPAT_TRACKED_PLATFORMS,
   parsePlatformIdList,
 } from '../core/data/emulation-compat-platforms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { addIcons } from 'ionicons';
 import {
   close,
@@ -406,7 +407,11 @@ export class SettingsPage {
       this.gameRowReleaseDateDisplayService.getPreference('collection');
     this.wishlistReleaseDateDisplay =
       this.gameRowReleaseDateDisplayService.getPreference('wishlist');
-    this.compatIndicatorPlatformIds = this.readCompatIndicatorPlatformIds();
+    this.compatIndicatorDisplayService.hiddenPlatformIds$
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        this.compatIndicatorPlatformIds = this.readCompatIndicatorPlatformIds();
+      });
     void this.refreshImageCacheUsage();
     addIcons({
       close,

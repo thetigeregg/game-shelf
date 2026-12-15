@@ -29,6 +29,7 @@ import {
   NotificationService,
   ReleaseNotificationEventsPreference,
 } from '../core/services/notification.service';
+import { SyncEventsService } from '../core/services/sync-events.service';
 import { NotificationSettingsPage } from './notification-settings.page';
 
 const ALL_EVENTS: ReleaseNotificationEventsPreference = {
@@ -81,6 +82,22 @@ describe('NotificationSettingsPage', () => {
     expect(page.compatNotificationPlatformIds).toEqual(
       COMPAT_TRACKED_PLATFORMS.map((platform) => platform.igdbId).filter((id) => id !== 8)
     );
+  });
+
+  it('re-reads every preference when a sync pull changes settings', () => {
+    const page = createPage();
+    mutedPlatformIds = [9];
+    notificationServiceMock.isReleaseNotificationsEnabled.mockReturnValueOnce(false);
+    notificationServiceMock.readReleaseEventPreferences.mockReturnValueOnce({
+      ...ALL_EVENTS,
+      day: false,
+    });
+
+    TestBed.inject(SyncEventsService).emitChanged();
+
+    expect(page.releaseNotificationsEnabled).toBe(false);
+    expect(page.releaseNotificationEvents.day).toBe(false);
+    expect(page.compatNotificationPlatformIds).not.toContain(9);
   });
 
   it('persists a single event toggle', () => {

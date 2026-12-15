@@ -6,6 +6,7 @@ import {
   MAX_NOTIFICATION_BODY,
 } from './notification-copy-policy.js';
 import {
+  COMPAT_NOTIFICATION_MUTED_PLATFORMS_KEY,
   MAX_ACTIVE_TOKENS_PER_RUN,
   RELEASE_NOTIFICATION_EVENTS_KEY,
   RELEASE_NOTIFICATIONS_ENABLED_KEY,
@@ -23,6 +24,7 @@ interface NotificationPreferences {
   events: {
     compatibilityChanged: boolean;
   };
+  mutedPlatformIgdbIds: ReadonlySet<number>;
 }
 
 interface CompatStatusNotificationEvent {
@@ -63,7 +65,11 @@ export async function maybeSendCompatibilityStatusNotification(
   }
 
   const preferences = await readNotificationPreferences(pool);
-  if (!preferences.enabled || !preferences.events.compatibilityChanged) {
+  if (
+    !preferences.enabled ||
+    !preferences.events.compatibilityChanged ||
+    preferences.mutedPlatformIgdbIds.has(params.platformIgdbId)
+  ) {
     return;
   }
 
@@ -232,37 +238,60 @@ async function readNotificationPreferences(pool: Pool): Promise<NotificationPref
     FROM settings
     WHERE setting_key = ANY($1::text[])
     `,
-    [[RELEASE_NOTIFICATIONS_ENABLED_KEY, RELEASE_NOTIFICATION_EVENTS_KEY]]
+    [
+      [
+        RELEASE_NOTIFICATIONS_ENABLED_KEY,
+        RELEASE_NOTIFICATION_EVENTS_KEY,
+        COMPAT_NOTIFICATION_MUTED_PLATFORMS_KEY,
+      ],
+    ]
   );
 
   const valueByKey = new Map(result.rows.map((row) => [row.setting_key, row.setting_value]));
   const enabled = coercePreferenceBoolean(valueByKey.get(RELEASE_NOTIFICATIONS_ENABLED_KEY), false);
-  const eventsRaw = valueByKey.get(RELEASE_NOTIFICATION_EVENTS_KEY);
+  const mutedPlatformIgdbIds = parseMutedPlatformIgdbIds(
+    valueByKey.get(COMPAT_NOTIFICATION_MUTED_PLATFORMS_KEY)
+  );
 
+  return {
+    enabled,
+    events: {
+      compatibilityChanged: readCompatibilityChangedEvent(
+        valueByKey.get(RELEASE_NOTIFICATION_EVENTS_KEY)
+      ),
+    },
+    mutedPlatformIgdbIds,
+  };
+}
+
+function readCompatibilityChangedEvent(eventsRaw: string | undefined): boolean {
   if (!eventsRaw) {
-    return {
-      enabled,
-      events: {
-        compatibilityChanged: true,
-      },
-    };
+    return true;
   }
 
   try {
     const parsed = JSON.parse(eventsRaw) as Record<string, unknown>;
-    return {
-      enabled,
-      events: {
-        compatibilityChanged: coercePreferenceBoolean(parsed['compatibilityChanged'], true),
-      },
-    };
+    return coercePreferenceBoolean(parsed['compatibilityChanged'], true);
   } catch {
-    return {
-      enabled,
-      events: {
-        compatibilityChanged: true,
-      },
-    };
+    return true;
+  }
+}
+
+// Malformed values fall back to "nothing muted" so a bad setting never silences
+// every platform.
+function parseMutedPlatformIgdbIds(raw: string | undefined): ReadonlySet<number> {
+  if (!raw) {
+    return new Set();
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return new Set();
+    }
+    return new Set(parsed.filter((value): value is number => Number.isInteger(value) && value > 0));
+  } catch {
+    return new Set();
   }
 }
 

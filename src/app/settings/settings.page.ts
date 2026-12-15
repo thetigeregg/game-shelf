@@ -124,6 +124,8 @@ import { DebugLogService } from '../core/services/debug-log.service';
 import { NativeLogger } from '../core/plugins/native-logger.plugin';
 import { isNativePlatform } from '../core/utils/native-platform.util';
 import {
+  COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY,
+  normalizeCompatMutedPlatformIds,
   NotificationService,
   RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY,
   RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY,
@@ -171,6 +173,11 @@ import {
   GameRowReleaseDateDisplayService,
   WISHLIST_RELEASE_DATE_DISPLAY_STORAGE_KEY,
 } from '../core/services/game-row-release-date-display.service';
+import {
+  COMPAT_INDICATOR_DISPLAY_STORAGE_KEY,
+  CompatIndicatorDisplayService,
+} from '../core/services/compat-indicator-display.service';
+import { COMPAT_TRACKED_PLATFORMS } from '../core/data/emulation-compat-platforms';
 import { addIcons } from 'ionicons';
 import {
   close,
@@ -189,6 +196,7 @@ import {
   heart,
   gameController,
   albums,
+  radioButtonOn,
 } from 'ionicons/icons';
 import { normalizeGamePriority } from '../core/utils/game-priority.util';
 import { normalizeGameCopies } from '../core/data/game-copies';
@@ -328,6 +336,11 @@ export class SettingsPage {
   pricePreference = 10;
   collectionReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
   wishlistReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
+  showCompatIndicator = true;
+  readonly compatTrackedPlatforms = COMPAT_TRACKED_PLATFORMS;
+  compatNotificationPlatformIds: number[] = COMPAT_TRACKED_PLATFORMS.map(
+    (platform) => platform.igdbId
+  );
   isPlatformOrderModalOpen = false;
   isPlatformOrderLoading = false;
   platformOrderItems: PlatformCustomizationItem[] = [];
@@ -386,6 +399,7 @@ export class SettingsPage {
   private readonly timePreferenceService = inject(TimePreferenceService);
   private readonly pricePreferenceService = inject(PricePreferenceService);
   private readonly gameRowReleaseDateDisplayService = inject(GameRowReleaseDateDisplayService);
+  private readonly compatIndicatorDisplayService = inject(CompatIndicatorDisplayService);
   private readonly preferenceStorage = inject(PreferenceStorageService);
 
   constructor() {
@@ -402,6 +416,8 @@ export class SettingsPage {
       this.gameRowReleaseDateDisplayService.getPreference('collection');
     this.wishlistReleaseDateDisplay =
       this.gameRowReleaseDateDisplayService.getPreference('wishlist');
+    this.showCompatIndicator = this.compatIndicatorDisplayService.isEnabled();
+    this.compatNotificationPlatformIds = this.readCompatNotificationPlatformIds();
     void this.refreshImageCacheUsage();
     addIcons({
       close,
@@ -420,6 +436,7 @@ export class SettingsPage {
       heart,
       gameController,
       albums,
+      radioButtonOn,
     });
   }
 
@@ -518,6 +535,31 @@ export class SettingsPage {
       WISHLIST_RELEASE_DATE_DISPLAY_STORAGE_KEY,
       this.wishlistReleaseDateDisplay
     );
+  }
+
+  onCompatIndicatorDisplayChange(enabled: boolean): void {
+    this.compatIndicatorDisplayService.setEnabled(enabled);
+    this.showCompatIndicator = this.compatIndicatorDisplayService.isEnabled();
+    this.queueSettingUpsert(COMPAT_INDICATOR_DISPLAY_STORAGE_KEY, String(this.showCompatIndicator));
+  }
+
+  /** The select lists platforms that notify; storage keeps the inverse (muted) list. */
+  onCompatNotificationPlatformsChange(value: unknown): void {
+    const selected = new Set(
+      Array.isArray(value) ? value.filter((id): id is number => typeof id === 'number') : []
+    );
+    const muted = this.compatTrackedPlatforms
+      .map((platform) => platform.igdbId)
+      .filter((igdbId) => !selected.has(igdbId));
+    this.notificationService.setCompatMutedPlatformIds(muted);
+    this.compatNotificationPlatformIds = this.readCompatNotificationPlatformIds();
+  }
+
+  private readCompatNotificationPlatformIds(): number[] {
+    const muted = new Set(this.notificationService.readCompatMutedPlatformIds());
+    return this.compatTrackedPlatforms
+      .map((platform) => platform.igdbId)
+      .filter((igdbId) => !muted.has(igdbId));
   }
 
   async showAttributions(): Promise<void> {
@@ -3498,6 +3540,24 @@ export class SettingsPage {
         }
 
         this.releaseNotificationEvents = this.notificationService.readReleaseEventPreferences();
+        this.queueSettingUpsert(row.key, normalizedValue);
+      }
+
+      if (row.key === COMPAT_INDICATOR_DISPLAY_STORAGE_KEY) {
+        const normalizedValue = String(this.compatIndicatorDisplayService.normalize(row.value));
+        this.compatIndicatorDisplayService.setEnabled(normalizedValue === 'true');
+        this.showCompatIndicator = this.compatIndicatorDisplayService.isEnabled();
+        this.queueSettingUpsert(row.key, normalizedValue);
+      }
+
+      if (row.key === COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY) {
+        const normalizedValue = JSON.stringify(normalizeCompatMutedPlatformIds(row.value));
+        try {
+          this.preferenceStorage.setItem(row.key, normalizedValue);
+        } catch {
+          // Ignore storage write failures.
+        }
+        this.compatNotificationPlatformIds = this.readCompatNotificationPlatformIds();
         this.queueSettingUpsert(row.key, normalizedValue);
       }
 

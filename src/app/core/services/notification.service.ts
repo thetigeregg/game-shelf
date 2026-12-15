@@ -19,6 +19,10 @@ import { DebugLogService } from './debug-log.service';
 
 export const RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY = 'game-shelf:notifications:release:enabled';
 export const RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY = 'game-shelf:notifications:release:events';
+// JSON array of platform IGDB ids whose compat-status pushes are muted. Stored as
+// a mute list so newly tracked platforms notify by default.
+export const COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY =
+  'game-shelf:notifications:compat:muted-platforms';
 const FCM_DEVICE_TOKEN_STORAGE_KEY = 'game-shelf:notifications:fcm-token';
 const GAME_TARGET_LIST_ROUTES = new Set(['/tabs/wishlist', '/tabs/collection']);
 
@@ -153,6 +157,27 @@ export class NotificationService {
         compatibilityChanged: true,
       };
     }
+  }
+
+  readCompatMutedPlatformIds(): number[] {
+    try {
+      return normalizeCompatMutedPlatformIds(
+        this.preferenceStorage.getItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY)
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  setCompatMutedPlatformIds(platformIds: readonly number[]): void {
+    const value = JSON.stringify(normalizeCompatMutedPlatformIds(JSON.stringify(platformIds)));
+    try {
+      this.preferenceStorage.setItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY, value);
+    } catch {
+      // Ignore storage write failures.
+    }
+
+    this.queueSettingUpsert(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY, value);
   }
 
   async requestPermissionAndRegister(): Promise<{ ok: boolean; message: string }> {
@@ -500,5 +525,23 @@ export class NotificationService {
       operation: 'upsert',
       payload: { key, value },
     });
+  }
+}
+
+/** Parses a stored mute list into sorted, unique, positive integer platform ids. */
+export function normalizeCompatMutedPlatformIds(raw: string | null | undefined): number[] {
+  if (!raw) {
+    return [];
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const ids = parsed.filter((value): value is number => Number.isInteger(value) && value > 0);
+    return [...new Set(ids)].sort((left, right) => left - right);
+  } catch {
+    return [];
   }
 }

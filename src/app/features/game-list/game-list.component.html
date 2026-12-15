@@ -116,7 +116,10 @@
               <p>{{ getGameReleaseDateLabel(game) }}</p>
               <p class="game-row-platform">
                 {{ getRowPlatformLabel(game, singlePlatform === true) }}
-                @if (listType === 'collection' && getCompatIndicatorColor(game); as compatColor) {
+                @if (
+                  listType === 'collection' && showCompatIndicator && getCompatIndicatorColor(game);
+                  as compatColor
+                ) {
                   <ion-icon
                     name="radio-button-on"
                     [color]="compatColor"

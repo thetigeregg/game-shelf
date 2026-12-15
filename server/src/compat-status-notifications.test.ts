@@ -27,6 +27,13 @@ class CompatNotificationPoolMock {
     });
   }
 
+  setMutedPlatforms(raw: string): void {
+    this.settingRows.push({
+      setting_key: 'game-shelf:notifications:compat:muted-platforms',
+      setting_value: raw,
+    });
+  }
+
   setTokens(tokens: string[]): void {
     this.tokenRows.length = 0;
     tokens.forEach((token) => {
@@ -308,6 +315,53 @@ void test('skips notification when disabled or no active tokens', async () => {
 
   assert.equal(sendCount, 0);
   assert.equal(pool.getLogCount(), 0);
+});
+
+async function sendForPlatform(
+  pool: CompatNotificationPoolMock,
+  platformIgdbId: number
+): Promise<number> {
+  let sendCount = 0;
+  await maybeSendCompatibilityStatusNotification(
+    pool as unknown as Pool,
+    {
+      igdbGameId: '100',
+      platformIgdbId,
+      title: 'Elden Ring',
+      platformDisplayName: 'PlayStation 2',
+      previousStatus: 'incomplete',
+      nextStatus: 'playable',
+    },
+    {
+      sendMulticast: () => {
+        sendCount += 1;
+        return Promise.resolve({ successCount: 1, failureCount: 0, invalidTokens: [] });
+      },
+    }
+  );
+  return sendCount;
+}
+
+void test('skips notification for a muted platform but sends for others', async () => {
+  const pool = new CompatNotificationPoolMock();
+  pool.setPreferences(true, true);
+  pool.setMutedPlatforms(JSON.stringify([8, 37]));
+  pool.setTokens(['token-a']);
+
+  assert.equal(await sendForPlatform(pool, 8), 0);
+  assert.equal(pool.getLogCount(), 0);
+  assert.equal(await sendForPlatform(pool, 21), 1);
+});
+
+void test('treats malformed muted-platform values as nothing muted', async () => {
+  for (const raw of ['not json', '{"8":true}', '["8", -1, 1.5]']) {
+    const pool = new CompatNotificationPoolMock();
+    pool.setPreferences(true, true);
+    pool.setMutedPlatforms(raw);
+    pool.setTokens(['token-a']);
+
+    assert.equal(await sendForPlatform(pool, 8), 1, raw);
+  }
 });
 
 void test('dedupes repeated calls for the same transition on the same day', async () => {

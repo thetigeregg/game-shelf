@@ -273,6 +273,22 @@ describe('NotificationService', () => {
     });
   });
 
+  it('reads compat muted platforms, dropping malformed values', () => {
+    expect(service.readCompatMutedPlatformIds()).toEqual([]);
+
+    preferenceStorage.setItem(
+      'game-shelf:notifications:compat:muted-platforms',
+      JSON.stringify([37, 8, 8, '5', -1, 2.5])
+    );
+    expect(service.readCompatMutedPlatformIds()).toEqual([8, 37]);
+
+    preferenceStorage.setItem('game-shelf:notifications:compat:muted-platforms', '{bad-json');
+    expect(service.readCompatMutedPlatformIds()).toEqual([]);
+
+    preferenceStorage.setItem('game-shelf:notifications:compat:muted-platforms', '{"8":true}');
+    expect(service.readCompatMutedPlatformIds()).toEqual([]);
+  });
+
   it('persists disabled state when enable flow fails', async () => {
     vi.spyOn(service, 'requestPermissionAndRegister').mockResolvedValue({
       ok: false,
@@ -810,6 +826,25 @@ describe('NotificationService', () => {
         payload: {
           key: 'game-shelf:notifications:release:enabled',
           value: 'true',
+        },
+      })
+    );
+  });
+
+  it('stores and enqueues normalized compat muted platforms', () => {
+    const enqueueOperation = vi.fn();
+    const serviceWithOutbox = createService({ enqueueOperation });
+
+    serviceWithOutbox.setCompatMutedPlatformIds([21, 5, 21]);
+
+    expect(serviceWithOutbox.readCompatMutedPlatformIds()).toEqual([5, 21]);
+    expect(enqueueOperation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityType: 'setting',
+        operation: 'upsert',
+        payload: {
+          key: 'game-shelf:notifications:compat:muted-platforms',
+          value: '[5,21]',
         },
       })
     );

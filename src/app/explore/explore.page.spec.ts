@@ -2302,7 +2302,7 @@ describe('ExplorePage explore modes UX', () => {
 
     page.selectedTarget = 'BACKLOG';
     const unfiltered = [{ igdbGameId: '100' }];
-    expect(page.filterAlreadyInLibrarySimilarItems(unfiltered as never)).toBe(unfiltered);
+    expect(page.filterAlreadyInLibrarySimilarItems(unfiltered)).toBe(unfiltered);
 
     const beforeOwnedSize = page.libraryOwnedGameIds.size;
     page.markGameIdAsOwned('   ');

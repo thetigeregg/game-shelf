@@ -4629,3 +4629,7 @@
 ## v1.123.6 - 2026-12-15
 
 - 5ca0d167 chore(deps): upgrade Capacitor plugins to v9 and firebase 13 (#787)
+
+## v1.124.0 - 2026-12-15
+
+- 2b52b085 feat(settings): per-platform compat dot and compat alerts (#788)

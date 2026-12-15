@@ -19,6 +19,8 @@ const config: CapacitorConfig = {
     },
     CapacitorSQLite: {
       iosDatabaseLocation: 'Library/CapacitorDatabase',
+      // sqlite 9 no longer excludes this folder from iCloud backups by default.
+      iosExcludeFromBackup: true,
       iosIsEncryption: false,
     },
     FirebaseMessaging: {

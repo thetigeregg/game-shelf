@@ -308,9 +308,7 @@ export function parseFilters(
         ? parsed.publishers.filter((value) => typeof value === 'string')
         : [],
       gameTypes: Array.isArray(parsed.gameTypes)
-        ? parsed.gameTypes.filter((value) =>
-            VALID_GAME_TYPES.includes(value as NonNullable<GameCatalogResult['gameType']>)
-          )
+        ? parsed.gameTypes.filter((value) => VALID_GAME_TYPES.includes(value))
         : [],
       genres: Array.isArray(parsed.genres)
         ? parsed.genres.filter((value) => typeof value === 'string')
@@ -351,9 +349,7 @@ export function parseFilters(
         ? parsed.excludedTags.filter((value) => typeof value === 'string' && value !== '__none__')
         : [],
       excludedGameTypes: Array.isArray(parsed.excludedGameTypes)
-        ? parsed.excludedGameTypes.filter((value) =>
-            VALID_GAME_TYPES.includes(value as NonNullable<GameCatalogResult['gameType']>)
-          )
+        ? parsed.excludedGameTypes.filter((value) => VALID_GAME_TYPES.includes(value))
         : [],
       excludedCompatibility: normalizeCompatibilityFilterList(parsed.excludedCompatibility),
       ratings: Array.isArray(parsed.ratings)

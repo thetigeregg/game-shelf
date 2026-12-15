@@ -63,7 +63,6 @@ vi.mock('ionicons/icons', () => ({
   heart: {},
   gameController: {},
   albums: {},
-  radioButtonOn: {},
 }));
 
 const { nativeExportLogsSpy, nativeClearLogsSpy } = vi.hoisted(() => ({
@@ -120,7 +119,7 @@ import {
   WISHLIST_RELEASE_DATE_DISPLAY_STORAGE_KEY,
 } from '../core/services/game-row-release-date-display.service';
 import {
-  COMPAT_INDICATOR_DISPLAY_STORAGE_KEY,
+  COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY,
   CompatIndicatorDisplayService,
 } from '../core/services/compat-indicator-display.service';
 import { COMPAT_TRACKED_PLATFORMS } from '../core/data/emulation-compat-platforms';
@@ -1107,18 +1106,21 @@ describe('SettingsPage CSV review fields', () => {
     });
   });
 
-  it('toggles the compatibility status dot and queues the setting', () => {
+  it('toggles the compatibility status dot per platform and queues the hidden list', () => {
     const page = createPage();
-    expect(page.showCompatIndicator).toBe(true);
+    expect(page.compatIndicatorHiddenPlatformIds.size).toBe(0);
 
-    page.onCompatIndicatorDisplayChange(false);
+    page.onCompatIndicatorPlatformToggle(37, false);
+    page.onCompatIndicatorPlatformToggle(8, false);
+    page.onCompatIndicatorPlatformToggle(37, true);
 
-    expect(page.showCompatIndicator).toBe(false);
-    expect(TestBed.inject(CompatIndicatorDisplayService).isEnabled()).toBe(false);
-    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
+    expect([...page.compatIndicatorHiddenPlatformIds]).toEqual([8]);
+    expect(TestBed.inject(CompatIndicatorDisplayService).isShownForPlatform(8)).toBe(false);
+    expect(TestBed.inject(CompatIndicatorDisplayService).isShownForPlatform(37)).toBe(true);
+    expect(outboxWriterMock.enqueueOperation).toHaveBeenLastCalledWith({
       entityType: 'setting',
       operation: 'upsert',
-      payload: { key: COMPAT_INDICATOR_DISPLAY_STORAGE_KEY, value: 'false' },
+      payload: { key: COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, value: '[8]' },
     });
   });
 
@@ -1147,7 +1149,7 @@ describe('SettingsPage CSV review fields', () => {
     const page = createPage();
 
     await page['applyImportedSettings']([
-      { kind: 'setting', key: COMPAT_INDICATOR_DISPLAY_STORAGE_KEY, value: 'no' },
+      { kind: 'setting', key: COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, value: '[9, "x"]' },
       {
         kind: 'setting',
         key: COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY,
@@ -1155,13 +1157,13 @@ describe('SettingsPage CSV review fields', () => {
       },
     ]);
 
-    expect(page.showCompatIndicator).toBe(false);
+    expect([...page.compatIndicatorHiddenPlatformIds]).toEqual([9]);
     expect(localStorage.getItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY)).toBe('[21]');
     expect(page.compatNotificationPlatformIds).not.toContain(21);
     expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
       entityType: 'setting',
       operation: 'upsert',
-      payload: { key: COMPAT_INDICATOR_DISPLAY_STORAGE_KEY, value: 'false' },
+      payload: { key: COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, value: '[9]' },
     });
     expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
       entityType: 'setting',

@@ -20,3 +20,24 @@ const COMPAT_TRACKED_PLATFORM_IGDB_IDS: ReadonlySet<number> = new Set(
 export function isCompatTrackedPlatform(platformIgdbId: number | null | undefined): boolean {
   return typeof platformIgdbId === 'number' && COMPAT_TRACKED_PLATFORM_IGDB_IDS.has(platformIgdbId);
 }
+
+/**
+ * Parses a stored JSON list of platform IGDB ids into sorted, unique, positive
+ * integers. Malformed input yields an empty list.
+ */
+export function parsePlatformIdList(raw: string | null | undefined): number[] {
+  if (!raw) {
+    return [];
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const ids = parsed.filter((value): value is number => Number.isInteger(value) && value > 0);
+    return [...new Set(ids)].sort((left, right) => left - right);
+  } catch {
+    return [];
+  }
+}

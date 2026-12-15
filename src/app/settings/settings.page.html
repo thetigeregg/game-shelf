@@ -67,16 +67,26 @@
           }
         </ion-select>
       </ion-item>
+    </ion-list>
 
-      <ion-item>
-        <ion-icon slot="start" name="radio-button-on" color="primary"></ion-icon>
+    <ion-list lines="full">
+      <ion-list-header>
         <ion-label>Compatibility Status Dot</ion-label>
-        <ion-toggle
-          slot="end"
-          [checked]="showCompatIndicator"
-          (ionChange)="onCompatIndicatorDisplayChange($any($event).detail.checked)"
-        ></ion-toggle>
-      </ion-item>
+      </ion-list-header>
+
+      @for (platform of compatTrackedPlatforms; track platform.igdbId) {
+        <ion-item>
+          <ion-label>{{ platform.name }}</ion-label>
+          <ion-toggle
+            slot="end"
+            [attr.aria-label]="'Show compatibility status dot for ' + platform.name"
+            [checked]="!compatIndicatorHiddenPlatformIds.has(platform.igdbId)"
+            (ionChange)="
+              onCompatIndicatorPlatformToggle(platform.igdbId, $any($event).detail.checked)
+            "
+          ></ion-toggle>
+        </ion-item>
+      }
     </ion-list>
 
     <ion-list lines="full">

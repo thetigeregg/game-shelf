@@ -16,6 +16,7 @@ import {
 } from '../utils/open-game-query-params';
 import { PreferenceStorageService } from '../storage/preference-storage.service';
 import { DebugLogService } from './debug-log.service';
+import { parsePlatformIdList } from '../data/emulation-compat-platforms';
 
 export const RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY = 'game-shelf:notifications:release:enabled';
 export const RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY = 'game-shelf:notifications:release:events';
@@ -161,7 +162,7 @@ export class NotificationService {
 
   readCompatMutedPlatformIds(): number[] {
     try {
-      return normalizeCompatMutedPlatformIds(
+      return parsePlatformIdList(
         this.preferenceStorage.getItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY)
       );
     } catch {
@@ -170,7 +171,7 @@ export class NotificationService {
   }
 
   setCompatMutedPlatformIds(platformIds: readonly number[]): void {
-    const value = JSON.stringify(normalizeCompatMutedPlatformIds(JSON.stringify(platformIds)));
+    const value = JSON.stringify(parsePlatformIdList(JSON.stringify(platformIds)));
     try {
       this.preferenceStorage.setItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY, value);
     } catch {
@@ -525,23 +526,5 @@ export class NotificationService {
       operation: 'upsert',
       payload: { key, value },
     });
-  }
-}
-
-/** Parses a stored mute list into sorted, unique, positive integer platform ids. */
-export function normalizeCompatMutedPlatformIds(raw: string | null | undefined): number[] {
-  if (!raw) {
-    return [];
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    const ids = parsed.filter((value): value is number => Number.isInteger(value) && value > 0);
-    return [...new Set(ids)].sort((left, right) => left - right);
-  } catch {
-    return [];
   }
 }

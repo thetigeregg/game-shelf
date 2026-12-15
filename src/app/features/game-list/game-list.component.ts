@@ -446,7 +446,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private lastCopyLocationOptionsKey: string | null = null;
   groupedView$: Observable<GroupedGamesView> = of({ grouped: false, sections: [], totalCount: 0 });
   rowReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
-  showCompatIndicator = true;
+  private hiddenCompatIndicatorPlatformIds: ReadonlySet<number> = new Set();
   isGameDetailModalOpen = false;
   isGameDetailFabVisible = false;
   isGameDetailFabEntered = false;
@@ -5656,6 +5656,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   getCompatIndicatorColor(game: GameEntry): string | null {
+    if (this.hiddenCompatIndicatorPlatformIds.has(game.platformIgdbId)) {
+      return null;
+    }
+
     if (game.compatStatus === 'perfect') {
       return 'compat-perfect';
     }
@@ -6942,10 +6946,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
         this.changeDetectorRef.markForCheck();
       });
 
-    this.compatIndicatorDisplayService.enabled$
-      .pipe(distinctUntilChanged(), takeUntilDestroyed())
-      .subscribe((enabled) => {
-        this.showCompatIndicator = enabled;
+    this.compatIndicatorDisplayService.hiddenPlatformIds$
+      .pipe(takeUntilDestroyed())
+      .subscribe((hiddenPlatformIds) => {
+        this.hiddenCompatIndicatorPlatformIds = hiddenPlatformIds;
         this.changeDetectorRef.markForCheck();
       });
 

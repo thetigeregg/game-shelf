@@ -1,4 +1,4 @@
-import { isCompatTrackedPlatform } from './emulation-compat-platforms';
+import { isCompatTrackedPlatform, parsePlatformIdList } from './emulation-compat-platforms';
 
 describe('isCompatTrackedPlatform', () => {
   it('returns true for platforms with compatibility tracking', () => {
@@ -15,5 +15,18 @@ describe('isCompatTrackedPlatform', () => {
   it('returns false for null, undefined, or non-numeric input', () => {
     expect(isCompatTrackedPlatform(null)).toBe(false);
     expect(isCompatTrackedPlatform(undefined)).toBe(false);
+  });
+});
+
+describe('parsePlatformIdList', () => {
+  it('returns sorted unique positive integer ids', () => {
+    expect(parsePlatformIdList(JSON.stringify([37, 8, 8, '5', -1, 2.5, 0]))).toEqual([8, 37]);
+  });
+
+  it('returns an empty list for missing or malformed input', () => {
+    expect(parsePlatformIdList(null)).toEqual([]);
+    expect(parsePlatformIdList('')).toEqual([]);
+    expect(parsePlatformIdList('{bad')).toEqual([]);
+    expect(parsePlatformIdList('{"8":true}')).toEqual([]);
   });
 });

@@ -125,7 +125,6 @@ import { NativeLogger } from '../core/plugins/native-logger.plugin';
 import { isNativePlatform } from '../core/utils/native-platform.util';
 import {
   COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY,
-  normalizeCompatMutedPlatformIds,
   NotificationService,
   RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY,
   RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY,
@@ -174,10 +173,13 @@ import {
   WISHLIST_RELEASE_DATE_DISPLAY_STORAGE_KEY,
 } from '../core/services/game-row-release-date-display.service';
 import {
-  COMPAT_INDICATOR_DISPLAY_STORAGE_KEY,
+  COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY,
   CompatIndicatorDisplayService,
 } from '../core/services/compat-indicator-display.service';
-import { COMPAT_TRACKED_PLATFORMS } from '../core/data/emulation-compat-platforms';
+import {
+  COMPAT_TRACKED_PLATFORMS,
+  parsePlatformIdList,
+} from '../core/data/emulation-compat-platforms';
 import { addIcons } from 'ionicons';
 import {
   close,
@@ -196,7 +198,6 @@ import {
   heart,
   gameController,
   albums,
-  radioButtonOn,
 } from 'ionicons/icons';
 import { normalizeGamePriority } from '../core/utils/game-priority.util';
 import { normalizeGameCopies } from '../core/data/game-copies';
@@ -336,7 +337,7 @@ export class SettingsPage {
   pricePreference = 10;
   collectionReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
   wishlistReleaseDateDisplay: GameRowReleaseDateDisplay = 'year';
-  showCompatIndicator = true;
+  compatIndicatorHiddenPlatformIds: ReadonlySet<number> = new Set();
   readonly compatTrackedPlatforms = COMPAT_TRACKED_PLATFORMS;
   compatNotificationPlatformIds: number[] = COMPAT_TRACKED_PLATFORMS.map(
     (platform) => platform.igdbId
@@ -416,7 +417,9 @@ export class SettingsPage {
       this.gameRowReleaseDateDisplayService.getPreference('collection');
     this.wishlistReleaseDateDisplay =
       this.gameRowReleaseDateDisplayService.getPreference('wishlist');
-    this.showCompatIndicator = this.compatIndicatorDisplayService.isEnabled();
+    this.compatIndicatorHiddenPlatformIds = new Set(
+      this.compatIndicatorDisplayService.getHiddenPlatformIds()
+    );
     this.compatNotificationPlatformIds = this.readCompatNotificationPlatformIds();
     void this.refreshImageCacheUsage();
     addIcons({
@@ -436,7 +439,6 @@ export class SettingsPage {
       heart,
       gameController,
       albums,
-      radioButtonOn,
     });
   }
 
@@ -537,10 +539,11 @@ export class SettingsPage {
     );
   }
 
-  onCompatIndicatorDisplayChange(enabled: boolean): void {
-    this.compatIndicatorDisplayService.setEnabled(enabled);
-    this.showCompatIndicator = this.compatIndicatorDisplayService.isEnabled();
-    this.queueSettingUpsert(COMPAT_INDICATOR_DISPLAY_STORAGE_KEY, String(this.showCompatIndicator));
+  onCompatIndicatorPlatformToggle(platformIgdbId: number, shown: boolean): void {
+    this.compatIndicatorDisplayService.setShownForPlatform(platformIgdbId, shown);
+    const hidden = this.compatIndicatorDisplayService.getHiddenPlatformIds();
+    this.compatIndicatorHiddenPlatformIds = new Set(hidden);
+    this.queueSettingUpsert(COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, JSON.stringify(hidden));
   }
 
   /** The select lists platforms that notify; storage keeps the inverse (muted) list. */
@@ -3543,15 +3546,15 @@ export class SettingsPage {
         this.queueSettingUpsert(row.key, normalizedValue);
       }
 
-      if (row.key === COMPAT_INDICATOR_DISPLAY_STORAGE_KEY) {
-        const normalizedValue = String(this.compatIndicatorDisplayService.normalize(row.value));
-        this.compatIndicatorDisplayService.setEnabled(normalizedValue === 'true');
-        this.showCompatIndicator = this.compatIndicatorDisplayService.isEnabled();
-        this.queueSettingUpsert(row.key, normalizedValue);
+      if (row.key === COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY) {
+        const hidden = parsePlatformIdList(row.value);
+        this.compatIndicatorDisplayService.setHiddenPlatformIds(hidden);
+        this.compatIndicatorHiddenPlatformIds = new Set(hidden);
+        this.queueSettingUpsert(row.key, JSON.stringify(hidden));
       }
 
       if (row.key === COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY) {
-        const normalizedValue = JSON.stringify(normalizeCompatMutedPlatformIds(row.value));
+        const normalizedValue = JSON.stringify(parsePlatformIdList(row.value));
         try {
           this.preferenceStorage.setItem(row.key, normalizedValue);
         } catch {

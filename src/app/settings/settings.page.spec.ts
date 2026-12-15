@@ -63,6 +63,8 @@ vi.mock('ionicons/icons', () => ({
   heart: {},
   gameController: {},
   albums: {},
+  notifications: {},
+  radioButtonOn: {},
 }));
 
 const { nativeExportLogsSpy, nativeClearLogsSpy } = vi.hoisted(() => ({
@@ -1106,43 +1108,38 @@ describe('SettingsPage CSV review fields', () => {
     });
   });
 
-  it('toggles the compatibility status dot per platform and queues the hidden list', () => {
+  it('stores deselected compatibility dot platforms as hidden and queues the list', () => {
     const page = createPage();
-    expect(page.compatIndicatorHiddenPlatformIds.size).toBe(0);
+    const allIds = COMPAT_TRACKED_PLATFORMS.map((platform) => platform.igdbId);
+    expect(page.compatIndicatorPlatformIds).toEqual(allIds);
 
-    page.onCompatIndicatorPlatformToggle(37, false);
-    page.onCompatIndicatorPlatformToggle(8, false);
-    page.onCompatIndicatorPlatformToggle(37, true);
+    page.onCompatIndicatorPlatformsChange(allIds.filter((id) => id !== 8 && id !== 37));
 
-    expect([...page.compatIndicatorHiddenPlatformIds]).toEqual([8]);
+    expect(page.compatIndicatorPlatformIds).toEqual(allIds.filter((id) => id !== 8 && id !== 37));
     expect(TestBed.inject(CompatIndicatorDisplayService).isShownForPlatform(8)).toBe(false);
-    expect(TestBed.inject(CompatIndicatorDisplayService).isShownForPlatform(37)).toBe(true);
     expect(outboxWriterMock.enqueueOperation).toHaveBeenLastCalledWith({
       entityType: 'setting',
       operation: 'upsert',
-      payload: { key: COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, value: '[8]' },
+      payload: { key: COMPAT_INDICATOR_HIDDEN_PLATFORMS_STORAGE_KEY, value: '[8,37]' },
     });
+
+    page.onCompatIndicatorPlatformsChange(null);
+    expect(page.compatIndicatorPlatformIds).toEqual([]);
   });
 
-  it('stores deselected compatibility notification platforms as muted', () => {
-    const page = createPage();
-    const allIds = COMPAT_TRACKED_PLATFORMS.map((platform) => platform.igdbId);
-    expect(page.compatNotificationPlatformIds).toEqual(allIds);
-
-    page.onCompatNotificationPlatformsChange(allIds.filter((id) => id !== 8 && id !== 37));
-
-    expect(localStorage.getItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY)).toBe('[8,37]');
-    expect(page.compatNotificationPlatformIds).toEqual(
-      allIds.filter((id) => id !== 8 && id !== 37)
+  it('links to the notifications page only when push is supported', () => {
+    const template = readFileSync(
+      resolve(process.cwd(), 'src/app/settings/settings.page.html'),
+      'utf8'
     );
-    expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
-      entityType: 'setting',
-      operation: 'upsert',
-      payload: { key: COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY, value: '[8,37]' },
-    });
+    expect(template).toMatch(
+      /@if \(pushNotificationsSupported\) \{\s*<ion-item button detail="true" \(click\)="openNotificationSettings\(\)">/
+    );
 
-    page.onCompatNotificationPlatformsChange(null);
-    expect(page.compatNotificationPlatformIds).toEqual([]);
+    const navigateSpy = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+    const page = createPage();
+    page.openNotificationSettings();
+    expect(navigateSpy).toHaveBeenCalledWith('/settings/notifications');
   });
 
   it('applies and queues imported compatibility display and muted platform settings', async () => {
@@ -1157,9 +1154,8 @@ describe('SettingsPage CSV review fields', () => {
       },
     ]);
 
-    expect([...page.compatIndicatorHiddenPlatformIds]).toEqual([9]);
+    expect(page.compatIndicatorPlatformIds).not.toContain(9);
     expect(localStorage.getItem(COMPAT_NOTIFICATION_MUTED_PLATFORMS_STORAGE_KEY)).toBe('[21]');
-    expect(page.compatNotificationPlatformIds).not.toContain(21);
     expect(outboxWriterMock.enqueueOperation).toHaveBeenCalledWith({
       entityType: 'setting',
       operation: 'upsert',
@@ -1668,7 +1664,6 @@ describe('SettingsPage CSV review fields', () => {
     expect(unregisterSpy).toHaveBeenCalledOnce();
     expect(setEnabledSpy).not.toHaveBeenCalledWith(false);
     expect(localStorage.getItem(RELEASE_NOTIFICATIONS_ENABLED_STORAGE_KEY)).toBe('true');
-    expect(page.releaseNotificationsEnabled).toBe(true);
   });
 
   it('normalizes imported release notification events before applying and syncing', async () => {
@@ -1688,7 +1683,7 @@ describe('SettingsPage CSV review fields', () => {
       },
     ]);
 
-    expect(page.releaseNotificationEvents).toEqual({
+    expect(page['notificationService'].readReleaseEventPreferences()).toEqual({
       set: false,
       changed: true,
       removed: true,
@@ -1727,7 +1722,7 @@ describe('SettingsPage CSV review fields', () => {
       },
     ]);
 
-    expect(page.releaseNotificationEvents).toEqual({
+    expect(page['notificationService'].readReleaseEventPreferences()).toEqual({
       set: false,
       changed: false,
       removed: false,
@@ -1738,44 +1733,6 @@ describe('SettingsPage CSV review fields', () => {
     expect(localStorage.getItem(RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY)).toBe(
       '{"set":false,"changed":false,"removed":false,"day":false,"sale":false,"compatibilityChanged":true}'
     );
-  });
-
-  it('keeps release notifications disabled when disable succeeds', async () => {
-    const page = createPage();
-    const notificationService = page['notificationService'];
-    const disableSpy = vi
-      .spyOn(notificationService, 'disableReleaseNotifications')
-      .mockResolvedValue({
-        ok: true,
-        message: 'disabled',
-      });
-    const setEnabledSpy = vi.spyOn(notificationService, 'setReleaseNotificationsEnabled');
-    page.releaseNotificationsEnabled = true;
-
-    await page.onReleaseNotificationsEnabledChange(false);
-
-    expect(disableSpy).toHaveBeenCalledOnce();
-    expect(page.releaseNotificationsEnabled).toBe(false);
-    expect(setEnabledSpy).not.toHaveBeenCalled();
-  });
-
-  it('rolls release notifications toggle back when disable fails', async () => {
-    const page = createPage();
-    const notificationService = page['notificationService'];
-    const disableSpy = vi
-      .spyOn(notificationService, 'disableReleaseNotifications')
-      .mockResolvedValue({
-        ok: false,
-        message: 'failed',
-      });
-    const setEnabledSpy = vi.spyOn(notificationService, 'setReleaseNotificationsEnabled');
-    page.releaseNotificationsEnabled = true;
-
-    await page.onReleaseNotificationsEnabledChange(false);
-
-    expect(disableSpy).toHaveBeenCalledOnce();
-    expect(page.releaseNotificationsEnabled).toBe(true);
-    expect(setEnabledSpy).not.toHaveBeenCalled();
   });
 
   it('exportDebugLogs flushes JS logs and shares JS-only content on web', async () => {

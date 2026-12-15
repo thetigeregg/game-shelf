@@ -160,6 +160,17 @@ export class NotificationService {
     }
   }
 
+  setReleaseEventPreferences(preferences: ReleaseNotificationEventsPreference): void {
+    const value = JSON.stringify(preferences);
+    try {
+      this.preferenceStorage.setItem(RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY, value);
+    } catch {
+      // Ignore storage write failures.
+    }
+
+    this.queueSettingUpsert(RELEASE_NOTIFICATION_EVENTS_STORAGE_KEY, value);
+  }
+
   readCompatMutedPlatformIds(): number[] {
     try {
       return parsePlatformIdList(

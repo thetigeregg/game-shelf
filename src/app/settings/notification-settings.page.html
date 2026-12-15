@@ -1,0 +1,92 @@
+<ion-header [translucent]="true">
+  <ion-toolbar>
+    <ion-buttons slot="start" [collapse]="true">
+      <ion-back-button defaultHref="/settings"></ion-back-button>
+    </ion-buttons>
+    <ion-title>Notifications</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content [fullscreen]="true">
+  <ion-list lines="full">
+    <ion-item>
+      <ion-label>Release Notifications</ion-label>
+      <ion-toggle
+        slot="end"
+        [checked]="releaseNotificationsEnabled"
+        (ionChange)="onReleaseNotificationsEnabledChange($any($event).detail.checked)"
+      ></ion-toggle>
+    </ion-item>
+    <ion-item>
+      <ion-label>Date Set</ion-label>
+      <ion-toggle
+        slot="end"
+        [checked]="releaseNotificationsEnabled && releaseNotificationEvents.set"
+        [disabled]="!releaseNotificationsEnabled"
+        (ionChange)="onReleaseEventToggleChange('set', $any($event).detail.checked)"
+      ></ion-toggle>
+    </ion-item>
+    <ion-item>
+      <ion-label>Date Changed</ion-label>
+      <ion-toggle
+        slot="end"
+        [checked]="releaseNotificationsEnabled && releaseNotificationEvents.changed"
+        [disabled]="!releaseNotificationsEnabled"
+        (ionChange)="onReleaseEventToggleChange('changed', $any($event).detail.checked)"
+      ></ion-toggle>
+    </ion-item>
+    <ion-item>
+      <ion-label>Date Removed</ion-label>
+      <ion-toggle
+        slot="end"
+        [checked]="releaseNotificationsEnabled && releaseNotificationEvents.removed"
+        [disabled]="!releaseNotificationsEnabled"
+        (ionChange)="onReleaseEventToggleChange('removed', $any($event).detail.checked)"
+      ></ion-toggle>
+    </ion-item>
+    <ion-item>
+      <ion-label>Release Day</ion-label>
+      <ion-toggle
+        slot="end"
+        [checked]="releaseNotificationsEnabled && releaseNotificationEvents.day"
+        [disabled]="!releaseNotificationsEnabled"
+        (ionChange)="onReleaseEventToggleChange('day', $any($event).detail.checked)"
+      ></ion-toggle>
+    </ion-item>
+    <ion-item>
+      <ion-label>Sale Alerts</ion-label>
+      <ion-toggle
+        slot="end"
+        [checked]="releaseNotificationsEnabled && releaseNotificationEvents.sale"
+        [disabled]="!releaseNotificationsEnabled"
+        (ionChange)="onReleaseEventToggleChange('sale', $any($event).detail.checked)"
+      ></ion-toggle>
+    </ion-item>
+    <ion-item>
+      <ion-label>Compatibility Status Changed</ion-label>
+      <ion-toggle
+        slot="end"
+        [checked]="releaseNotificationsEnabled && releaseNotificationEvents.compatibilityChanged"
+        [disabled]="!releaseNotificationsEnabled"
+        (ionChange)="
+          onReleaseEventToggleChange('compatibilityChanged', $any($event).detail.checked)
+        "
+      ></ion-toggle>
+    </ion-item>
+    <ion-item>
+      <ion-select
+        label="Compatibility Platforms"
+        interface="alert"
+        [multiple]="true"
+        placeholder="None"
+        [value]="compatNotificationPlatformIds"
+        [disabled]="!releaseNotificationsEnabled || !releaseNotificationEvents.compatibilityChanged"
+        (ionChange)="onCompatNotificationPlatformsChange($any($event).detail.value)"
+      >
+        @for (platform of compatTrackedPlatforms; track platform.igdbId) {
+          <ion-select-option [value]="platform.igdbId">{{ platform.name }}</ion-select-option>
+        }
+      </ion-select>
+    </ion-item>
+  </ion-list>
+</ion-content>

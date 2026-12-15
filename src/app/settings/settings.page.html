@@ -67,26 +67,22 @@
           }
         </ion-select>
       </ion-item>
-    </ion-list>
 
-    <ion-list lines="full">
-      <ion-list-header>
-        <ion-label>Compatibility Status Dot</ion-label>
-      </ion-list-header>
-
-      @for (platform of compatTrackedPlatforms; track platform.igdbId) {
-        <ion-item>
-          <ion-label>{{ platform.name }}</ion-label>
-          <ion-toggle
-            slot="end"
-            [attr.aria-label]="'Show compatibility status dot for ' + platform.name"
-            [checked]="!compatIndicatorHiddenPlatformIds.has(platform.igdbId)"
-            (ionChange)="
-              onCompatIndicatorPlatformToggle(platform.igdbId, $any($event).detail.checked)
-            "
-          ></ion-toggle>
-        </ion-item>
-      }
+      <ion-item>
+        <ion-icon slot="start" name="radio-button-on" color="primary"></ion-icon>
+        <ion-select
+          label="Compatibility Status Dot"
+          interface="alert"
+          [multiple]="true"
+          placeholder="None"
+          [value]="compatIndicatorPlatformIds"
+          (ionChange)="onCompatIndicatorPlatformsChange($any($event).detail.value)"
+        >
+          @for (platform of compatTrackedPlatforms; track platform.igdbId) {
+            <ion-select-option [value]="platform.igdbId">{{ platform.name }}</ion-select-option>
+          }
+        </ion-select>
+      </ion-item>
     </ion-list>
 
     <ion-list lines="full">
@@ -128,103 +124,17 @@
         <ion-icon slot="start" color="primary" name="albums"></ion-icon>
         <ion-label>Copies</ion-label>
       </ion-item>
+      @if (pushNotificationsSupported) {
+        <ion-item button detail="true" (click)="openNotificationSettings()">
+          <ion-icon slot="start" color="primary" name="notifications"></ion-icon>
+          <ion-label>Notifications</ion-label>
+        </ion-item>
+      }
       <ion-item button detail="true" (click)="openIgnoredRecommendations()">
         <ion-icon slot="start" color="primary" name="eye-off"></ion-icon>
         <ion-label>Ignored Recommendations</ion-label>
       </ion-item>
     </ion-list>
-
-    @if (pushNotificationsSupported) {
-      <ion-list lines="full">
-        <ion-list-header>
-          <ion-label>Notifications</ion-label>
-        </ion-list-header>
-
-        <ion-item>
-          <ion-label>Release Notifications</ion-label>
-          <ion-toggle
-            slot="end"
-            [checked]="releaseNotificationsEnabled"
-            (ionChange)="onReleaseNotificationsEnabledChange($any($event).detail.checked)"
-          ></ion-toggle>
-        </ion-item>
-        <ion-item>
-          <ion-label>Date Set</ion-label>
-          <ion-toggle
-            slot="end"
-            [checked]="releaseNotificationsEnabled && releaseNotificationEvents.set"
-            [disabled]="!releaseNotificationsEnabled"
-            (ionChange)="onReleaseEventToggleChange('set', $any($event).detail.checked)"
-          ></ion-toggle>
-        </ion-item>
-        <ion-item>
-          <ion-label>Date Changed</ion-label>
-          <ion-toggle
-            slot="end"
-            [checked]="releaseNotificationsEnabled && releaseNotificationEvents.changed"
-            [disabled]="!releaseNotificationsEnabled"
-            (ionChange)="onReleaseEventToggleChange('changed', $any($event).detail.checked)"
-          ></ion-toggle>
-        </ion-item>
-        <ion-item>
-          <ion-label>Date Removed</ion-label>
-          <ion-toggle
-            slot="end"
-            [checked]="releaseNotificationsEnabled && releaseNotificationEvents.removed"
-            [disabled]="!releaseNotificationsEnabled"
-            (ionChange)="onReleaseEventToggleChange('removed', $any($event).detail.checked)"
-          ></ion-toggle>
-        </ion-item>
-        <ion-item>
-          <ion-label>Release Day</ion-label>
-          <ion-toggle
-            slot="end"
-            [checked]="releaseNotificationsEnabled && releaseNotificationEvents.day"
-            [disabled]="!releaseNotificationsEnabled"
-            (ionChange)="onReleaseEventToggleChange('day', $any($event).detail.checked)"
-          ></ion-toggle>
-        </ion-item>
-        <ion-item>
-          <ion-label>Sale Alerts</ion-label>
-          <ion-toggle
-            slot="end"
-            [checked]="releaseNotificationsEnabled && releaseNotificationEvents.sale"
-            [disabled]="!releaseNotificationsEnabled"
-            (ionChange)="onReleaseEventToggleChange('sale', $any($event).detail.checked)"
-          ></ion-toggle>
-        </ion-item>
-        <ion-item>
-          <ion-label>Compatibility Status Changed</ion-label>
-          <ion-toggle
-            slot="end"
-            [checked]="
-              releaseNotificationsEnabled && releaseNotificationEvents.compatibilityChanged
-            "
-            [disabled]="!releaseNotificationsEnabled"
-            (ionChange)="
-              onReleaseEventToggleChange('compatibilityChanged', $any($event).detail.checked)
-            "
-          ></ion-toggle>
-        </ion-item>
-        <ion-item>
-          <ion-select
-            label="Compatibility Platforms"
-            interface="alert"
-            [multiple]="true"
-            placeholder="None"
-            [value]="compatNotificationPlatformIds"
-            [disabled]="
-              !releaseNotificationsEnabled || !releaseNotificationEvents.compatibilityChanged
-            "
-            (ionChange)="onCompatNotificationPlatformsChange($any($event).detail.value)"
-          >
-            @for (platform of compatTrackedPlatforms; track platform.igdbId) {
-              <ion-select-option [value]="platform.igdbId">{{ platform.name }}</ion-select-option>
-            }
-          </ion-select>
-        </ion-item>
-      </ion-list>
-    }
 
     <ion-list lines="full">
       <ion-list-header>

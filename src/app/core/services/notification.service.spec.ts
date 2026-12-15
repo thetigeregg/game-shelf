@@ -273,6 +273,33 @@ describe('NotificationService', () => {
     });
   });
 
+  it('stores and enqueues release event preferences', () => {
+    const enqueueOperation = vi.fn();
+    const serviceWithOutbox = createService({ enqueueOperation });
+    const preferences = {
+      set: true,
+      changed: false,
+      removed: true,
+      day: true,
+      sale: false,
+      compatibilityChanged: true,
+    };
+
+    serviceWithOutbox.setReleaseEventPreferences(preferences);
+
+    expect(serviceWithOutbox.readReleaseEventPreferences()).toEqual(preferences);
+    expect(enqueueOperation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityType: 'setting',
+        operation: 'upsert',
+        payload: {
+          key: 'game-shelf:notifications:release:events',
+          value: JSON.stringify(preferences),
+        },
+      })
+    );
+  });
+
   it('reads compat muted platforms, dropping malformed values', () => {
     expect(service.readCompatMutedPlatformIds()).toEqual([]);
 

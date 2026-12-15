@@ -4625,3 +4625,7 @@
 ## v1.123.5 - 2026-12-15
 
 - 8f8e33a9 chore(deps): bump deps, playwright 1.66 images and lint fixes (#785)
+
+## v1.123.6 - 2026-12-15
+
+- 5ca0d167 chore(deps): upgrade Capacitor plugins to v9 and firebase 13 (#787)

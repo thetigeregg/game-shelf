@@ -1,6 +1,7 @@
 import UIKit
 import Capacitor
 import CapApp_SPM
+import FirebaseMessagingPlugin
 
 // Adopted by App.swift through @UIApplicationDelegateAdaptor. App.swift owns the
 // entry point and the window; this class keeps the app-level callbacks.
@@ -43,7 +44,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
     }
 
+    // Since @capacitor-firebase/messaging 9 the plugin receives silent pushes through
+    // this call and invokes completionHandler itself.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        NotificationCenter.default.post(name: Notification.Name.init("didReceiveRemoteNotification"), object: completionHandler, userInfo: userInfo)
+        FirebaseMessagingPlugin.handleRemoteNotificationReceived(userInfo, completionHandler: completionHandler)
     }
 }

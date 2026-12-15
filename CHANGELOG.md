@@ -4621,3 +4621,7 @@
 ## v1.123.4 - 2026-12-13
 
 - 36deae4e fix(games): name platforms in grouped game actions (#770)
+
+## v1.123.5 - 2026-12-15
+
+- 8f8e33a9 chore(deps): bump deps, playwright 1.66 images and lint fixes (#785)

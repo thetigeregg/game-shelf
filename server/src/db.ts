@@ -61,6 +61,11 @@ export const MIGRATIONS: string[] = [
   ON sync_events (event_id);
   `,
   `
+  -- Sync log compaction looks up the newest event per entity (sync-compaction.ts).
+  CREATE INDEX IF NOT EXISTS sync_events_entity_idx
+  ON sync_events (entity_type, entity_key, event_id);
+  `,
+  `
   CREATE TABLE IF NOT EXISTS idempotency_keys (
     op_id TEXT PRIMARY KEY,
     result JSONB NOT NULL,

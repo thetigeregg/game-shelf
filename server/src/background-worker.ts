@@ -49,6 +49,7 @@ import {
 } from './recommendations/types.js';
 import { releaseMonitorInternals } from './release-monitor.js';
 import { installSingleLineConsole } from './single-line-console.js';
+import { compactSyncEvents, syncCompactionIntervalMs } from './sync-compaction.js';
 import {
   resolveScraperHealthCheckSchedule,
   runScraperHealthChecks,
@@ -406,6 +407,7 @@ async function main(): Promise<void> {
   let popularityIngestThrottledRetries = 0;
   let discoveryEnrichmentTimer: ReturnType<typeof setInterval> | null = null;
   let backgroundJobsCleanupTimer: ReturnType<typeof setInterval> | null = null;
+  let syncCompactionTimer: ReturnType<typeof setInterval> | null = null;
   let queueStatsTimer: ReturnType<typeof setInterval> | null = null;
   let staleJobRecoveryTimer: ReturnType<typeof setInterval> | null = null;
   let pricingRefreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -444,6 +446,10 @@ async function main(): Promise<void> {
     if (backgroundJobsCleanupTimer) {
       clearInterval(backgroundJobsCleanupTimer);
       backgroundJobsCleanupTimer = null;
+    }
+    if (syncCompactionTimer) {
+      clearInterval(syncCompactionTimer);
+      syncCompactionTimer = null;
     }
     if (queueStatsTimer) {
       clearInterval(queueStatsTimer);
@@ -729,6 +735,30 @@ async function main(): Promise<void> {
       console.error('[background-worker] background_jobs_cleanup_failed', {
         error: error instanceof Error ? error.message : String(error),
       });
+    }
+  };
+
+  let syncCompactionRunning = false;
+  const runSyncCompaction = async (): Promise<void> => {
+    if (shuttingDown || syncCompactionRunning) {
+      return;
+    }
+    syncCompactionRunning = true;
+    const startedAt = Date.now();
+    try {
+      const result = await compactSyncEvents(pool, {
+        batchSize: config.syncCompactionBatchSize,
+      });
+      console.info('[background-worker] sync_compaction', {
+        ...result,
+        durationMs: Date.now() - startedAt,
+      });
+    } catch (error) {
+      console.error('[background-worker] sync_compaction_failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      syncCompactionRunning = false;
     }
   };
 
@@ -1429,6 +1459,12 @@ async function main(): Promise<void> {
       Math.max(1, jobsCleanupIntervalMinutes) * 60 * 1000
     );
     void runBackgroundJobsCleanup();
+    if (config.syncCompactionEnabled) {
+      syncCompactionTimer = setInterval(() => {
+        void runSyncCompaction();
+      }, syncCompactionIntervalMs(config.syncCompactionIntervalHours));
+      void runSyncCompaction();
+    }
     staleJobRecoveryTimer = setInterval(
       () => {
         void recoverStaleWork();
@@ -1496,6 +1532,8 @@ async function main(): Promise<void> {
     backgroundJobsRetentionDays: jobsRetentionDays,
     backgroundJobsCleanupIntervalMinutes: jobsCleanupIntervalMinutes,
     backgroundJobsCleanupBatchSize: jobsCleanupBatchSize,
+    syncCompactionEnabled: config.syncCompactionEnabled,
+    syncCompactionIntervalHours: config.syncCompactionIntervalHours,
     queueStatsIntervalMinutes,
     staleJobRecoveryMinutes,
     staleJobRecoveryIntervalMinutes,

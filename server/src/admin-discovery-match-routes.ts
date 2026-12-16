@@ -766,7 +766,7 @@ function buildPricingState(
 
 /**
  * PS4/PS5 lock and back off on the PlayStation Store keys, Switch/Switch 2 on the Nintendo eShop
- * keys; Steam keeps the psprices keys it has always used.
+ * keys; Steam keeps the keys named after psprices, its former source, that it has always used.
  */
 function pricingLockKey(
   platformIgdbId: number
@@ -1034,10 +1034,6 @@ function applyManualMatchPatch(
       : nintendoEshopNsuid
         ? buildNintendoEshopGameUrl(nintendoEshopNsuid)
         : null);
-  // A pin left over from psprices (removed) no longer applies once a price is saved by hand.
-  payload['psPricesUrl'] = null;
-  payload['psPricesTitle'] = null;
-  payload['psPricesPlatform'] = null;
   if (isPlayStationStoreSource) {
     // The saved price becomes the store's cached snapshot, so the price route serves it rather
     // than an older lookup. A product pins it: refreshes then price that product directly. Without
@@ -1127,9 +1123,6 @@ function clearManualMatch(
   payload['priceDiscountPercent'] = null;
   payload['priceIsFree'] = null;
   payload['priceUrl'] = null;
-  payload['psPricesUrl'] = null;
-  payload['psPricesTitle'] = null;
-  payload['psPricesPlatform'] = null;
   payload['psPricesMatchLocked'] = false;
   for (const key of [
     'playstationStoreProductId',

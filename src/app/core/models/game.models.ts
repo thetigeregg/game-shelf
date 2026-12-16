@@ -32,7 +32,7 @@ export type GameType =
   | 'pack'
   | 'update';
 export type ReviewSource = 'metacritic' | 'mobygames';
-export type PriceSource = 'steam_store' | 'playstation_store' | 'nintendo_eshop' | 'psprices';
+export type PriceSource = 'steam_store' | 'playstation_store' | 'nintendo_eshop';
 export type GameWebsiteProvider =
   | 'steam'
   | 'playstation'

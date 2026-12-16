@@ -41,6 +41,7 @@ import { normalizeGameScreenshots, normalizeGameVideos } from '../utils/game-med
 import { buildOutboxEntry, generateOperationId } from './outbox-entry.util';
 import { isTasFeatureEnabled } from '../config/runtime-config';
 import { normalizeGameCopies } from './game-copies';
+import { dropPriceWithUnknownSource } from '../utils/price-source.util';
 
 @Injectable({ providedIn: 'root' })
 export class LocalGameRepository implements GameRepository {
@@ -58,7 +59,8 @@ export class LocalGameRepository implements GameRepository {
     return this.engine.listAllGames();
   }
 
-  async upsertFromCatalog(result: GameCatalogResult, targetList: ListType): Promise<GameEntry> {
+  async upsertFromCatalog(rawResult: GameCatalogResult, targetList: ListType): Promise<GameEntry> {
+    const result = dropPriceWithUnknownSource(rawResult);
     const now = new Date().toISOString();
     const normalizedGameId = this.normalizeGameId(result.igdbGameId);
     const normalizedPlatformIgdbId = this.normalizePlatformIgdbId(result.platformIgdbId);
@@ -1372,10 +1374,7 @@ export class LocalGameRepository implements GameRepository {
   private normalizePriceSource(
     value: GameCatalogResult['priceSource'] | undefined
   ): GameEntry['priceSource'] {
-    return value === 'steam_store' ||
-      value === 'playstation_store' ||
-      value === 'nintendo_eshop' ||
-      value === 'psprices'
+    return value === 'steam_store' || value === 'playstation_store' || value === 'nintendo_eshop'
       ? value
       : null;
   }

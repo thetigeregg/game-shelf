@@ -1314,7 +1314,7 @@ void test('admin discovery pricing state shows permanent miss but clear route re
   }
 });
 
-void test('admin discovery patch route clears stale psprices metadata for steam pricing updates', async () => {
+void test('admin discovery patch route saves steam pricing updates', async () => {
   const app = fastifyFactory({ logger: false });
   const pool = new PoolMock();
   const originalRequireAuth = config.requireAuth;
@@ -1371,9 +1371,6 @@ void test('admin discovery patch route clears stale psprices metadata for steam 
     assert.ok(stored);
     assert.equal(stored['priceSource'], 'steam_store');
     assert.equal(stored['priceUrl'], 'https://store.steampowered.com/app/620/Portal_2/');
-    assert.equal(stored['psPricesUrl'], null);
-    assert.equal(stored['psPricesTitle'], null);
-    assert.equal(stored['psPricesPlatform'], null);
     assert.deepEqual(stored['enrichmentRetry'], {
       psprices: {
         attempts: 0,
@@ -1552,7 +1549,6 @@ void test('admin discovery delete route clears pricing fields and resets pricing
     assert.equal(stored['priceSource'], null);
     assert.equal(stored['priceAmount'], null);
     assert.equal(stored['priceUrl'], null);
-    assert.equal(stored['psPricesUrl'], null);
     assert.equal(stored['psPricesMatchLocked'], false);
     assert.equal(stored['playstationStoreProductId'], null);
     assert.equal(stored['playstationStoreMatchLocked'], false);
@@ -2473,9 +2469,6 @@ void test('admin discovery pricing patch route defaults omitted price source to 
     assert.ok(stored);
     assert.equal(stored['priceSource'], 'steam_store');
     assert.equal(stored['priceUrl'], 'https://store.steampowered.com/app/4000/Steam_Freebie/');
-    assert.equal(stored['psPricesUrl'], null);
-    assert.equal(stored['psPricesTitle'], null);
-    assert.equal(stored['psPricesPlatform'], null);
     assert.equal(stored['psPricesMatchLocked'], true);
   } finally {
     config.requireAuth = originalRequireAuth;
@@ -3064,7 +3057,6 @@ void test('admin discovery pricing patch pins a PlayStation Store product for a 
     assert.equal(stored['playstationStoreProductId'], productId);
     assert.equal(stored['priceUrl'], `https://store.playstation.com/de-ch/product/${productId}`);
     assert.equal(stored['playstationStoreMatchLocked'], true);
-    assert.equal(stored['psPricesUrl'], null);
     // The saved price is also the store's cached snapshot, so the price route serves it.
     assert.equal(stored['playstationStorePriceAmount'], 49.62);
     assert.equal(stored['playstationStorePriceCurrency'], 'CHF');
@@ -3135,7 +3127,6 @@ void test('admin discovery pricing patch pins a Nintendo eShop game for a Switch
     assert.equal(stored['nintendoEshopNsuid'], nsuid);
     assert.equal(stored['priceUrl'], `https://ec.nintendo.com/CH/de/titles/${nsuid}`);
     assert.equal(stored['nintendoEshopMatchLocked'], true);
-    assert.equal(stored['psPricesUrl'], null);
     assert.equal(stored['nintendoEshopPriceAmount'], 32.5);
     assert.equal(stored['nintendoEshopPlatform'], 'Switch');
     assert.equal(typeof stored['nintendoEshopFetchedAt'], 'string');

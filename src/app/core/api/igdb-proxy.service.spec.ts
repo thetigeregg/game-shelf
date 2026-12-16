@@ -413,28 +413,28 @@ describe('IgdbProxyService', () => {
         platforms: ['PlayStation 5'],
         platform: 'PlayStation 5',
         platformIgdbId: 167,
-        priceSource: 'psprices',
+        priceSource: 'playstation_store',
         priceFetchedAt: '2026-03-11T09:30:00.000Z',
         priceAmount: '39.9',
         priceCurrency: 'chf',
         priceRegularAmount: '79.9',
         priceDiscountPercent: '50',
         priceIsFree: 'false',
-        priceUrl: 'https://psprices.com/region-ch/game/123/example',
+        priceUrl: 'https://store.playstation.com/en-ch/product/EXAMPLE',
       },
     });
 
     await expect(promise).resolves.toMatchObject({
       igdbGameId: '102',
       title: 'Pricing Test',
-      priceSource: 'psprices',
+      priceSource: 'playstation_store',
       priceFetchedAt: '2026-03-11T09:30:00.000Z',
       priceAmount: 39.9,
       priceCurrency: 'CHF',
       priceRegularAmount: 79.9,
       priceDiscountPercent: 50,
       priceIsFree: false,
-      priceUrl: 'https://psprices.com/region-ch/game/123/example',
+      priceUrl: 'https://store.playstation.com/en-ch/product/EXAMPLE',
     });
   });
 
@@ -4302,7 +4302,7 @@ describe('IgdbProxyService', () => {
       normalizeIsoDate: (value: unknown) => string;
       normalizePositiveInteger: (value: unknown) => number | null;
       normalizeNumericId: (value: unknown) => string;
-      normalizePriceSource: (value: unknown) => 'steam_store' | 'psprices' | null;
+      normalizePriceSource: (value: unknown) => 'steam_store' | null;
       normalizeOptionalBoolean: (value: unknown) => boolean | null;
       toRecommendationError: (error: unknown) => Error & { code?: string };
       createRecommendationApiError: (code: string, message: string) => Error & { code?: string };
@@ -4329,7 +4329,8 @@ describe('IgdbProxyService', () => {
     expect(privateService.normalizeNumericId(42)).toBe('42');
     expect(privateService.normalizeNumericId(0)).toBe('');
     expect(privateService.normalizePriceSource('steam_store')).toBe('steam_store');
-    expect(privateService.normalizePriceSource('psprices')).toBe('psprices');
+    // psprices was removed; a leftover value is dropped.
+    expect(privateService.normalizePriceSource('psprices')).toBeNull();
     expect(privateService.normalizePriceSource('other')).toBeNull();
     expect(privateService.normalizeOptionalBoolean(true)).toBe(true);
     expect(privateService.normalizeOptionalBoolean('true')).toBe(true);

@@ -275,7 +275,9 @@ void test('override lock backfill heuristics avoid over-locking legacy provider 
   const sql = MIGRATIONS.join('\n');
   const distinctGuardCount = sql.split('payload IS DISTINCT FROM (').length - 1;
 
-  assert.equal(sql.includes("'psPricesMatchLocked'"), true);
+  assert.equal(sql.includes("'hltbMatchLocked'"), true);
+  // psprices was removed and its query titles cleared, so its lock is no longer backfilled.
+  assert.equal(sql.includes("'psPricesMatchQueryTitle'"), false);
   assert.equal(sql.includes("'reviewMatchLocked'"), true);
   assert.equal(sql.includes("OR NOT (payload ? 'reviewMatchLocked')"), true);
   assert.equal(distinctGuardCount >= 2, true);
@@ -284,4 +286,9 @@ void test('override lock backfill heuristics avoid over-locking legacy provider 
     sql.includes("OR BTRIM(COALESCE(payload->>'reviewMatchMobygamesGameId', '')) ~ '^[0-9]+$'"),
     false
   );
+});
+
+void test('a startup migration clears prices left by the removed psprices source', () => {
+  const sql = MIGRATIONS.join('\n');
+  assert.equal(sql.includes("WHERE payload->>'priceSource' = 'psprices'"), true);
 });

@@ -294,23 +294,6 @@ async function applyGameOperation(
         'priceIsFree', COALESCE(EXCLUDED.payload -> 'priceIsFree', games.payload -> 'priceIsFree'),
         'priceUrl', COALESCE(EXCLUDED.payload -> 'priceUrl', games.payload -> 'priceUrl')
       ) || jsonb_build_object(
-        'psPricesFetchedAt', COALESCE(EXCLUDED.payload -> 'psPricesFetchedAt', games.payload -> 'psPricesFetchedAt'),
-        'psPricesRegionPath', COALESCE(EXCLUDED.payload -> 'psPricesRegionPath', games.payload -> 'psPricesRegionPath'),
-        'psPricesShow', COALESCE(EXCLUDED.payload -> 'psPricesShow', games.payload -> 'psPricesShow'),
-        'psPricesPlatform', COALESCE(EXCLUDED.payload -> 'psPricesPlatform', games.payload -> 'psPricesPlatform'),
-        'psPricesMatchQueryTitle', COALESCE(EXCLUDED.payload -> 'psPricesMatchQueryTitle', games.payload -> 'psPricesMatchQueryTitle'),
-        'psPricesMatchTitle', COALESCE(EXCLUDED.payload -> 'psPricesMatchTitle', games.payload -> 'psPricesMatchTitle'),
-        'psPricesMatchScore', COALESCE(EXCLUDED.payload -> 'psPricesMatchScore', games.payload -> 'psPricesMatchScore'),
-        'psPricesMatchConfidence', COALESCE(EXCLUDED.payload -> 'psPricesMatchConfidence', games.payload -> 'psPricesMatchConfidence'),
-        'psPricesCandidates', COALESCE(EXCLUDED.payload -> 'psPricesCandidates', games.payload -> 'psPricesCandidates'),
-        'psPricesPriceAmount', COALESCE(EXCLUDED.payload -> 'psPricesPriceAmount', games.payload -> 'psPricesPriceAmount'),
-        'psPricesPriceCurrency', COALESCE(EXCLUDED.payload -> 'psPricesPriceCurrency', games.payload -> 'psPricesPriceCurrency'),
-        'psPricesRegularPriceAmount', COALESCE(EXCLUDED.payload -> 'psPricesRegularPriceAmount', games.payload -> 'psPricesRegularPriceAmount'),
-        'psPricesDiscountPercent', COALESCE(EXCLUDED.payload -> 'psPricesDiscountPercent', games.payload -> 'psPricesDiscountPercent'),
-        'psPricesIsFree', COALESCE(EXCLUDED.payload -> 'psPricesIsFree', games.payload -> 'psPricesIsFree'),
-        'psPricesUrl', COALESCE(EXCLUDED.payload -> 'psPricesUrl', games.payload -> 'psPricesUrl'),
-        'psPricesTitle', COALESCE(EXCLUDED.payload -> 'psPricesTitle', games.payload -> 'psPricesTitle'),
-        'psPricesSource', COALESCE(EXCLUDED.payload -> 'psPricesSource', games.payload -> 'psPricesSource'),
         'screenshots', COALESCE(EXCLUDED.payload -> 'screenshots', games.payload -> 'screenshots'),
         'videos', COALESCE(EXCLUDED.payload -> 'videos', games.payload -> 'videos'),
         'taxonomyEnrichedAt', COALESCE(EXCLUDED.payload -> 'taxonomyEnrichedAt', games.payload -> 'taxonomyEnrichedAt'),
@@ -732,11 +715,8 @@ function normalizeGamePriority(value: unknown): 'high' | 'medium' | 'low' | null
 
 function normalizePriceSource(
   value: unknown
-): 'steam_store' | 'playstation_store' | 'nintendo_eshop' | 'psprices' | null {
-  return value === 'steam_store' ||
-    value === 'playstation_store' ||
-    value === 'nintendo_eshop' ||
-    value === 'psprices'
+): 'steam_store' | 'playstation_store' | 'nintendo_eshop' | null {
+  return value === 'steam_store' || value === 'playstation_store' || value === 'nintendo_eshop'
     ? value
     : null;
 }
@@ -1006,12 +986,9 @@ const UNIFIED_PRICE_KEYS = [
   'priceIsFree',
   'priceUrl',
 ] as const;
-const LEGACY_PSPRICES_PIN_KEYS = [
-  'psPricesUrl',
-  'psPricesTitle',
-  'psPricesPlatform',
-  'psPricesMatchLocked',
-] as const;
+// Steam's price match lock (named after the removed psprices source): it doesn't apply to
+// store-priced platforms, so a client copy isn't taken for them.
+const STEAM_PRICE_LOCK_KEYS = ['psPricesMatchLocked'] as const;
 
 function normalizeGamePayload(
   value: unknown
@@ -1135,12 +1112,21 @@ function normalizeGamePayload(
     ...(hasPriceUrl ? { priceUrl } : {}),
   };
 
+  // A price from a source the server doesn't know (an older app's psprices price) isn't taken:
+  // saving its amount with a null source would leave a price without a source.
+  const pushedUnknownPriceSource =
+    payload.priceSource !== undefined && payload.priceSource !== null && priceSource === null;
+
   // PS4/PS5 prices are set by the server from the PlayStation Store, Switch/Switch 2 prices from
   // the Nintendo eShop, so a client's copy is never newer than the server's: an older app version
-  // pushes back `null` or an old psprices price, and a current one can push a store price it saved
-  // before going offline. Dropping those fields makes the upsert keep the server's values.
+  // can push back `null` or a price from another source, and a current one can push a store price
+  // it saved before going offline. Dropping those fields makes the upsert keep the server's values.
   if (isServerPricedPlatform(platformIgdbId)) {
-    for (const key of [...UNIFIED_PRICE_KEYS, ...LEGACY_PSPRICES_PIN_KEYS]) {
+    for (const key of [...UNIFIED_PRICE_KEYS, ...STEAM_PRICE_LOCK_KEYS]) {
+      Reflect.deleteProperty(normalized, key);
+    }
+  } else if (pushedUnknownPriceSource) {
+    for (const key of UNIFIED_PRICE_KEYS) {
       Reflect.deleteProperty(normalized, key);
     }
   }

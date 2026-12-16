@@ -47,9 +47,8 @@ function parseTimestampMs(value: unknown): number | null {
  * When the game's price was last fetched, or null when it should be fetched now.
  *
  * Normally this is the last successful unified price (`priceFetchedAt`). With `expectedSource`, a
- * price from another source doesn't count: the platform's prices have moved (e.g. PS4/PS5 from
- * psprices to the PlayStation Store), so the game is looked up on the new source at the next
- * refresh. For the PlayStation Store and Nintendo eShop, their last attempt counts instead, found
+ * price from another source doesn't count, so the game is looked up on the platform's own source
+ * at the next refresh. For the PlayStation Store and Nintendo eShop, their last attempt counts instead, found
  * or not.
  */
 export function resolvePriceFetchedAtMs(

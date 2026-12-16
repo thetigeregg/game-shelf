@@ -15,10 +15,7 @@ export const NINTENDO_ESHOP_PLATFORM_BY_IGDB_ID: ReadonlyMap<number, string> = n
 export const NINTENDO_ESHOP_PLATFORM_IGDB_IDS: ReadonlySet<number> = new Set(
   NINTENDO_ESHOP_PLATFORM_BY_IGDB_ID.keys()
 );
-/**
- * The sources game prices are fetched from. Rows may still carry `priceSource: 'psprices'` from
- * before psprices was removed; those are read as-is until the platform's store replaces them.
- */
+/** The sources game prices are fetched from. */
 export type PricingSource = 'steam_store' | 'playstation_store' | 'nintendo_eshop';
 
 /** Where a platform's prices come from, or null when it has no price source. */

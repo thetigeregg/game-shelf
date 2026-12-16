@@ -118,7 +118,7 @@ void test('recommendation repository includes capped rows eligible for rearm in 
   assert.deepEqual(query.params, [5, 6, '2026-03-10T00:00:00.000Z', 30, 2026]);
 });
 
-void test('upsertDiscoveryGames preserves PSPrices provider keys with current field names', async () => {
+void test('upsertDiscoveryGames no longer carries the removed psprices fields', async () => {
   const pool = new PoolMock(() => ({ rows: [], rowCount: 1 }));
   const repository = new RecommendationRepository(pool as never);
 
@@ -135,19 +135,7 @@ void test('upsertDiscoveryGames preserves PSPrices provider keys with current fi
 
   const query = pool.queries.find((entry) => entry.sql.includes('INSERT INTO games'));
   assert.ok(query);
-  const sql = query.sql;
-  assert.equal(
-    sql.includes("'psPricesRegularPriceAmount', games.payload->'psPricesRegularPriceAmount'"),
-    true
-  );
-  assert.equal(
-    sql.includes("'psPricesDiscountPercent', games.payload->'psPricesDiscountPercent'"),
-    true
-  );
-  assert.equal(sql.includes("'psPricesIsFree', games.payload->'psPricesIsFree'"), true);
-  assert.equal(sql.includes("'psPricesPriceRegularAmount'"), false);
-  assert.equal(sql.includes("'psPricesPriceDiscountPercent'"), false);
-  assert.equal(sql.includes("'psPricesPriceIsFree'"), false);
+  assert.equal(/'psPrices[A-Za-z]+', games\.payload->/.test(query.sql), false);
 });
 
 void test('listDiscoveryRowsByGameKeys uses typed tuple lookup and skips invalid keys', async () => {

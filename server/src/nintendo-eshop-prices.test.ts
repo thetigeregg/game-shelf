@@ -485,16 +485,11 @@ void test('a queued refresh reads a release year stored as text, like the schedu
   assert.equal(retry['permanentMiss'], true);
 });
 
-void test('Nintendo eShop route takes over a Switch game from psprices', async () => {
+void test('Nintendo eShop route prices a Switch game and drops the Steam price lock', async () => {
   const pool = new GamePoolMock();
   pool.seed('3', 130, {
     title: 'Hades II',
     listType: 'wishlist',
-    priceSource: 'psprices',
-    priceAmount: 31.9,
-    psPricesUrl: 'https://psprices.com/region-ch/game/123/hades-ii',
-    psPricesTitle: 'Hades II',
-    psPricesPlatform: 'Switch',
     psPricesMatchLocked: true,
   });
   const eshop = fakeEshop({ search: { 'hades ii': hadesSearch }, prices: hadesPrices });
@@ -508,9 +503,6 @@ void test('Nintendo eShop route takes over a Switch game from psprices', async (
   const stored = pool.getPayload('3', 130);
   assert.equal(stored['priceSource'], 'nintendo_eshop');
   assert.equal(stored['priceAmount'], 22.75);
-  assert.equal(stored['psPricesUrl'], null);
-  assert.equal(stored['psPricesTitle'], null);
-  assert.equal(stored['psPricesPlatform'], null);
   assert.equal(stored['psPricesMatchLocked'], null);
   await app.close();
 });
@@ -883,20 +875,13 @@ void test('Nintendo eShop picker search returns candidates without saving anythi
   await app.close();
 });
 
-void test('Nintendo eShop lookup without a match clears its stale price and a psprices leftover', async () => {
+void test('Nintendo eShop lookup without a match keeps the price it saved', async () => {
   const pool = new GamePoolMock();
   pool.seed('15', 130, {
     ...cachedPayload('2026-01-01T00:00:00.000Z'),
     nintendoEshopNsuid: UNRELEASED,
     priceSource: 'nintendo_eshop',
     priceAmount: 32.5,
-  });
-  pool.seed('16', 508, {
-    title: 'Obscure Game',
-    listType: 'wishlist',
-    priceSource: 'psprices',
-    priceAmount: 9.9,
-    psPricesUrl: 'https://psprices.com/region-ch/game/1/obscure',
   });
   const eshop = fakeEshop({ search: {}, prices: {} });
   const app = await buildApp(pool, eshop.fetchImpl, { enableStaleWhileRevalidate: false });
@@ -909,16 +894,6 @@ void test('Nintendo eShop lookup without a match clears its stale price and a ps
   assert.equal(kept['nintendoEshopPriceAmount'], null);
   assert.equal(kept['nintendoEshopNsuid'], UNRELEASED, 'the pin stays');
   assert.equal(kept['priceAmount'], 32.5, 'a price this source saved is kept through a miss');
-
-  await app.inject({
-    method: 'GET',
-    url: '/v1/nintendo-eshop/prices?igdbGameId=16&platformIgdbId=508',
-  });
-  const cleared = pool.getPayload('16', 508);
-  assert.equal(cleared['priceSource'], null);
-  assert.equal(cleared['priceAmount'], null);
-  assert.equal(cleared['psPricesUrl'], null);
-  assert.equal(cleared['nintendoEshopMatchConfidence'], 'none');
   await app.close();
 });
 

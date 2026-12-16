@@ -870,26 +870,6 @@ async function persistPlayStationStoreSnapshot(
     ]) {
       patchPayload[key] = null;
     }
-    // A price this source set is kept (a transient miss); one left over from psprices, which no
-    // longer prices PS4/PS5, would never update again, so it's cleared now the store has looked.
-    if (params.payload['priceSource'] === 'psprices') {
-      for (const key of [
-        'priceSource',
-        'priceFetchedAt',
-        'priceAmount',
-        'priceCurrency',
-        'priceRegularAmount',
-        'priceDiscountPercent',
-        'priceIsFree',
-        'priceUrl',
-        'psPricesUrl',
-        'psPricesTitle',
-        'psPricesPlatform',
-        'psPricesMatchLocked',
-      ]) {
-        patchPayload[key] = null;
-      }
-    }
   } else {
     patchPayload['priceSource'] = 'playstation_store';
     patchPayload['priceFetchedAt'] = fetchedAt;
@@ -911,11 +891,7 @@ async function persistPlayStationStoreSnapshot(
     if (snapshot.imageUrl !== undefined) {
       patchPayload['playstationStoreImageUrl'] = snapshot.imageUrl;
     }
-    // PS4/PS5 games used to be priced by psprices: drop its pin and lock now that the store has
-    // taken over, as the Steam source does.
-    patchPayload['psPricesUrl'] = null;
-    patchPayload['psPricesTitle'] = null;
-    patchPayload['psPricesPlatform'] = null;
+    // Steam's price lock doesn't apply once the platform's store prices the game.
     patchPayload['psPricesMatchLocked'] = null;
   }
 

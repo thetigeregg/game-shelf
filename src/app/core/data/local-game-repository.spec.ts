@@ -1667,14 +1667,14 @@ describe('LocalGameRepository', () => {
     repository = TestBed.inject(LocalGameRepository);
   });
 
-  it('keeps every known price source, including the PlayStation Store', () => {
+  it('keeps every current price source and drops the removed psprices', () => {
     const normalizePriceSource = (
       repository as unknown as { normalizePriceSource: (value: unknown) => unknown }
     ).normalizePriceSource.bind(repository);
     expect(normalizePriceSource('steam_store')).toBe('steam_store');
     expect(normalizePriceSource('playstation_store')).toBe('playstation_store');
     expect(normalizePriceSource('nintendo_eshop')).toBe('nintendo_eshop');
-    expect(normalizePriceSource('psprices')).toBe('psprices');
+    expect(normalizePriceSource('psprices')).toBeNull();
     expect(normalizePriceSource('epic_games')).toBeNull();
   });
 });

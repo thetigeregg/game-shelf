@@ -320,22 +320,6 @@ export class RecommendationRepository {
                   'steamPriceInitialAmount', games.payload->'steamPriceInitialAmount',
                   'steamPriceDiscountPercent', games.payload->'steamPriceDiscountPercent',
                   'steamPriceIsFree', games.payload->'steamPriceIsFree',
-                  'psPricesSource', games.payload->'psPricesSource',
-                  'psPricesFetchedAt', games.payload->'psPricesFetchedAt',
-                  'psPricesRegionPath', games.payload->'psPricesRegionPath',
-                  'psPricesShow', games.payload->'psPricesShow',
-                  'psPricesPlatform', games.payload->'psPricesPlatform',
-                  'psPricesUrl', games.payload->'psPricesUrl',
-                  'psPricesTitle', games.payload->'psPricesTitle',
-                  'psPricesPriceAmount', games.payload->'psPricesPriceAmount',
-                  'psPricesPriceCurrency', games.payload->'psPricesPriceCurrency',
-                  'psPricesRegularPriceAmount', games.payload->'psPricesRegularPriceAmount',
-                  'psPricesDiscountPercent', games.payload->'psPricesDiscountPercent',
-                  'psPricesIsFree', games.payload->'psPricesIsFree',
-                  'psPricesMatchQueryTitle', games.payload->'psPricesMatchQueryTitle',
-                  'psPricesMatchTitle', games.payload->'psPricesMatchTitle',
-                  'psPricesMatchConfidence', games.payload->'psPricesMatchConfidence',
-                  'psPricesCandidates', games.payload->'psPricesCandidates',
                   'enrichmentRetry', games.payload->'enrichmentRetry'
                 ) || jsonb_build_object(
                   'playstationStoreFetchedAt', games.payload->'playstationStoreFetchedAt',
@@ -1359,7 +1343,7 @@ function round6(value: number): number {
 
 /**
  * The retry entries discovery enrichment owns. Price sources keep theirs in the same object
- * (playstationStore, nintendoEshop, and the legacy psprices) and write them themselves.
+ * (playstationStore, nintendoEshop, and psprices, which is Steam's) and write them themselves.
  */
 const DISCOVERY_ENRICHMENT_RETRY_KEYS = ['hltb', 'metacritic', 'steam'] as const;
 

@@ -1263,6 +1263,24 @@ export const MIGRATIONS: string[] = [
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   `,
+  // psprices was removed: a price it set (e.g. from a restored backup) would never update again
+  // and the app ignores its source, so clear it. Idempotent: matches nothing once clean.
+  `
+  UPDATE games
+  SET
+    payload = payload || jsonb_build_object(
+      'priceSource', null,
+      'priceFetchedAt', null,
+      'priceAmount', null,
+      'priceCurrency', null,
+      'priceRegularAmount', null,
+      'priceDiscountPercent', null,
+      'priceIsFree', null,
+      'priceUrl', null
+    ),
+    updated_at = NOW()
+  WHERE payload->>'priceSource' = 'psprices';
+  `,
 ];
 
 export class MigrationUnlockError extends Error {

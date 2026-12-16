@@ -35,6 +35,7 @@ import { buildOutboxEntry, generateOperationId } from '../data/outbox-entry.util
 import { NetworkConnectivityService } from './network-connectivity.service';
 import { PreferenceStorageService } from '../storage/preference-storage.service';
 import { RuntimeAvailabilityService } from './runtime-availability.service';
+import { dropPriceWithUnknownSource } from '../utils/price-source.util';
 
 interface SyncPushResponse {
   results: SyncPushResult[];
@@ -1672,10 +1673,11 @@ export class GameSyncService implements SyncOutboxWriter {
   }
 
   private normalizePulledGamePayload(
-    payload: Partial<GameEntry>,
+    rawPayload: Partial<GameEntry>,
     pulledListType: string,
     context: PulledGameNormalizeContext
   ): GameEntry {
+    const payload = dropPriceWithUnknownSource(rawPayload);
     const { existingByIdentity, hasPendingLocalWrite, serverId, serverIdCanBeReused } = context;
     const igdbGameId = typeof payload.igdbGameId === 'string' ? payload.igdbGameId.trim() : '';
     const platformIgdbId = this.parsePositiveInteger(payload.platformIgdbId) ?? 0;

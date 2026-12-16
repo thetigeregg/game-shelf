@@ -48,6 +48,7 @@ import { isMetacriticPlatformSupported } from '../utils/metacritic-platform-supp
 import { resolveMobyGamesPlatformId } from '../utils/mobygames-platform-map';
 import { detectReviewSourceFromUrl, sanitizeExternalHttpUrlString } from '../utils/url-host.util';
 import { normalizeGameScreenshots, normalizeGameVideos } from '../utils/game-media-normalization';
+import { dropPriceWithUnknownSource } from '../utils/price-source.util';
 
 interface SearchResponse {
   items: GameCatalogResult[];
@@ -1291,7 +1292,8 @@ export class IgdbProxyService implements GameSearchApi {
     );
   }
 
-  private normalizeResult(result: GameCatalogResult): GameCatalogResult {
+  private normalizeResult(rawResult: GameCatalogResult): GameCatalogResult {
+    const result = dropPriceWithUnknownSource(rawResult);
     const payload = result as GameCatalogResult & { externalId?: string };
     const igdbGameId =
       typeof payload.igdbGameId === 'string'

@@ -1112,12 +1112,21 @@ function normalizeGamePayload(
     ...(hasPriceUrl ? { priceUrl } : {}),
   };
 
+  // A price from a source the server doesn't know (an older app's psprices price) isn't taken:
+  // saving its amount with a null source would leave a price without a source.
+  const pushedUnknownPriceSource =
+    payload.priceSource !== undefined && payload.priceSource !== null && priceSource === null;
+
   // PS4/PS5 prices are set by the server from the PlayStation Store, Switch/Switch 2 prices from
   // the Nintendo eShop, so a client's copy is never newer than the server's: an older app version
   // can push back `null` or a price from another source, and a current one can push a store price
   // it saved before going offline. Dropping those fields makes the upsert keep the server's values.
   if (isServerPricedPlatform(platformIgdbId)) {
     for (const key of [...UNIFIED_PRICE_KEYS, ...STEAM_PRICE_LOCK_KEYS]) {
+      Reflect.deleteProperty(normalized, key);
+    }
+  } else if (pushedUnknownPriceSource) {
+    for (const key of UNIFIED_PRICE_KEYS) {
       Reflect.deleteProperty(normalized, key);
     }
   }

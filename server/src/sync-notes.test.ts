@@ -252,7 +252,7 @@ void test('sync push normalizes unified pricing fields in game payload', async (
             title: 'Game',
             platform: 'PC (Microsoft Windows)',
             listType: 'wishlist',
-            priceSource: 'invalid-source',
+            priceSource: 'steam_store',
             priceFetchedAt: '   ',
             priceAmount: '19.995',
             priceCurrency: ' chf ',
@@ -272,7 +272,7 @@ void test('sync push normalizes unified pricing fields in game payload', async (
     results: Array<{ normalizedPayload?: Record<string, unknown> }>;
   };
   const normalizedPayload = body.results[0]?.normalizedPayload ?? {};
-  assert.equal(normalizedPayload['priceSource'], null);
+  assert.equal(normalizedPayload['priceSource'], 'steam_store');
   assert.equal(normalizedPayload['priceFetchedAt'], null);
   assert.equal(normalizedPayload['priceAmount'], 20);
   assert.equal(normalizedPayload['priceCurrency'], 'CHF');
@@ -350,6 +350,36 @@ void test('sync push keeps server Switch prices when a client sends a non-eShop 
       assert.equal(Object.prototype.hasOwnProperty.call(normalized, key), false, key);
     }
   }
+});
+
+void test('sync push ignores a price whose source the server no longer knows', async () => {
+  // An older app can still send a psprices price for a Steam-priced game; taking its amount with a
+  // null source would leave a price without a source.
+  const normalized = await pushGame({
+    igdbGameId: '129',
+    platformIgdbId: 6,
+    title: 'Game',
+    platform: 'PC',
+    listType: 'wishlist',
+    priceSource: 'psprices',
+    priceAmount: 19.9,
+    priceUrl: 'https://psprices.com/region-ch/game/1/game',
+  });
+  for (const key of ['priceSource', 'priceAmount', 'priceUrl']) {
+    assert.equal(Object.prototype.hasOwnProperty.call(normalized, key), false, key);
+  }
+
+  const steam = await pushGame({
+    igdbGameId: '130',
+    platformIgdbId: 6,
+    title: 'Game',
+    platform: 'PC',
+    listType: 'wishlist',
+    priceSource: 'steam_store',
+    priceAmount: 9.9,
+  });
+  assert.equal(steam['priceSource'], 'steam_store');
+  assert.equal(steam['priceAmount'], 9.9);
 });
 
 void test('sync push keeps server store prices even when a client sends the same source', async () => {

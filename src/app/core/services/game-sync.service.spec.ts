@@ -3225,6 +3225,27 @@ describe('GameSyncService', () => {
     expect(normalizePriceSource('epic_games')).toBeNull();
   });
 
+  it('drops a pulled price whose source is no longer known', async () => {
+    await servicePrivate.applyGameChange({
+      eventId: '1',
+      entityType: 'game',
+      operation: 'upsert',
+      payload: createBaseGame({
+        priceSource: 'psprices',
+        priceAmount: 31.9,
+        priceCurrency: 'CHF',
+        priceUrl: 'https://psprices.com/region-ch/game/1/game',
+      }),
+      serverTimestamp: '2026-01-01T00:00:00.000Z',
+    });
+    const stored = await db.games.where('[igdbGameId+platformIgdbId]').equals(['123', 130]).first();
+
+    expect(stored?.priceSource).toBeNull();
+    expect(stored?.priceAmount).toBeNull();
+    expect(stored?.priceCurrency).toBeNull();
+    expect(stored?.priceUrl).toBeNull();
+  });
+
   it('pulls priority, and leaves it alone when the payload has none', async () => {
     const pull = async (overrides: Record<string, unknown>): Promise<GameEntry | undefined> => {
       await servicePrivate.applyGameChange({

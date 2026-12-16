@@ -287,3 +287,8 @@ void test('override lock backfill heuristics avoid over-locking legacy provider 
     false
   );
 });
+
+void test('a startup migration clears prices left by the removed psprices source', () => {
+  const sql = MIGRATIONS.join('\n');
+  assert.equal(sql.includes("WHERE payload->>'priceSource' = 'psprices'"), true);
+});

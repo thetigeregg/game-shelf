@@ -75,7 +75,7 @@ export function searchLibrary(
   returned: number;
   games: (GameSummary & { lastChangedAt: string | null })[];
 } {
-  const query = normalize(filter.query);
+  const query = normalizeTitle(filter.query);
   const platform = normalize(filter.platform);
   const genre = normalize(filter.genre);
   const tag = normalize(filter.tag);
@@ -92,7 +92,7 @@ export function searchLibrary(
     if (statuses && !statuses.has(game.status ?? 'none')) {
       return false;
     }
-    if (query && !normalize(game.title).includes(query)) {
+    if (query && !normalizeTitle(game.title).includes(query)) {
       return false;
     }
     if (platform && !normalize(game.platform).includes(platform)) {
@@ -134,13 +134,16 @@ export function searchLibrary(
 }
 
 export function findByTitle(entries: LibraryEntry[], title: string): LibraryEntry[] {
-  const query = normalize(title);
+  const query = normalizeTitle(title);
+  if (!query) {
+    return [];
+  }
   const candidates = entries.filter(({ game }) => isLibraryGame(game));
-  const exact = candidates.filter(({ game }) => normalize(game.title) === query);
+  const exact = candidates.filter(({ game }) => normalizeTitle(game.title) === query);
   if (exact.length > 0) {
     return exact;
   }
-  return candidates.filter(({ game }) => normalize(game.title).includes(query));
+  return candidates.filter(({ game }) => normalizeTitle(game.title).includes(query));
 }
 
 export function toDetails(entry: LibraryEntry): Record<string, unknown> {
@@ -238,6 +241,14 @@ export function clampLimit(limit: number | undefined): number {
 
 function normalize(value: string | undefined | null): string {
   return (value ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+}
+
+/**
+ * Titles compare by letters and digits only, so "428 Shibuya Scramble" finds "428: Shibuya
+ * Scramble" and "Steins Gate" finds "Steins;Gate".
+ */
+function normalizeTitle(value: string | undefined | null): string {
+  return normalize(value).replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
 function truncate(value: string | null, max: number): string | null {

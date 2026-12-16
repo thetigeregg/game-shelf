@@ -330,7 +330,7 @@ void test('get_similar_games rejects missing input and games outside the library
 
   const unknown = await call(client, 'get_similar_games', { title: 'Tunic' });
   assert.equal(unknown.isError, true);
-  assert.match(String(unknown.body), /not in the library/);
+  assert.match(String(unknown.body), /No library game matches that title/);
 
   const byId = await call(client, 'get_similar_games', { igdbGameId: '999', platformIgdbId: 6 });
   assert.equal(byId.isError, true);

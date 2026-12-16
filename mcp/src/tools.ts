@@ -265,7 +265,10 @@ export function createGameShelfServer(
         return error('Pass igdbGameId and platformIgdbId, or a title.');
       }
       if (!source) {
-        return error('That game is not in the library; similar games need a library game.');
+        return error(
+          'No library game matches that title; find it with search_library, then pass its ' +
+            'igdbGameId and platformIgdbId. Similar games need a library game.'
+        );
       }
 
       const items = await recommendations.getSimilarGames(

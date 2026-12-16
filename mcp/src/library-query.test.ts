@@ -211,3 +211,23 @@ void test('recentActivity lists games in progress and recent changes, falling ba
   // Elden Ring has no status, so it isn't a change worth listing.
   assert.equal(recentActivity(library, undefined).recentChanges.length, 4);
 });
+
+void test('title matching ignores punctuation and spacing', () => {
+  const entries = [
+    entry({ igdbGameId: '10', title: '428: Shibuya Scramble' }),
+    entry({ igdbGameId: '11', title: 'Steins;Gate' }),
+  ];
+  assert.deepEqual(
+    findByTitle(entries, '428 Shibuya Scramble').map(({ game }) => game.title),
+    ['428: Shibuya Scramble']
+  );
+  assert.deepEqual(
+    findByTitle(entries, 'steins gate').map(({ game }) => game.title),
+    ['Steins;Gate']
+  );
+  assert.deepEqual(findByTitle(entries, ' : '), []);
+  assert.deepEqual(
+    searchLibrary(entries, { query: 'shibuya-scramble' }).games.map((game) => game.title),
+    ['428: Shibuya Scramble']
+  );
+});

@@ -44,8 +44,14 @@ interface GameRef {
   platformIgdbId: number;
 }
 
-/** Catalog lookups in flight at once; the game-details route allows 50 requests a minute. */
+/**
+ * The game-details route allows 50 requests a minute, shared with the app's Discover page, so
+ * lookups are cached across calls, run 4 at a time, and capped per call.
+ */
 const CATALOG_LOOKUP_CONCURRENCY = 4;
+const CATALOG_LOOKUPS_PER_CALL = 20;
+const CATALOG_FOUND_TTL_MS = 24 * 60 * 60 * 1000;
+const CATALOG_MISSING_TTL_MS = 60 * 60 * 1000;
 const CATALOG_SUMMARY_MAX_CHARS = 300;
 
 const SERVER_INSTRUCTIONS = [
@@ -75,8 +81,10 @@ const statusSchema = z.enum([
 
 export function createGameShelfServer(
   library: LibrarySource,
-  recommendations: RecommendationSource
+  recommendations: RecommendationSource,
+  now: () => number = Date.now
 ): McpServer {
+  const catalog = new CatalogCache(recommendations, now);
   const server = new McpServer(
     { name: 'game-shelf', version: '0.1.0' },
     { instructions: SERVER_INSTRUCTIONS }
@@ -211,7 +219,7 @@ export function createGameShelfServer(
         target: result.target,
         runtimeMode: result.runtimeMode,
         generatedAt: result.generatedAt,
-        items: await describeGames(result.items, library, recommendations).then((details) =>
+        items: await describeGames(result.items, library, catalog).then((details) =>
           result.items.map((item, index) => ({
             rank: item.rank,
             score: Math.round(item.scoreTotal * 1000) / 1000,
@@ -295,7 +303,7 @@ export function createGameShelfServer(
             'the last recommendation rebuild. Use search_library and your own knowledge instead.',
         });
       }
-      const details = await describeGames(items, library, recommendations);
+      const details = await describeGames(items, library, catalog);
       return json({
         source: toSummary(source.game),
         target: target ?? 'BACKLOG',
@@ -314,6 +322,45 @@ export function createGameShelfServer(
   return server;
 }
 
+/** IGDB details for games outside the library, remembered across tool calls. */
+class CatalogCache {
+  private readonly entries = new Map<string, { game: CatalogGame | null; expiresAt: number }>();
+
+  constructor(
+    private readonly source: RecommendationSource,
+    private readonly now: () => number
+  ) {}
+
+  /** Looks up the ids not cached yet, at most CATALOG_LOOKUPS_PER_CALL of them. */
+  async load(ids: readonly string[]): Promise<void> {
+    const now = this.now();
+    const missing = [...new Set(ids)]
+      .filter((id) => {
+        const cached = this.entries.get(id);
+        return !cached || cached.expiresAt <= now;
+      })
+      .slice(0, CATALOG_LOOKUPS_PER_CALL);
+    for (let start = 0; start < missing.length; start += CATALOG_LOOKUP_CONCURRENCY) {
+      const batch = missing.slice(start, start + CATALOG_LOOKUP_CONCURRENCY);
+      await Promise.all(
+        batch.map(async (id) => {
+          try {
+            const game = await this.source.getCatalogGame(id);
+            const ttl = game ? CATALOG_FOUND_TTL_MS : CATALOG_MISSING_TTL_MS;
+            this.entries.set(id, { game, expiresAt: this.now() + ttl });
+          } catch {
+            // Not cached: a failed lookup (a 429, say) is retried on the next call.
+          }
+        })
+      );
+    }
+  }
+
+  get(id: string): CatalogGame | null {
+    return this.entries.get(id)?.game ?? null;
+  }
+}
+
 /**
  * Library games come from the synced library. Games outside it (Discovery, mostly) aren't in
  * the sync log, so their details come from the cached game-details endpoint instead.
@@ -321,29 +368,18 @@ export function createGameShelfServer(
 async function describeGames(
   items: readonly GameRef[],
   library: LibrarySource,
-  recommendations: RecommendationSource
+  catalog: CatalogCache
 ): Promise<Record<string, unknown>[]> {
-  const missing = [
-    ...new Set(
-      items
-        .filter((item) => !library.find(item.igdbGameId, item.platformIgdbId))
-        .map((item) => item.igdbGameId)
-    ),
-  ];
-  const catalog = new Map<string, CatalogGame | null>();
-  for (let start = 0; start < missing.length; start += CATALOG_LOOKUP_CONCURRENCY) {
-    const batch = missing.slice(start, start + CATALOG_LOOKUP_CONCURRENCY);
-    const results = await Promise.all(
-      batch.map((id) => recommendations.getCatalogGame(id).catch(() => null))
-    );
-    batch.forEach((id, index) => catalog.set(id, results[index] ?? null));
-  }
-
+  await catalog.load(
+    items
+      .filter((item) => !library.find(item.igdbGameId, item.platformIgdbId))
+      .map((item) => item.igdbGameId)
+  );
   return items.map((item) => {
     const entry = library.find(item.igdbGameId, item.platformIgdbId);
     return entry
       ? { ...toSummary(entry.game) }
-      : describeCatalogGame(item, catalog.get(item.igdbGameId) ?? null);
+      : describeCatalogGame(item, catalog.get(item.igdbGameId));
   });
 }
 

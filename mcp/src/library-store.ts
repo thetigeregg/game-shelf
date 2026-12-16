@@ -78,6 +78,13 @@ export interface SyncSource {
 const MAX_PULL_PAGES = 1000;
 
 /**
+ * Event ids can commit out of order, so a pull can skip an event that commits later. Like the
+ * app (GameSyncService.replayRecentChangesIfDue), re-pull the most recent events once a day.
+ */
+export const RECENT_REPLAY_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const RECENT_REPLAY_WINDOW_EVENTS = 5000;
+
+/**
  * An in-memory copy of the library, rebuilt by replaying the sync log the same way the app does.
  * Each refresh pulls only the events after the last cursor.
  */
@@ -88,14 +95,17 @@ export class LibraryStore {
   private manualOnlyPlatformIds: number[] = parseManualOnlyPlatformIds(undefined);
   private cursor = '0';
   private pending: Promise<void> | null = null;
+  private readonly now: () => number;
+  private lastReplayAt: number | null = null;
 
-  constructor(source: SyncSource) {
+  constructor(source: SyncSource, now: () => number = Date.now) {
     this.source = source;
+    this.now = now;
   }
 
   /** Pulls new sync events. Concurrent callers share one pull. */
   refresh(): Promise<void> {
-    this.pending ??= this.pullAll().finally(() => {
+    this.pending ??= this.pullWithReplay().finally(() => {
       this.pending = null;
     });
     return this.pending;
@@ -120,6 +130,23 @@ export class LibraryStore {
         owned: hasCountedCopy(entry.game, this.manualOnlyPlatformIds),
       },
     };
+  }
+
+  private async pullWithReplay(): Promise<void> {
+    const startedAt = this.now();
+    const cursor = Number(this.cursor);
+    if (
+      this.lastReplayAt !== null &&
+      startedAt - this.lastReplayAt >= RECENT_REPLAY_INTERVAL_MS &&
+      Number.isSafeInteger(cursor)
+    ) {
+      // Replaying the window in order leaves every game at its latest event again.
+      this.cursor = String(Math.max(0, cursor - RECENT_REPLAY_WINDOW_EVENTS));
+    }
+    await this.pullAll();
+    if (this.lastReplayAt === null || startedAt - this.lastReplayAt >= RECENT_REPLAY_INTERVAL_MS) {
+      this.lastReplayAt = startedAt;
+    }
   }
 
   private async pullAll(): Promise<void> {

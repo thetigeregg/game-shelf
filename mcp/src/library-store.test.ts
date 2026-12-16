@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SyncChange } from './api-client.js';
-import { LibraryStore } from './library-store.js';
+import { LibraryStore, RECENT_REPLAY_INTERVAL_MS } from './library-store.js';
 import { gameChange, pagedSource, tagChange } from './test-fixtures.js';
 
 void test('refresh replays every page, keeping the latest payload per game', async () => {
@@ -250,4 +250,32 @@ void test('owned follows the app: valid manual copies, present LaunchBox copies 
   await store.refresh();
   assert.equal(owned('1', 6), true);
   assert.equal(owned('3', 137), false);
+});
+
+void test('re-pulls recent events once a day to catch events that committed late', async () => {
+  // Index 1 stands in for an event id that was still uncommitted during the first pull.
+  const changes = [
+    gameChange({ igdbGameId: '1', title: 'Celeste', status: 'playing' }),
+    tagChange({ id: 9, name: 'Placeholder' }),
+    gameChange({ igdbGameId: '2', title: 'Hades' }),
+  ];
+  const source = pagedSource(changes, 10);
+  let now = 1_000_000;
+  const store = new LibraryStore(source, () => now);
+  await store.refresh();
+  changes[1] = gameChange({ igdbGameId: '1', title: 'Celeste', status: 'completed' });
+
+  now += RECENT_REPLAY_INTERVAL_MS - 1;
+  await store.refresh();
+  assert.equal(store.find('1', 6)?.game.status, 'playing');
+
+  now += 1;
+  await store.refresh();
+  assert.equal(store.find('1', 6)?.game.status, 'completed');
+  assert.equal(store.find('2', 6)?.game.title, 'Hades');
+  assert.deepEqual(source.calls, ['0', '3', '3', '0', '3']);
+
+  // The next replay waits another day.
+  await store.refresh();
+  assert.deepEqual(source.calls.slice(5), ['3']);
 });

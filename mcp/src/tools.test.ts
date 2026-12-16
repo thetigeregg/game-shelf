@@ -21,7 +21,8 @@ const changes = [
 async function connect(
   recommendationResult: TopRecommendationsResult = { status: 'QUEUED', message: 'queued' },
   catalog: Partial<Record<string, CatalogGame | Error>> = {},
-  similar: SimilarGameItem[] | Error = []
+  similar: SimilarGameItem[] | Error = [],
+  now: () => number = Date.now
 ): Promise<{
   client: Client;
   recommendationCalls: unknown[][];
@@ -46,7 +47,11 @@ async function connect(
       return similar instanceof Error ? Promise.reject(similar) : Promise.resolve(similar);
     },
   };
-  const server = createGameShelfServer(new LibraryStore(pagedSource(changes, 10)), recommendations);
+  const server = createGameShelfServer(
+    new LibraryStore(pagedSource(changes, 10)),
+    recommendations,
+    now
+  );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -349,4 +354,66 @@ void test('get_similar_games explains an empty ranking and a failed lookup', asy
 
   const odd = await connect(undefined, {}, Object.assign(new Error(), { message: '' }));
   assert.equal((await call(odd.client, 'get_similar_games', { title: 'Celeste' })).isError, true);
+});
+
+void test('catalog lookups are cached across calls, retried after failures and capped per call', async () => {
+  const ids = Array.from({ length: 25 }, (_, index) => String(600 + index));
+  const catalog: Partial<Record<string, CatalogGame | Error>> = Object.fromEntries(
+    ids.map((id) => [
+      id,
+      {
+        igdbGameId: id,
+        title: `Game ${id}`,
+        platforms: [],
+        releaseYear: null,
+        genres: [],
+        themes: [],
+        summary: null,
+      },
+    ])
+  );
+  catalog['600'] = new Error('429');
+  delete catalog['601'];
+  let now = 0;
+  const { client, catalogCalls } = await connect(
+    {
+      status: 'READY',
+      target: 'DISCOVERY',
+      runtimeMode: 'NEUTRAL',
+      generatedAt: null,
+      items: ids.map((igdbGameId, index) => ({
+        igdbGameId,
+        platformIgdbId: 6,
+        rank: index + 1,
+        scoreTotal: 1,
+        explanations: { headline: '', bullets: [] },
+      })),
+    },
+    catalog,
+    [],
+    () => now
+  );
+  const titles = async (): Promise<unknown[]> => {
+    const { body } = await call(client, 'get_recommendations', { target: 'DISCOVERY', limit: 25 });
+    return (body as { items: Record<string, unknown>[] }).items.map((item) => item['title']);
+  };
+
+  // First call: 20 lookups; the failed one (600), the missing one (601) and the 5 past the cap have no title.
+  const first = await titles();
+  assert.equal(catalogCalls.length, 20);
+  assert.equal(first.filter((title) => title === null).length, 7);
+
+  // Second call: only the failed lookup and the 5 skipped ones are fetched.
+  catalog['600'] = { ...(catalog['602'] as CatalogGame), igdbGameId: '600', title: 'Game 600' };
+  const second = await titles();
+  assert.deepEqual(catalogCalls.slice(20).sort(), ['600', '620', '621', '622', '623', '624']);
+  assert.deepEqual(second.filter((title) => title === null).length, 1);
+
+  // A missing game is asked again after an hour; found games stay cached for a day.
+  now += 60 * 60 * 1000;
+  await titles();
+  assert.deepEqual(catalogCalls.slice(26), ['601']);
+  now += 24 * 60 * 60 * 1000;
+  await titles();
+  assert.equal(catalogCalls.length, 27 + 20);
 });

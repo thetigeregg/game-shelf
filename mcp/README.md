@@ -61,7 +61,10 @@ It runs on your computer and reads the game-shelf API; it never writes.
 
 3. Restart Claude Desktop. The tools appear under the connectors menu in a new chat.
 
-The config file stores the token in plain text on your computer; keep it out of the repo.
+The config file stores the token in plain text on your computer; keep it out of the repo. The
+connector only reads, but the server has no read-only tokens, so this token can also write: the
+server accepts it for sync pushes and the admin routes. Give the connector its own entry in
+`CLIENT_WRITE_TOKENS` rather than reusing a device's, so you can revoke it on its own.
 
 ## Development
 

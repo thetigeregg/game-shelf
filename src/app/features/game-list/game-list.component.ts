@@ -614,6 +614,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private readonly compatIndicatorDisplayService = inject(CompatIndicatorDisplayService);
   private readonly igdbProxyService = inject(IgdbProxyService);
   private readonly addToLibraryWorkflow = inject(AddToLibraryWorkflowService);
+  private isAddPlatformLoading = false;
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
   private readonly instanceId = ++nextGameListInstanceId;
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
@@ -2921,6 +2922,54 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     await this.openTagsPicker(this.selectedGame);
+  }
+
+  /**
+   * Adds the open Collection game on another of its IGDB platforms, through the same platform
+   * picker as search (it offers only platforms not in the library), then shows the new row.
+   */
+  async addAnotherPlatformFromPopover(): Promise<void> {
+    await this.dismissDetailActionsPopover();
+
+    const game = this.selectedGame;
+    if (!game || game.listType !== 'collection' || this.isAddPlatformLoading) {
+      return;
+    }
+
+    this.isAddPlatformLoading = true;
+    const loading = await this.loadingController.create({
+      message: 'Loading platforms...',
+      spinner: 'crescent',
+    });
+    await loading.present();
+
+    let catalog: GameCatalogResult;
+    try {
+      catalog = await firstValueFrom(this.igdbProxyService.getGameById(game.igdbGameId));
+    } catch {
+      await loading.dismiss().catch(() => undefined);
+      this.isAddPlatformLoading = false;
+      await this.presentToast('Unable to load platforms for this game.', 'danger');
+      return;
+    }
+    await loading.dismiss().catch(() => undefined);
+
+    try {
+      const result = await this.addToLibraryWorkflow.addToLibrary(catalog, 'collection');
+      // The lookup and picker are slow: only switch if this game's page is still the one open.
+      const stillOpen =
+        this.isGameDetailModalOpen &&
+        this.selectedGame !== null &&
+        this.getGameKey(this.selectedGame) === this.getGameKey(game);
+      if (result.status === 'added' && result.entry && stillOpen) {
+        this.onDetailPlatformSelect(result.entry);
+      }
+    } catch {
+      await this.presentToast('Unable to add the platform.', 'danger');
+    } finally {
+      this.isAddPlatformLoading = false;
+      this.changeDetectorRef.markForCheck();
+    }
   }
 
   async moveSelectedGameFromPopover(): Promise<void> {

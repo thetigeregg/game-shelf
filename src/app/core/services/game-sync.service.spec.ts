@@ -1892,6 +1892,25 @@ describe('GameSyncService', () => {
     expect(view?.listType).toBe('wishlist');
   });
 
+  it('ignores view upserts without a usable id, even when replayed', async () => {
+    for (const [eventId, id] of [
+      ['30', undefined],
+      ['31', 'bad'],
+      ['32', 0],
+      ['33', undefined],
+    ] as const) {
+      await servicePrivate.applyViewChange({
+        eventId,
+        entityType: 'view',
+        operation: 'upsert',
+        payload: { id, name: 'No id', listType: 'collection' },
+        serverTimestamp: '2026-01-01T00:00:00.000Z',
+      });
+    }
+
+    expect(await db.views.count()).toBe(0);
+  });
+
   it('ignores setting changes with empty keys', async () => {
     await servicePrivate.applySettingChange({
       eventId: '20',

@@ -4657,3 +4657,11 @@
 ## v1.125.2 - 2026-12-16
 
 - fe989759 fix(rematch): keep custom platform and title on Fix Match (#795)
+
+## v1.125.3 - 2026-12-16
+
+- 995eeeef fix(sync): compact superseded sync events (#796)
+
+## v1.125.4 - 2026-12-16
+
+- a14aa340 fix(pricing): sync check-time-only price changes weekly (#797)

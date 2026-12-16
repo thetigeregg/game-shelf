@@ -217,6 +217,9 @@ export interface AppConfig {
   compatFailureBackoffBaseMinutes: number;
   compatFailureBackoffMaxHours: number;
   fcmTokenCleanupEnabled: boolean;
+  syncCompactionEnabled: boolean;
+  syncCompactionIntervalHours: number;
+  syncCompactionBatchSize: number;
   fcmTokenCleanupIntervalHours: number;
   fcmTokenStaleDeactivateDays: number;
   fcmTokenInactivePurgeDays: number;
@@ -812,6 +815,9 @@ export const config: AppConfig = {
   compatFailureBackoffBaseMinutes: readIntegerEnv('COMPAT_FAILURE_BACKOFF_BASE_MINUTES', 60),
   compatFailureBackoffMaxHours: readIntegerEnv('COMPAT_FAILURE_BACKOFF_MAX_HOURS', 24),
   fcmTokenCleanupEnabled: readBooleanEnv('FCM_TOKEN_CLEANUP_ENABLED', true),
+  syncCompactionEnabled: readBooleanEnv('SYNC_COMPACTION_ENABLED', true),
+  syncCompactionIntervalHours: readIntegerEnv('SYNC_COMPACTION_INTERVAL_HOURS', 24),
+  syncCompactionBatchSize: readIntegerEnv('SYNC_COMPACTION_BATCH_SIZE', 5000),
   fcmTokenCleanupIntervalHours: readIntegerEnv('FCM_TOKEN_CLEANUP_INTERVAL_HOURS', 24),
   fcmTokenStaleDeactivateDays: readIntegerEnv('FCM_TOKEN_STALE_DEACTIVATE_DAYS', 60),
   fcmTokenInactivePurgeDays: readIntegerEnv('FCM_TOKEN_INACTIVE_PURGE_DAYS', 180),

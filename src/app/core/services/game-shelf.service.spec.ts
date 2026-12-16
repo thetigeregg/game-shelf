@@ -3524,6 +3524,60 @@ describe('GameShelfService', () => {
     expect(droppedCopyLocationIds).toEqual([]);
   });
 
+  it('carries the custom title to the new match', async () => {
+    const current: GameEntry = {
+      id: 10,
+      igdbGameId: '123',
+      title: 'Wrong Match',
+      customTitle: 'My Name For It',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      tagIds: [],
+      releaseDate: null,
+      releaseYear: null,
+      status: null,
+      rating: null,
+      listType: 'collection',
+      createdAt: 'x',
+      updatedAt: 'x',
+    };
+    const upserted: GameEntry = {
+      ...current,
+      igdbGameId: '456',
+      title: 'Correct Match',
+      customTitle: null,
+    };
+
+    repository.exists.mockResolvedValue(current);
+    repository.upsertFromCatalog.mockResolvedValue(upserted);
+    repository.setGameTimestamps.mockResolvedValue(upserted);
+    repository.setGameCustomMetadata.mockResolvedValue({
+      ...upserted,
+      customTitle: 'My Name For It',
+    });
+    repository.listTags.mockResolvedValue([]);
+    searchApi.lookupCompletionTimes.mockReturnValue(of(null));
+
+    const { entry } = await service.rematchGame('123', 130, {
+      igdbGameId: '456',
+      title: 'Correct Match',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platforms: ['Nintendo Switch'],
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      releaseDate: null,
+      releaseYear: null,
+    });
+
+    expect(repository.setGameCustomMetadata).toHaveBeenCalledWith('456', 130, {
+      title: 'My Name For It',
+    });
+    expect(entry.customTitle).toBe('My Name For It');
+  });
+
   it('does not remove entry during rematch when identity is unchanged', async () => {
     const current: GameEntry = {
       id: 10,

@@ -720,22 +720,35 @@ export class GameShelfService {
       }
     }
 
-    // A custom platform is the user's, like status and notes (e.g. a Vita game matched to a PC
-    // entry because IGDB doesn't list it on Vita), so it moves to the new match. The repository
-    // drops it when the new match is already on that platform.
-    let withCustomPlatform = withNotes;
+    // A custom title and platform are the user's, like status and notes (e.g. a Vita game matched
+    // to a PC entry because IGDB doesn't list it on Vita), so they move to the new match. The
+    // repository drops either one when the new match already has that title or platform.
+    const customizations: {
+      title?: string;
+      platform?: { name: string; igdbId: number };
+    } = {};
+    if (typeof current.customTitle === 'string' && current.customTitle.trim().length > 0) {
+      customizations.title = current.customTitle;
+    }
     if (
       typeof current.customPlatformIgdbId === 'number' &&
       typeof current.customPlatform === 'string' &&
       current.customPlatform.trim().length > 0
     ) {
+      customizations.platform = {
+        name: current.customPlatform,
+        igdbId: current.customPlatformIgdbId,
+      };
+    }
+    let withCustomizations = withNotes;
+    if (customizations.title !== undefined || customizations.platform !== undefined) {
       const next = await this.repository.setGameCustomMetadata(
         withNotes.igdbGameId,
         withNotes.platformIgdbId,
-        { platform: { name: current.customPlatform, igdbId: current.customPlatformIgdbId } }
+        customizations
       );
       if (next) {
-        withCustomPlatform = next;
+        withCustomizations = next;
       }
     }
 
@@ -745,9 +758,9 @@ export class GameShelfService {
     const locationsById = new Map(
       this.copySettings.getLocations().map((location) => [location.id, location])
     );
-    const newPlatformIgdbId = effectivePlatformIgdbId(withCustomPlatform);
+    const newPlatformIgdbId = effectivePlatformIgdbId(withCustomizations);
     const droppedCopyLocationIds: string[] = [];
-    let withCopies = withCustomPlatform;
+    let withCopies = withCustomizations;
     for (const copy of normalizeGameCopies(current.copies)) {
       const location = locationsById.get(copy.locationId);
       if (location && !locationFitsPlatform(location, newPlatformIgdbId)) {

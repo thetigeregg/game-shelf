@@ -46,6 +46,16 @@ export type TopRecommendationsResult =
     }
   | { status: 'QUEUED'; message: string };
 
+export interface SimilarGameItem {
+  igdbGameId: string;
+  platformIgdbId: number;
+  similarity: number;
+  reasons: {
+    summary: string;
+    sharedTokens: Record<string, string[]>;
+  };
+}
+
 /** IGDB details for a game outside the library, from the cached game-details endpoint. */
 export interface CatalogGame {
   igdbGameId: string;
@@ -118,6 +128,28 @@ export class GameShelfApiClient {
       generatedAt: typeof body['generatedAt'] === 'string' ? body['generatedAt'] : null,
       items: body['items'] as RecommendationItem[],
     };
+  }
+
+  /** GET /v1/recommendations/similar/:id: the engine's "More like this" for one game. */
+  async getSimilarGames(
+    igdbGameId: string,
+    platformIgdbId: number,
+    target: RecommendationTarget,
+    limit: number
+  ): Promise<SimilarGameItem[]> {
+    const params = new URLSearchParams({
+      target,
+      platformIgdbId: String(platformIgdbId),
+      limit: String(limit),
+    });
+    const body = await this.request(
+      `/v1/recommendations/similar/${encodeURIComponent(igdbGameId)}?${params.toString()}`,
+      { method: 'GET' }
+    );
+    if (!isRecord(body) || !Array.isArray(body['items'])) {
+      throw new Error('Unexpected similar games response from the game-shelf API.');
+    }
+    return body['items'] as SimilarGameItem[];
   }
 
   /** GET /v1/games/:id: the same cached lookup the Discover page uses. Null when not found. */

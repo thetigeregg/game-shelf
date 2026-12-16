@@ -13,6 +13,7 @@ It runs on your computer and reads the game-shelf API; it never writes.
 | `get_game`             | Full details for one game (summary, genres, themes, series, HLTB, notes, copies)                                  |
 | `get_recent_activity`  | Games in progress and recent status changes (completed, dropped, …)                                               |
 | `get_recommendations`  | The Discover ranking for Backlog, Wishlist or Discovery, with the reasons                                         |
+| `get_similar_games`    | The engine's "More like this" for one library game, from the backlog, Wishlist or Discovery                       |
 
 ## How it reads data
 
@@ -21,6 +22,8 @@ It runs on your computer and reads the game-shelf API; it never writes.
   It never calls sync push.
 - **Recommendations:** `GET /v1/recommendations/top`, which needs no token. Like the Discover
   page, a read can queue a rebuild when the ranking is stale.
+- **Similar games:** `GET /v1/recommendations/similar/:id`, the ranking behind More Like This on
+  the game page.
 - **Games outside the library** (mostly Discovery picks) aren't in the sync log, so their title,
   platforms, genres and summary come from `GET /v1/games/:id`, the cached lookup the Discover
   page uses (4 at a time; the route allows 50 requests a minute).

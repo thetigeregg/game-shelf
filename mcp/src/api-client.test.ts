@@ -150,3 +150,30 @@ void test('getCatalogGame returns null for a missing game or title and rejects o
     /returned 500/
   );
 });
+
+void test('getSimilarGames reads the engine similar-games endpoint', async () => {
+  const item = {
+    igdbGameId: '700',
+    platformIgdbId: 20,
+    similarity: 0.7,
+    reasons: { summary: 'Same series', sharedTokens: {} },
+  };
+  const fake = fakeFetch(200, { items: [item] });
+  const client = new GameShelfApiClient(config, fake.fetch);
+
+  assert.deepEqual(await client.getSimilarGames('42', 6, 'DISCOVERY', 15), [item]);
+  assert.equal(
+    fake.requests[0]?.url,
+    'https://example.test/api/v1/recommendations/similar/42?target=DISCOVERY&platformIgdbId=6&limit=15'
+  );
+
+  await assert.rejects(
+    new GameShelfApiClient(config, fakeFetch(200, { nope: true }).fetch).getSimilarGames(
+      '42',
+      6,
+      'BACKLOG',
+      1
+    ),
+    /Unexpected similar games response/
+  );
+});

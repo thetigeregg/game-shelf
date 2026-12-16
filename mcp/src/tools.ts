@@ -3,7 +3,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type {
   CatalogGame,
-  RecommendationItem,
+  SimilarGameItem,
   RecommendationTarget,
   RuntimeMode,
   TopRecommendationsResult,
@@ -31,6 +31,17 @@ export interface RecommendationSource {
     limit: number
   ): Promise<TopRecommendationsResult>;
   getCatalogGame(igdbGameId: string): Promise<CatalogGame | null>;
+  getSimilarGames(
+    igdbGameId: string,
+    platformIgdbId: number,
+    target: RecommendationTarget,
+    limit: number
+  ): Promise<SimilarGameItem[]>;
+}
+
+interface GameRef {
+  igdbGameId: string;
+  platformIgdbId: number;
 }
 
 /** Catalog lookups in flight at once; the game-details route allows 50 requests a minute. */
@@ -41,10 +52,15 @@ const SERVER_INSTRUCTIONS = [
   "Read-only access to the user's Game Shelf: their video game library (Collection), Wishlist, and",
   'the recommendation engine that ranks them.',
   'Ratings are 1–5 stars in half steps and are only given to completed games, so "completed" alone is',
-  'not a like or dislike; dropped games are a meaningful negative signal.',
-  'hltbMainHours is HowLongToBeat main-story length. "owned" means a known copy (LaunchBox or manual).',
-  'Start with get_recent_activity and get_recommendations for "what should I play next" questions,',
-  'then use get_game for details.',
+  'not a like or dislike, and many completed favorites are unrated: tags like Favorites and notes',
+  'are signals too. Dropped games are a meaningful negative signal.',
+  'hltbMainHours is HowLongToBeat main-story length. "owned" means a copy the user can play.',
+  'For "games like X" questions, call get_similar_games for X. For open "what should I play next"',
+  'questions, start with get_recent_activity and get_recommendations.',
+  "The engine's results are candidates, not the answer: it only sees metadata and ratings.",
+  'Judge them with your own knowledge of the games and of what the user enjoys, search the library',
+  'yourself with search_library when the engine misses something, and say so when you disagree.',
+  'Only recommend games the tools returned; never guess a title for an id.',
 ].join(' ');
 
 const statusSchema = z.enum([
@@ -195,7 +211,81 @@ export function createGameShelfServer(
         target: result.target,
         runtimeMode: result.runtimeMode,
         generatedAt: result.generatedAt,
-        items: await describeRecommendations(result.items, library, recommendations),
+        items: await describeGames(result.items, library, recommendations).then((details) =>
+          result.items.map((item, index) => ({
+            rank: item.rank,
+            score: Math.round(item.scoreTotal * 1000) / 1000,
+            ...details[index],
+            why: item.explanations.headline,
+            reasons: item.explanations.bullets.map((bullet) =>
+              bullet.evidence.length > 0
+                ? `${bullet.label}: ${bullet.evidence.join(', ')}`
+                : bullet.label
+            ),
+          }))
+        ),
+      });
+    }
+  );
+
+  server.registerTool(
+    'get_similar_games',
+    {
+      title: 'Similar games',
+      description:
+        'The engine\'s "More like this" for one library game: games scored by shared genres, ' +
+        'themes, keywords, series, developers and description similarity. Use it for ' +
+        '"games like X" questions. Pass igdbGameId and platformIgdbId, or a title. BACKLOG ' +
+        '(default) searches unplayed Collection games, WISHLIST the Wishlist, DISCOVERY games ' +
+        'not in the library. Results come from the last recommendation rebuild.',
+      inputSchema: {
+        igdbGameId: z.string().optional(),
+        platformIgdbId: z.number().int().optional(),
+        title: z.string().optional(),
+        target: z.enum(['BACKLOG', 'WISHLIST', 'DISCOVERY']).optional().describe('Default BACKLOG'),
+        limit: z.number().int().min(1).max(50).optional().describe('Default 15'),
+      },
+      annotations: readOnly,
+    },
+    async ({ igdbGameId, platformIgdbId, title, target, limit }) => {
+      await library.refresh();
+      let source: LibraryEntry | null = null;
+      if (igdbGameId && platformIgdbId !== undefined) {
+        source = library.find(igdbGameId, platformIgdbId);
+      } else if (title) {
+        const matches = findByTitle(library.allEntries(), title);
+        if (matches.length > 1) {
+          return json({
+            message: 'Several games match; call again with igdbGameId and platformIgdbId.',
+            matches: matches.slice(0, 15).map(({ game }) => toSummary(game)),
+          });
+        }
+        source = matches[0] ?? null;
+      } else {
+        return error('Pass igdbGameId and platformIgdbId, or a title.');
+      }
+      if (!source) {
+        return error('That game is not in the library; similar games need a library game.');
+      }
+
+      const items = await recommendations.getSimilarGames(
+        source.game.igdbGameId,
+        source.game.platformIgdbId,
+        target ?? 'BACKLOG',
+        limit ?? 15
+      );
+      const details = await describeGames(items, library, recommendations);
+      return json({
+        source: toSummary(source.game),
+        target: target ?? 'BACKLOG',
+        items: items.map((item, index) => ({
+          similarity: Math.round(item.similarity * 1000) / 1000,
+          ...details[index],
+          why: item.reasons.summary,
+          shared: Object.fromEntries(
+            Object.entries(item.reasons.sharedTokens).filter(([, tokens]) => tokens.length > 0)
+          ),
+        })),
       });
     }
   );
@@ -207,8 +297,8 @@ export function createGameShelfServer(
  * Library games come from the synced library. Games outside it (Discovery, mostly) aren't in
  * the sync log, so their details come from the cached game-details endpoint instead.
  */
-async function describeRecommendations(
-  items: RecommendationItem[],
+async function describeGames(
+  items: readonly GameRef[],
   library: LibrarySource,
   recommendations: RecommendationSource
 ): Promise<Record<string, unknown>[]> {
@@ -230,25 +320,13 @@ async function describeRecommendations(
 
   return items.map((item) => {
     const entry = library.find(item.igdbGameId, item.platformIgdbId);
-    const details = entry
-      ? toSummary(entry.game)
+    return entry
+      ? { ...toSummary(entry.game) }
       : describeCatalogGame(item, catalog.get(item.igdbGameId) ?? null);
-    return {
-      rank: item.rank,
-      score: Math.round(item.scoreTotal * 1000) / 1000,
-      ...details,
-      why: item.explanations.headline,
-      reasons: item.explanations.bullets.map((bullet) =>
-        bullet.evidence.length > 0 ? `${bullet.label}: ${bullet.evidence.join(', ')}` : bullet.label
-      ),
-    };
   });
 }
 
-function describeCatalogGame(
-  item: RecommendationItem,
-  game: CatalogGame | null
-): Record<string, unknown> {
+function describeCatalogGame(item: GameRef, game: CatalogGame | null): Record<string, unknown> {
   if (!game) {
     return {
       igdbGameId: item.igdbGameId,

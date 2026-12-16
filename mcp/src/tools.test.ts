@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CatalogGame, TopRecommendationsResult } from './api-client.js';
+import type { CatalogGame, SimilarGameItem, TopRecommendationsResult } from './api-client.js';
 import { LibraryStore } from './library-store.js';
 import { gameChange, pagedSource } from './test-fixtures.js';
 import { createGameShelfServer, type RecommendationSource } from './tools.js';
@@ -20,8 +20,15 @@ const changes = [
 
 async function connect(
   recommendationResult: TopRecommendationsResult = { status: 'QUEUED', message: 'queued' },
-  catalog: Partial<Record<string, CatalogGame | Error>> = {}
-): Promise<{ client: Client; recommendationCalls: unknown[][]; catalogCalls: string[] }> {
+  catalog: Partial<Record<string, CatalogGame | Error>> = {},
+  similar: SimilarGameItem[] = []
+): Promise<{
+  client: Client;
+  recommendationCalls: unknown[][];
+  catalogCalls: string[];
+  similarCalls: unknown[][];
+}> {
+  const similarCalls: unknown[][] = [];
   const recommendationCalls: unknown[][] = [];
   const catalogCalls: string[] = [];
   const recommendations: RecommendationSource = {
@@ -34,12 +41,16 @@ async function connect(
       const found = catalog[igdbGameId];
       return found instanceof Error ? Promise.reject(found) : Promise.resolve(found ?? null);
     },
+    getSimilarGames: (...args) => {
+      similarCalls.push(args);
+      return Promise.resolve(similar);
+    },
   };
   const server = createGameShelfServer(new LibraryStore(pagedSource(changes, 10)), recommendations);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  return { client, recommendationCalls, catalogCalls };
+  return { client, recommendationCalls, catalogCalls, similarCalls };
 }
 
 async function call(
@@ -63,10 +74,12 @@ void test('lists the read-only tools and sends usage instructions', async () => 
     'get_library_overview',
     'get_recent_activity',
     'get_recommendations',
+    'get_similar_games',
     'search_library',
   ]);
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint === true));
   assert.match(client.getInstructions() ?? '', /only given to completed games/);
+  assert.match(client.getInstructions() ?? '', /get_similar_games/);
 });
 
 void test('get_library_overview counts library games only', async () => {
@@ -247,4 +260,78 @@ void test('get_recommendations uses defaults and reports a queued rebuild', asyn
 
   assert.deepEqual(recommendationCalls, [['BACKLOG', 'NEUTRAL', 20]]);
   assert.deepEqual(body, { status: 'QUEUED', message: 'queued' });
+});
+
+void test('get_similar_games resolves the source by title and describes the matches', async () => {
+  const shared = { genres: ['Adventure'], themes: [], keywords: ['flowchart'] };
+  const { client, similarCalls } = await connect(
+    undefined,
+    {
+      '700': {
+        igdbGameId: '700',
+        title: '999',
+        platforms: [{ id: 20, name: 'Nintendo DS' }],
+        releaseYear: 2009,
+        genres: ['Adventure'],
+        themes: [],
+        summary: null,
+      },
+    },
+    [
+      {
+        igdbGameId: '1',
+        platformIgdbId: 6,
+        similarity: 0.81234,
+        reasons: { summary: 'Shared genres', sharedTokens: shared },
+      },
+      {
+        igdbGameId: '700',
+        platformIgdbId: 20,
+        similarity: 0.7,
+        reasons: { summary: 'Same series', sharedTokens: {} },
+      },
+    ]
+  );
+
+  const { body } = await call(client, 'get_similar_games', {
+    title: 'had',
+    target: 'DISCOVERY',
+    limit: 5,
+  });
+  // 'had' matches Hades and Hades II, so the tool asks to disambiguate first.
+  assert.match(JSON.stringify(body), /Several games match/);
+  assert.deepEqual(similarCalls, []);
+
+  const exact = await call(client, 'get_similar_games', { igdbGameId: '2', platformIgdbId: 6 });
+  const result = exact.body as {
+    source: { title: string };
+    target: string;
+    items: Record<string, unknown>[];
+  };
+  assert.deepEqual(similarCalls, [['2', 6, 'BACKLOG', 15]]);
+  assert.equal(result.source.title, 'Hades');
+  assert.equal(result.target, 'BACKLOG');
+  assert.equal(result.items[0]?.['title'], 'Celeste');
+  assert.equal(result.items[0]?.['similarity'], 0.812);
+  assert.deepEqual(result.items[0]?.['shared'], { genres: ['Adventure'], keywords: ['flowchart'] });
+  assert.equal(result.items[1]?.['title'], '999');
+  assert.equal(result.items[1]?.['why'], 'Same series');
+
+  const byTitle = await call(client, 'get_similar_games', { title: 'Celeste', target: 'WISHLIST' });
+  assert.equal((byTitle.body as { source: { title: string } }).source.title, 'Celeste');
+  assert.deepEqual(similarCalls[1], ['1', 6, 'WISHLIST', 15]);
+});
+
+void test('get_similar_games rejects missing input and games outside the library', async () => {
+  const { client } = await connect();
+  const none = await call(client, 'get_similar_games');
+  assert.equal(none.isError, true);
+  assert.match(String(none.body), /igdbGameId and platformIgdbId, or a title/);
+
+  const unknown = await call(client, 'get_similar_games', { title: 'Tunic' });
+  assert.equal(unknown.isError, true);
+  assert.match(String(unknown.body), /not in the library/);
+
+  const byId = await call(client, 'get_similar_games', { igdbGameId: '999', platformIgdbId: 6 });
+  assert.equal(byId.isError, true);
 });

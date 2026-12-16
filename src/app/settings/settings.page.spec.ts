@@ -705,6 +705,52 @@ describe('SettingsPage CSV review fields', () => {
     expect(gameLine).toContain('2025-09-09T12:00:00.000Z');
   });
 
+  it('keeps stored completion dates when the file has no completedAt column', async () => {
+    const page = createPage();
+    const rows = [
+      makeGameRow({ igdbGameId: '1', status: 'completed' }),
+      makeGameRow({ igdbGameId: '2', status: 'replay' }),
+    ];
+    const headers = Object.keys(rows[0] ?? {}).filter((header) => header !== 'completedAt');
+    const csv = [
+      headers.join(','),
+      ...rows.map((row) => headers.map((header) => row[header] ?? '').join(',')),
+    ].join('\n');
+    const preview = (await page['parseImportCsv'](csv)) as Array<{
+      parsed: { completedAt: string | null | undefined } | null;
+    }>;
+    expect(preview.map((row) => row.parsed?.completedAt)).toEqual([undefined, undefined]);
+
+    const setGameTimestamps = vi.fn().mockResolvedValue(undefined);
+    const findGameByIdentity = vi.fn((igdbGameId: string) =>
+      Promise.resolve(igdbGameId === '1' ? { completedAt: '2026-03-01T12:00:00.000Z' } : undefined)
+    );
+    page['gameShelfService'] = {
+      addGame: vi.fn().mockResolvedValue(undefined),
+      findGameByIdentity,
+      setGameTimestamps,
+      setGameCustomMetadata: vi.fn().mockResolvedValue(undefined),
+      setGameCustomCover: vi.fn().mockResolvedValue(undefined),
+      setGameStatus: vi.fn().mockResolvedValue(undefined),
+      setGameRating: vi.fn().mockResolvedValue(undefined),
+      setGameNotes: vi.fn().mockResolvedValue(undefined),
+      setGameTags: vi.fn().mockResolvedValue(undefined),
+      createView: vi.fn().mockResolvedValue(undefined),
+    };
+    page.importPreviewRows = preview as never;
+    await page.applyImport();
+
+    const completedAtById = new Map(
+      setGameTimestamps.mock.calls.map(([id, , timestamps]) => [
+        id as string,
+        (timestamps as { completedAt?: string | null }).completedAt,
+      ])
+    );
+    // The library's date stays; a game new to the library gets none, not today's.
+    expect(completedAtById.get('1')).toBe('2026-03-01T12:00:00.000Z');
+    expect(completedAtById.get('2')).toBeNull();
+  });
+
   it('imports completedAt for completed and replay rows only, and keeps a blank date blank', async () => {
     const page = createPage();
     const rows = [

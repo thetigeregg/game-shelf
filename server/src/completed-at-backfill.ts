@@ -16,6 +16,13 @@ interface ArchivedEvent {
   serverTimestamp: string;
 }
 
+/**
+ * Adding, importing or rematching a game writes it in steps (the game, then its status), each its
+ * own sync event. A status that turns Completed this soon after the game appeared came from such
+ * a write, not from finishing the game, so it proves no date.
+ */
+export const UNPROVEN_COMPLETION_WINDOW_MS = 2 * 60 * 1000;
+
 const SYNC_EVENTS_COPY = /^COPY public\.sync_events \(([^)]+)\) FROM stdin;$/;
 
 /** Unescapes one column of pg_dump's COPY text format; `\N` is NULL. */
@@ -131,6 +138,7 @@ export async function extractCompletionArchive(
   for (const [key, events] of eventsByKey) {
     events.sort((left, right) => left.eventId - right.eventId);
     let present = false;
+    let appearedAt = 0;
     let status: string | null = null;
     let completedAt: string | null = null;
     for (const event of events) {
@@ -142,10 +150,22 @@ export async function extractCompletionArchive(
         // The first event shows the status but not when it was set: a completion that predates
         // the log has no proven date.
         present = true;
+        appearedAt = Date.parse(event.serverTimestamp);
         status = event.status;
         completedAt = null;
       } else {
-        completedAt = nextCompletedAt(status, completedAt, event.status, event.serverTimestamp);
+        const next: string | null = nextCompletedAt(
+          status,
+          completedAt,
+          event.status,
+          event.serverTimestamp
+        );
+        const stampedNow: boolean = next === event.serverTimestamp && next !== completedAt;
+        completedAt =
+          stampedNow &&
+          Date.parse(event.serverTimestamp) - appearedAt < UNPROVEN_COMPLETION_WINDOW_MS
+            ? null
+            : next;
         status = event.status;
       }
     }

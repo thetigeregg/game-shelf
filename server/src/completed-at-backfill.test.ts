@@ -72,6 +72,9 @@ void test('extractCompletionArchive replays game status histories from the dump'
     copyRow(7, '3::6', 'upsert', { status: 'completed' }, '2025-01-02 00:00:00+00'),
     copyRow(8, '3::6', 'delete', null, '2025-01-03 00:00:00+00'),
     copyRow(9, '3::6', 'upsert', { status: 'completed' }, '2025-01-04 00:00:00+00'),
+    // Written in steps (game, then status) a second apart: an import or rematch, not a completion.
+    copyRow(16, '9::6', 'upsert', { status: null }, '2025-06-10 00:00:00+00'),
+    copyRow(17, '9::6', 'upsert', { status: 'completed' }, '2025-06-10 00:00:01+00'),
     // Deleted for good, other entities, malformed rows.
     copyRow(10, '4::6', 'upsert', { status: 'playing' }, '2025-01-01 00:00:00+00'),
     copyRow(11, '4::6', 'delete', null, '2025-01-02 00:00:00+00'),
@@ -87,13 +90,14 @@ void test('extractCompletionArchive replays game status histories from the dump'
 
   const archive = await extractCompletionArchive(linesOf(dump));
 
-  assert.equal(archive.maxEventId, 15);
+  assert.equal(archive.maxEventId, 17);
   assert.deepEqual(archive.games, {
     '1::6': { status: 'completed', completedAt: '2025-02-01T00:00:00.000Z' },
     '2::6': { status: 'completed', completedAt: null },
     '3::6': { status: 'completed', completedAt: null },
     '5::6': { status: null, completedAt: null },
     '6::6': { status: null, completedAt: null },
+    '9::6': { status: 'completed', completedAt: null },
   });
 });
 

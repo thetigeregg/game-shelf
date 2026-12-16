@@ -457,7 +457,8 @@ export interface ExportCsvRow {
   key: string;
   value: string;
   enteredCollectionAt: string;
-  completedAt: string;
+  /** Absent when importing a file exported before the column existed. */
+  completedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -642,7 +643,7 @@ export function mapGameEntryToExportRow(game: GameEntry, tagById: Map<number, Ta
 export function serializeExportCsvRows(rows: ExportCsvRow[]): string {
   const lines = [
     CSV_HEADERS.join(','),
-    ...rows.map((row) => CSV_HEADERS.map((header) => escapeCsvValue(row[header])).join(',')),
+    ...rows.map((row) => CSV_HEADERS.map((header) => escapeCsvValue(row[header] ?? '')).join(',')),
   ];
 
   return lines.join('\n');

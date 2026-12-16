@@ -64,6 +64,7 @@ describe('GameShelfService series statuses', () => {
     repository = {
       upsertFromCatalog: vi.fn(),
       setGameStatus: vi.fn(),
+      setGameTimestamps: vi.fn().mockResolvedValue(undefined),
       exists: vi.fn(),
       remove: vi.fn().mockResolvedValue(undefined),
       listAll: vi.fn().mockResolvedValue([]),
@@ -104,6 +105,34 @@ describe('GameShelfService series statuses', () => {
       expect(repository['setGameStatus']).toHaveBeenCalledWith('100', 18, 'completed');
       expect(seriesService.setTimelineStatus).toHaveBeenCalledWith('100', null);
       expect(entry.status).toBe('completed');
+    });
+
+    it('dates a carried-over completion from the timeline, not today', async () => {
+      const today = '2026-12-16T00:00:00.000Z';
+      repository['upsertFromCatalog'].mockResolvedValue(makeEntry());
+      repository['setGameStatus'].mockResolvedValue(
+        makeEntry({ status: 'completed', completedAt: today })
+      );
+      repository['setGameTimestamps'].mockResolvedValue(
+        makeEntry({ status: 'completed', completedAt: '2026-01-01T00:00:00.000Z' })
+      );
+      seriesService.getTimelineStatuses.mockReturnValue(timelineStatuses({ '100': 'completed' }));
+
+      const entry = await service.addGame(CATALOG, 'collection', { enrichInBackground: false });
+
+      expect(repository['setGameTimestamps']).toHaveBeenCalledWith('100', 18, {
+        completedAt: '2026-01-01T00:00:00.000Z',
+      });
+      expect(entry.completedAt).toBe('2026-01-01T00:00:00.000Z');
+
+      // Replay has no completion date to carry; the update failing keeps the status result.
+      repository['setGameStatus'].mockResolvedValue(
+        makeEntry({ status: 'replay', completedAt: null })
+      );
+      repository['setGameTimestamps'].mockClear();
+      seriesService.getTimelineStatuses.mockReturnValue(timelineStatuses({ '100': 'replay' }));
+      await service.addGame(CATALOG, 'collection', { enrichInBackground: false });
+      expect(repository['setGameTimestamps']).not.toHaveBeenCalled();
     });
 
     it('keeps the status of an entry that already has one, dropping the timeline copy', async () => {

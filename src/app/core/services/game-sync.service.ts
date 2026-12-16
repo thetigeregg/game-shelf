@@ -1490,8 +1490,15 @@ export class GameSyncService implements SyncOutboxWriter {
 
     const payload = change.payload as Partial<GameListView>;
     const id = this.parsePositiveInteger(payload.id);
+
+    // Same rule as tags: an upsert without a usable id can't be matched to an
+    // existing row, and inserting it would add a new view on every replay.
+    if (id === null) {
+      return;
+    }
+
     const normalized: GameListView = {
-      id: id ?? undefined,
+      id,
       name:
         typeof payload.name === 'string' && payload.name.trim().length > 0
           ? payload.name.trim()

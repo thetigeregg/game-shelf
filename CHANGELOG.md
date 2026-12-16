@@ -4633,3 +4633,11 @@
 ## v1.124.0 - 2026-12-15
 
 - 2b52b085 feat(settings): per-platform compat dot and compat alerts (#788)
+
+## v1.124.1 - 2026-12-16
+
+- c8ce1ce4 fix(sync): skip view upserts without a usable id (#790)
+
+## v1.124.2 - 2026-12-16
+
+- 0b212bb7 refactor(views): remove iOS Views freeze diagnostics (#789)

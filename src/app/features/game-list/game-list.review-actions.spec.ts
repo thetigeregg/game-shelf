@@ -456,6 +456,7 @@ describe('game-list review actions', () => {
       const presentToast = vi.fn(() => Promise.resolve(undefined));
       Object.assign(page, {
         selectedGame: game,
+        isGameDetailModalOpen: true,
         isAddPlatformLoading: false,
         dismissDetailActionsPopover: vi.fn(() => Promise.resolve()),
         loadingController: {
@@ -479,6 +480,26 @@ describe('game-list review actions', () => {
 
       expect(t.addToLibrary).toHaveBeenCalledWith(t.catalog, 'collection');
       expect(t.onDetailPlatformSelect).toHaveBeenCalledWith(t.added);
+    });
+
+    it('does not reopen or switch the page when it changed during the add', async () => {
+      const game = createGame({ igdbGameId: '7', platformIgdbId: 130 });
+      const closed = setUp(game, {});
+      closed.addToLibrary.mockImplementation(() => {
+        Object.assign(closed.page, { isGameDetailModalOpen: false });
+        return Promise.resolve({ status: 'added', entry: closed.added });
+      });
+      await closed.page.addAnotherPlatformFromPopover();
+      expect(closed.addToLibrary).toHaveBeenCalled();
+      expect(closed.onDetailPlatformSelect).not.toHaveBeenCalled();
+
+      const moved = setUp(game, {});
+      moved.addToLibrary.mockImplementation(() => {
+        Object.assign(moved.page, { selectedGame: createGame({ igdbGameId: '99' }) });
+        return Promise.resolve({ status: 'added', entry: moved.added });
+      });
+      await moved.page.addAnotherPlatformFromPopover();
+      expect(moved.onDetailPlatformSelect).not.toHaveBeenCalled();
     });
 
     it('stays on the current platform when nothing was added', async () => {
@@ -511,6 +532,71 @@ describe('game-list review actions', () => {
       await t.page.addAnotherPlatformFromPopover();
 
       expect(t.addToLibrary).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('fix match', () => {
+    function setUp(before: GameEntry, after: GameEntry, droppedCopyLocationIds: string[]) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const presentToast = vi.fn(() => Promise.resolve(undefined));
+      Object.assign(page, {
+        selectedGame: before,
+        gameShelfService: {
+          rematchGame: vi.fn().mockResolvedValue({ entry: after, droppedCopyLocationIds }),
+        },
+        copySettingsService: {
+          getLocations: () => [
+            { id: 'ps-vita', name: 'PS Vita', kind: 'hardware', platformIgdbIds: [46] },
+            { id: 'switch', name: 'Switch', kind: 'hardware', platformIgdbIds: [130] },
+          ],
+        },
+        ngZone: {
+          run: (fn: () => void) => {
+            fn();
+          },
+        },
+        applyUpdatedGame: vi.fn(),
+        closeFixMatchModal: vi.fn(),
+        presentToast,
+      });
+      return { page, presentToast };
+    }
+
+    const replacement = { igdbGameId: '2', platformIgdbId: 130 } as GameCatalogResult;
+
+    it('names the copies a rematch to another platform did not keep', async () => {
+      const before = createGame({
+        platformIgdbId: 46,
+      });
+      before.copies = [
+        { locationId: 'ps-vita', addedAt: 'x' },
+        { locationId: 'gone', addedAt: 'x' },
+      ];
+      const after = createGame({ igdbGameId: '2', platformIgdbId: 130 });
+      after.copies = [{ locationId: 'gone', addedAt: 'x' }];
+      const { page, presentToast } = setUp(before, after, ['ps-vita']);
+
+      await page.onFixMatchSelected(replacement);
+
+      expect(presentToast).toHaveBeenCalledWith(
+        'Game match updated. Removed copy at PS Vita: wrong platform for the new match.',
+        'warning'
+      );
+    });
+
+    it('only reports copies the service dropped for platform', async () => {
+      // A copy missing afterwards for another reason (a failed write) isn't blamed on platform.
+      const before = { ...createGame({ platformIgdbId: 130 }) };
+      before.copies = [{ locationId: 'switch', addedAt: 'x' }];
+      const { page, presentToast } = setUp(
+        before,
+        createGame({ igdbGameId: '2', platformIgdbId: 130 }),
+        []
+      );
+
+      await page.onFixMatchSelected(replacement);
+
+      expect(presentToast).toHaveBeenCalledWith('Game match updated.', 'primary');
     });
   });
 

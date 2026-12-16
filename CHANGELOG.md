@@ -4669,3 +4669,7 @@
 ## v1.126.0 - 2026-12-16
 
 - e7e9df03 feat(mcp): add read-only MCP server for Claude Desktop (#798)
+
+## v1.127.0 - 2026-12-16
+
+- dc143562 feat(games): record completion dates with an archive backfill (#800)

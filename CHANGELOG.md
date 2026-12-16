@@ -4641,3 +4641,7 @@
 ## v1.124.2 - 2026-12-16
 
 - 0b212bb7 refactor(views): remove iOS Views freeze diagnostics (#789)
+
+## v1.124.3 - 2026-12-16
+
+- 6ed245ad fix(copies): drop copies that don't fit the platform on rematch (#792)

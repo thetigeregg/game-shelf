@@ -1,0 +1,20 @@
+{
+  "name": "game-shelf-mcp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --enable-source-maps bin/start.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "env NODE_ENV=test node --test --import tsx src/*.test.ts",
+    "test:coverage": "mkdir -p coverage && env NODE_ENV=test node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-functions=80 --test-coverage-branches=80 --test-coverage-include='src/**/*.ts' --test-coverage-exclude='src/**/*.test.ts' --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=coverage/lcov.info --import tsx src/*.test.ts && node ../scripts/coverage/normalize-lcov-paths.mjs coverage/lcov.info mcp"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2"
+  }
+}

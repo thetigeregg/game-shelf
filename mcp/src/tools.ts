@@ -1,7 +1,13 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { RecommendationTarget, RuntimeMode, TopRecommendationsResult } from './api-client.js';
+import type {
+  CatalogGame,
+  RecommendationItem,
+  RecommendationTarget,
+  RuntimeMode,
+  TopRecommendationsResult,
+} from './api-client.js';
 import type { LibraryEntry } from './library-store.js';
 import {
   findByTitle,
@@ -24,7 +30,12 @@ export interface RecommendationSource {
     runtimeMode: RuntimeMode,
     limit: number
   ): Promise<TopRecommendationsResult>;
+  getCatalogGame(igdbGameId: string): Promise<CatalogGame | null>;
 }
+
+/** Catalog lookups in flight at once; the game-details route allows 50 requests a minute. */
+const CATALOG_LOOKUP_CONCURRENCY = 4;
+const CATALOG_SUMMARY_MAX_CHARS = 300;
 
 const SERVER_INSTRUCTIONS = [
   "Read-only access to the user's Game Shelf: their video game library (Collection), Wishlist, and",
@@ -184,31 +195,84 @@ export function createGameShelfServer(
         target: result.target,
         runtimeMode: result.runtimeMode,
         generatedAt: result.generatedAt,
-        items: result.items.map((item) => {
-          const entry = library.find(item.igdbGameId, item.platformIgdbId);
-          return {
-            rank: item.rank,
-            score: Math.round(item.scoreTotal * 1000) / 1000,
-            ...(entry
-              ? toSummary(entry.game)
-              : {
-                  igdbGameId: item.igdbGameId,
-                  platformIgdbId: item.platformIgdbId,
-                  title: null,
-                }),
-            why: item.explanations.headline,
-            reasons: item.explanations.bullets.map((bullet) =>
-              bullet.evidence.length > 0
-                ? `${bullet.label}: ${bullet.evidence.join(', ')}`
-                : bullet.label
-            ),
-          };
-        }),
+        items: await describeRecommendations(result.items, library, recommendations),
       });
     }
   );
 
   return server;
+}
+
+/**
+ * Library games come from the synced library. Games outside it (Discovery, mostly) aren't in
+ * the sync log, so their details come from the cached game-details endpoint instead.
+ */
+async function describeRecommendations(
+  items: RecommendationItem[],
+  library: LibrarySource,
+  recommendations: RecommendationSource
+): Promise<Record<string, unknown>[]> {
+  const missing = [
+    ...new Set(
+      items
+        .filter((item) => !library.find(item.igdbGameId, item.platformIgdbId))
+        .map((item) => item.igdbGameId)
+    ),
+  ];
+  const catalog = new Map<string, CatalogGame | null>();
+  for (let start = 0; start < missing.length; start += CATALOG_LOOKUP_CONCURRENCY) {
+    const batch = missing.slice(start, start + CATALOG_LOOKUP_CONCURRENCY);
+    const results = await Promise.all(
+      batch.map((id) => recommendations.getCatalogGame(id).catch(() => null))
+    );
+    batch.forEach((id, index) => catalog.set(id, results[index] ?? null));
+  }
+
+  return items.map((item) => {
+    const entry = library.find(item.igdbGameId, item.platformIgdbId);
+    const details = entry
+      ? toSummary(entry.game)
+      : describeCatalogGame(item, catalog.get(item.igdbGameId) ?? null);
+    return {
+      rank: item.rank,
+      score: Math.round(item.scoreTotal * 1000) / 1000,
+      ...details,
+      why: item.explanations.headline,
+      reasons: item.explanations.bullets.map((bullet) =>
+        bullet.evidence.length > 0 ? `${bullet.label}: ${bullet.evidence.join(', ')}` : bullet.label
+      ),
+    };
+  });
+}
+
+function describeCatalogGame(
+  item: RecommendationItem,
+  game: CatalogGame | null
+): Record<string, unknown> {
+  if (!game) {
+    return {
+      igdbGameId: item.igdbGameId,
+      platformIgdbId: item.platformIgdbId,
+      title: null,
+      list: 'not in library',
+      note: 'Details unavailable; do not guess the title.',
+    };
+  }
+  const summary = game.summary;
+  return {
+    igdbGameId: item.igdbGameId,
+    platformIgdbId: item.platformIgdbId,
+    title: game.title,
+    platform: game.platforms.find((platform) => platform.id === item.platformIgdbId)?.name ?? null,
+    list: 'not in library',
+    releaseYear: game.releaseYear,
+    genres: game.genres,
+    themes: game.themes,
+    summary:
+      summary !== null && summary.length > CATALOG_SUMMARY_MAX_CHARS
+        ? `${summary.slice(0, CATALOG_SUMMARY_MAX_CHARS - 1)}…`
+        : summary,
+  };
 }
 
 export function overview(entries: LibraryEntry[]): Record<string, unknown> {

@@ -45,7 +45,7 @@ export function isLibraryGame(game: LibraryGame): boolean {
 }
 
 export function isOwned(game: LibraryGame): boolean {
-  return game.manualCopyCount > 0 || game.sourceCopies.length > 0;
+  return game.owned;
 }
 
 export function toSummary(game: LibraryGame): GameSummary {

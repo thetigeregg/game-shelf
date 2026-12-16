@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { TopRecommendationsResult } from './api-client.js';
+import type { CatalogGame, TopRecommendationsResult } from './api-client.js';
 import { LibraryStore } from './library-store.js';
 import { gameChange, pagedSource } from './test-fixtures.js';
 import { createGameShelfServer, type RecommendationSource } from './tools.js';
@@ -19,20 +19,27 @@ const changes = [
 ];
 
 async function connect(
-  recommendationResult: TopRecommendationsResult = { status: 'QUEUED', message: 'queued' }
-): Promise<{ client: Client; recommendationCalls: unknown[][] }> {
+  recommendationResult: TopRecommendationsResult = { status: 'QUEUED', message: 'queued' },
+  catalog: Partial<Record<string, CatalogGame | Error>> = {}
+): Promise<{ client: Client; recommendationCalls: unknown[][]; catalogCalls: string[] }> {
   const recommendationCalls: unknown[][] = [];
+  const catalogCalls: string[] = [];
   const recommendations: RecommendationSource = {
     getTopRecommendations: (...args) => {
       recommendationCalls.push(args);
       return Promise.resolve(recommendationResult);
+    },
+    getCatalogGame: (igdbGameId) => {
+      catalogCalls.push(igdbGameId);
+      const found = catalog[igdbGameId];
+      return found instanceof Error ? Promise.reject(found) : Promise.resolve(found ?? null);
     },
   };
   const server = createGameShelfServer(new LibraryStore(pagedSource(changes, 10)), recommendations);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  return { client, recommendationCalls };
+  return { client, recommendationCalls, catalogCalls };
 }
 
 async function call(
@@ -173,6 +180,65 @@ void test('get_recommendations joins the ranking with library titles', async () 
   assert.equal(result.items[0]?.['score'], 1.235);
   assert.deepEqual(result.items[0]?.['reasons'], ['Similar genres: Platform', 'Short']);
   assert.equal(result.items[1]?.['title'], null);
+  assert.match(String(result.items[1]?.['note']), /do not guess/);
+});
+
+void test('get_recommendations looks up games outside the library in the catalog', async () => {
+  const item = (igdbGameId: string, rank: number, platformIgdbId = 130) => ({
+    igdbGameId,
+    platformIgdbId,
+    rank,
+    scoreTotal: 1,
+    explanations: { headline: 'New to you', bullets: [] },
+  });
+  const { client, catalogCalls } = await connect(
+    {
+      status: 'READY',
+      target: 'DISCOVERY',
+      runtimeMode: 'NEUTRAL',
+      generatedAt: null,
+      items: [item('500', 1), item('501', 2), item('500', 3), item('502', 4), item('4', 5, 6)],
+    },
+    {
+      '500': {
+        igdbGameId: '500',
+        title: 'Tunic',
+        platforms: [
+          { id: 6, name: 'PC (Microsoft Windows)' },
+          { id: 130, name: 'Nintendo Switch' },
+        ],
+        releaseYear: 2022,
+        genres: ['Adventure'],
+        themes: ['Fantasy'],
+        summary: 'x'.repeat(400),
+      },
+      '501': new Error('upstream down'),
+      '502': {
+        igdbGameId: '502',
+        title: 'Short Hike',
+        platforms: [],
+        releaseYear: null,
+        genres: [],
+        themes: [],
+        summary: null,
+      },
+    }
+  );
+
+  const { body } = await call(client, 'get_recommendations', { target: 'DISCOVERY' });
+  const items = (body as { items: Record<string, unknown>[] }).items;
+
+  // Each missing id is looked up once; the discovery row from the sync log needs no lookup.
+  assert.deepEqual(catalogCalls.sort(), ['500', '501', '502']);
+  assert.equal(items[0]?.['title'], 'Tunic');
+  assert.equal(items[0]?.['platform'], 'Nintendo Switch');
+  assert.equal(items[0]?.['list'], 'not in library');
+  assert.equal((items[0]?.['summary'] as string).length, 300);
+  assert.equal(items[1]?.['title'], null);
+  assert.equal(items[2]?.['title'], 'Tunic');
+  assert.equal(items[3]?.['platform'], null);
+  assert.equal(items[3]?.['summary'], null);
+  assert.equal(items[4]?.['title'], 'Pool');
 });
 
 void test('get_recommendations uses defaults and reports a queued rebuild', async () => {

@@ -46,6 +46,17 @@ export type TopRecommendationsResult =
     }
   | { status: 'QUEUED'; message: string };
 
+/** IGDB details for a game outside the library, from the cached game-details endpoint. */
+export interface CatalogGame {
+  igdbGameId: string;
+  title: string;
+  platforms: { id: number; name: string }[];
+  releaseYear: number | null;
+  genres: string[];
+  themes: string[];
+  summary: string | null;
+}
+
 const CLIENT_TOKEN_HEADER = 'X-Game-Shelf-Client-Token';
 
 /**
@@ -109,6 +120,39 @@ export class GameShelfApiClient {
     };
   }
 
+  /** GET /v1/games/:id: the same cached lookup the Discover page uses. Null when not found. */
+  async getCatalogGame(igdbGameId: string): Promise<CatalogGame | null> {
+    const response = await this.fetchWithTimeout(`/v1/games/${encodeURIComponent(igdbGameId)}`, {
+      method: 'GET',
+    });
+    if (response.status === 404) {
+      return null;
+    }
+    const body = await readJson(response);
+    const item = isRecord(body) && isRecord(body['item']) ? body['item'] : null;
+    const title = item && typeof item['title'] === 'string' ? item['title'].trim() : '';
+    if (!item || !title) {
+      return null;
+    }
+    return {
+      igdbGameId,
+      title,
+      platforms: Array.isArray(item['platformOptions'])
+        ? item['platformOptions'].flatMap((option) =>
+            isRecord(option) &&
+            typeof option['id'] === 'number' &&
+            typeof option['name'] === 'string'
+              ? [{ id: option['id'], name: option['name'] }]
+              : []
+          )
+        : [],
+      releaseYear: typeof item['releaseYear'] === 'number' ? item['releaseYear'] : null,
+      genres: readStrings(item['genres']),
+      themes: readStrings(item['themes']),
+      summary: typeof item['summary'] === 'string' ? item['summary'] : null,
+    };
+  }
+
   private async request(path: string, init: RequestInit): Promise<unknown> {
     return readJson(await this.fetchWithTimeout(path, init));
   }
@@ -129,6 +173,12 @@ async function readJson(response: Response): Promise<unknown> {
     throw new Error(`The game-shelf API returned ${String(response.status)}.`);
   }
   return response.json();
+}
+
+function readStrings(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+    : [];
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

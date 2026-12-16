@@ -89,3 +89,64 @@ void test('getTopRecommendations reports a queued rebuild and rejects a malforme
     /Unexpected recommendations response/
   );
 });
+
+void test('getCatalogGame reads the cached game-details endpoint', async () => {
+  const fake = fakeFetch(200, {
+    item: {
+      title: ' Tunic ',
+      platformOptions: [{ id: 130, name: 'Nintendo Switch' }, { id: 'x' }, 'bad'],
+      releaseYear: 2022,
+      genres: ['Adventure', ' ', 3],
+      themes: 'not a list',
+      summary: 'A fox.',
+    },
+  });
+  const client = new GameShelfApiClient(config, fake.fetch);
+
+  assert.deepEqual(await client.getCatalogGame('500'), {
+    igdbGameId: '500',
+    title: 'Tunic',
+    platforms: [{ id: 130, name: 'Nintendo Switch' }],
+    releaseYear: 2022,
+    genres: ['Adventure'],
+    themes: [],
+    summary: 'A fox.',
+  });
+  assert.equal(fake.requests[0]?.url, 'https://example.test/api/v1/games/500');
+  assert.equal(fake.requests[0]?.init?.headers, undefined);
+});
+
+void test('getCatalogGame returns null for a missing game or title and rejects other errors', async () => {
+  assert.equal(
+    await new GameShelfApiClient(config, fakeFetch(404, {}).fetch).getCatalogGame('1'),
+    null
+  );
+  assert.equal(
+    await new GameShelfApiClient(
+      config,
+      fakeFetch(200, { item: { title: '' } }).fetch
+    ).getCatalogGame('1'),
+    null
+  );
+  assert.equal(
+    await new GameShelfApiClient(config, fakeFetch(200, { nope: true }).fetch).getCatalogGame('1'),
+    null
+  );
+  const sparse = await new GameShelfApiClient(
+    config,
+    fakeFetch(200, { item: { title: 'Bare' } }).fetch
+  ).getCatalogGame('1');
+  assert.deepEqual(sparse, {
+    igdbGameId: '1',
+    title: 'Bare',
+    platforms: [],
+    releaseYear: null,
+    genres: [],
+    themes: [],
+    summary: null,
+  });
+  await assert.rejects(
+    new GameShelfApiClient(config, fakeFetch(500, {}).fetch).getCatalogGame('1'),
+    /returned 500/
+  );
+});

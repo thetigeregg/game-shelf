@@ -21,6 +21,11 @@ It runs on your computer and reads the game-shelf API; it never writes.
   It never calls sync push.
 - **Recommendations:** `GET /v1/recommendations/top`, which needs no token. Like the Discover
   page, a read can queue a rebuild when the ranking is stale.
+- **Games outside the library** (mostly Discovery picks) aren't in the sync log, so their title,
+  platforms, genres and summary come from `GET /v1/games/:id`, the cached lookup the Discover
+  page uses (4 at a time; the route allows 50 requests a minute).
+- **Owned** follows the app's "Has a copy": a manual copy, or a LaunchBox copy whose file isn't
+  missing, on a platform that isn't in the synced manual-only platforms setting.
 - **Status change times** come from the sync log's server timestamps, so they're approximate. A
   game whose status hasn't changed since it entered the log has none.
 

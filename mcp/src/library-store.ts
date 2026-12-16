@@ -1,4 +1,9 @@
 import { isRecord, type SyncChange, type SyncPullResponse } from './api-client.js';
+import {
+  hasCountedCopy,
+  MANUAL_ONLY_PLATFORMS_SETTING_KEY,
+  parseManualOnlyPlatformIds,
+} from './copy-ownership.js';
 
 export type ListType = 'collection' | 'wishlist' | 'discovery';
 export type GameStatus = 'completed' | 'dropped' | 'playing' | 'paused' | 'replay' | 'wantToPlay';
@@ -23,6 +28,8 @@ export interface LibraryGame {
   platformIgdbId: number;
   title: string;
   platform: string;
+  /** The platform the user sees: a custom platform overrides IGDB's. */
+  effectivePlatformIgdbId: number;
   listType: ListType;
   status: GameStatus | null;
   rating: number | null;
@@ -48,6 +55,8 @@ export interface LibraryGame {
   compatStatus: string | null;
   manualCopyCount: number;
   sourceCopies: SourceCopyInfo[];
+  /** "Has a copy" as the app counts it; resolved against the manual-only platforms setting. */
+  owned: boolean;
   enteredCollectionAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
@@ -76,6 +85,7 @@ export class LibraryStore {
   private readonly source: SyncSource;
   private readonly entries = new Map<string, LibraryEntry>();
   private readonly tags = new Map<number, string>();
+  private manualOnlyPlatformIds: number[] = parseManualOnlyPlatformIds(undefined);
   private cursor = '0';
   private pending: Promise<void> | null = null;
 
@@ -92,17 +102,24 @@ export class LibraryStore {
   }
 
   allEntries(): LibraryEntry[] {
-    return [...this.entries.values()].map((entry) => ({
-      ...entry,
-      game: { ...entry.game, tagNames: this.resolveTagNames(entry.game) },
-    }));
+    return [...this.entries.values()].map((entry) => this.resolve(entry));
   }
 
   find(igdbGameId: string, platformIgdbId: number): LibraryEntry | null {
     const entry = this.entries.get(gameKey(igdbGameId, platformIgdbId));
-    return entry
-      ? { ...entry, game: { ...entry.game, tagNames: this.resolveTagNames(entry.game) } }
-      : null;
+    return entry ? this.resolve(entry) : null;
+  }
+
+  /** Fills in what depends on other synced entities: tag names and copy ownership. */
+  private resolve(entry: LibraryEntry): LibraryEntry {
+    return {
+      ...entry,
+      game: {
+        ...entry.game,
+        tagNames: this.resolveTagNames(entry.game),
+        owned: hasCountedCopy(entry.game, this.manualOnlyPlatformIds),
+      },
+    };
   }
 
   private async pullAll(): Promise<void> {
@@ -124,6 +141,8 @@ export class LibraryStore {
       this.applyGame(change);
     } else if (change.entityType === 'tag') {
       this.applyTag(change);
+    } else if (change.entityType === 'setting') {
+      this.applySetting(change);
     }
   }
 
@@ -174,6 +193,16 @@ export class LibraryStore {
     }
   }
 
+  private applySetting(change: SyncChange): void {
+    const payload = isRecord(change.payload) ? change.payload : null;
+    if (!payload || payload['key'] !== MANUAL_ONLY_PLATFORMS_SETTING_KEY) {
+      return;
+    }
+    this.manualOnlyPlatformIds = parseManualOnlyPlatformIds(
+      change.operation === 'delete' ? undefined : payload['value']
+    );
+  }
+
   private resolveTagNames(game: LibraryGame): string[] {
     const fromIds = game.tagIds
       .map((id) => this.tags.get(id))
@@ -204,6 +233,7 @@ function parseGame(
     platformIgdbId,
     title: readString(payload['customTitle']) ?? readString(payload['title']) ?? 'Untitled',
     platform: readString(payload['customPlatform']) ?? readString(payload['platform']) ?? 'Unknown',
+    effectivePlatformIgdbId: readNumber(payload['customPlatformIgdbId']) ?? platformIgdbId,
     listType,
     status: GAME_STATUSES.find((value) => value === status) ?? null,
     rating: readNumber(payload['rating']),
@@ -231,7 +261,7 @@ function parseGame(
     hltbCompletionistHours: readNumber(payload['hltbCompletionistHours']),
     criticScore: readNumber(payload['reviewScore']) ?? readNumber(payload['metacriticScore']),
     compatStatus: readString(payload['compatStatus']),
-    manualCopyCount: Array.isArray(payload['copies']) ? payload['copies'].length : 0,
+    manualCopyCount: countManualCopies(payload['copies']),
     sourceCopies: sourceCopies.flatMap((copy) => {
       if (!isRecord(copy)) {
         return [];
@@ -240,10 +270,29 @@ function parseGame(
       const copyStatus = readString(copy['status']);
       return label && copyStatus ? [{ label, status: copyStatus }] : [];
     }),
+    owned: false,
     enteredCollectionAt: readString(payload['enteredCollectionAt']),
     createdAt: readString(payload['createdAt']),
     updatedAt: readString(payload['updatedAt']),
   };
+}
+
+/** Valid manual copies, one per location, as the app counts them (normalizeGameCopies). */
+function countManualCopies(value: unknown): number {
+  if (!Array.isArray(value)) {
+    return 0;
+  }
+  const locations = new Set<string>();
+  for (const copy of value) {
+    if (!isRecord(copy)) {
+      continue;
+    }
+    const locationId = readString(copy['locationId']);
+    if (locationId && readString(copy['addedAt'])) {
+      locations.add(locationId);
+    }
+  }
+  return locations.size;
 }
 
 function readString(value: unknown): string | null {

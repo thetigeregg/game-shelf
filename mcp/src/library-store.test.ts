@@ -132,7 +132,12 @@ void test('games are parsed with custom fields, tag names and copies', async () 
           tagIds: [10, 99, 'x'],
           reviewScore: null,
           metacriticScore: 88,
-          copies: [{ locationId: 'a' }],
+          copies: [
+            { locationId: 'a', addedAt: '2026-01-01' },
+            { locationId: 'a', addedAt: '2026-02-01' },
+            { locationId: 'b' },
+            'bad',
+          ],
           sourceCopies: [{ label: 'NAS', status: 'present' }, { label: 'x' }, 'bad'],
           tags: [{ name: 'Embedded' }],
         }),
@@ -168,4 +173,81 @@ void test('games are parsed with custom fields, tag names and copies', async () 
   assert.equal(fallback.platform, 'Unknown');
   assert.deepEqual(fallback.tagNames, ['Embedded']);
   assert.equal(fallback.hltbMainHours, null);
+});
+
+void test('owned follows the app: valid manual copies, present LaunchBox copies off manual-only platforms', async () => {
+  const changes = [
+    // LaunchBox copy on PC, present: owned.
+    gameChange({ igdbGameId: '1', sourceCopies: [{ label: 'NAS', status: 'present' }] }),
+    // Only a missing file: not owned.
+    gameChange({ igdbGameId: '2', sourceCopies: [{ label: 'NAS', status: 'fileMissing' }] }),
+    // New 3DS groups with 3DS, a default manual-only platform: LaunchBox copies don't count.
+    gameChange({
+      igdbGameId: '3',
+      platformIgdbId: 137,
+      sourceCopies: [{ label: 'NAS', status: 'present' }],
+    }),
+    // A manual copy always counts.
+    gameChange({
+      igdbGameId: '4',
+      platformIgdbId: 37,
+      copies: [{ locationId: 'nintendo-3ds', addedAt: '2026-01-01' }],
+    }),
+    // A custom platform decides the group.
+    gameChange({
+      igdbGameId: '5',
+      customPlatformIgdbId: 20,
+      sourceCopies: [{ label: 'NAS', status: 'installed' }],
+    }),
+  ];
+  const store = new LibraryStore(pagedSource(changes, 20));
+  await store.refresh();
+  const owned = (id: string, platform: number) => store.find(id, platform)?.game.owned;
+
+  assert.equal(owned('1', 6), true);
+  assert.equal(owned('2', 6), false);
+  assert.equal(owned('3', 137), false);
+  assert.equal(owned('4', 37), true);
+  assert.equal(owned('5', 6), false);
+
+  // The synced setting replaces the default: PC becomes manual-only, 3DS doesn't.
+  changes.push({
+    eventId: 's1',
+    entityType: 'setting',
+    operation: 'upsert',
+    payload: { key: 'game-shelf:copies:manual-only-platforms', value: '[6]' },
+    serverTimestamp: '',
+  });
+  await store.refresh();
+  assert.equal(owned('1', 6), false);
+  assert.equal(owned('3', 137), true);
+  assert.equal(owned('5', 6), true);
+
+  // Other settings are ignored; deleting the setting restores the default.
+  changes.push(
+    {
+      eventId: 's2',
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: { key: 'game-shelf:other', value: '[]' },
+      serverTimestamp: '',
+    },
+    {
+      eventId: 's3',
+      entityType: 'setting',
+      operation: 'upsert',
+      payload: 'bad',
+      serverTimestamp: '',
+    },
+    {
+      eventId: 's4',
+      entityType: 'setting',
+      operation: 'delete',
+      payload: { key: 'game-shelf:copies:manual-only-platforms' },
+      serverTimestamp: '',
+    }
+  );
+  await store.refresh();
+  assert.equal(owned('1', 6), true);
+  assert.equal(owned('3', 137), false);
 });

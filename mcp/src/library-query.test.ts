@@ -18,6 +18,7 @@ function entry(game: Partial<LibraryGame>, statusChangedAt: string | null = null
       platformIgdbId: 6,
       title: 'Game',
       platform: 'PC',
+      effectivePlatformIgdbId: 6,
       listType: 'collection',
       status: null,
       rating: null,
@@ -43,6 +44,7 @@ function entry(game: Partial<LibraryGame>, statusChangedAt: string | null = null
       compatStatus: null,
       manualCopyCount: 0,
       sourceCopies: [],
+      owned: false,
       enteredCollectionAt: null,
       createdAt: null,
       updatedAt: null,
@@ -64,6 +66,7 @@ const library: LibraryEntry[] = [
       releaseYear: 2004,
       tagNames: ['Favorites'],
       manualCopyCount: 1,
+      owned: true,
     },
     '2026-12-01T00:00:00Z'
   ),
@@ -77,6 +80,7 @@ const library: LibraryEntry[] = [
     hltbMainHours: 8,
     releaseYear: 2018,
     sourceCopies: [{ label: 'NAS', status: 'present' }],
+    owned: true,
   }),
   entry(
     {

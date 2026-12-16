@@ -4665,3 +4665,7 @@
 ## v1.125.4 - 2026-12-16
 
 - a14aa340 fix(pricing): sync check-time-only price changes weekly (#797)
+
+## v1.126.0 - 2026-12-16
+
+- e7e9df03 feat(mcp): add read-only MCP server for Claude Desktop (#798)

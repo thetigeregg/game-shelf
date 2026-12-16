@@ -350,6 +350,9 @@ Scope note:
 - `BACKGROUND_JOBS_RETENTION_DAYS` (consumed by `worker-general`; default `30`)
 - `BACKGROUND_JOBS_CLEANUP_INTERVAL_MINUTES` (consumed by `worker-general`; default `60`)
 - `BACKGROUND_JOBS_CLEANUP_BATCH_SIZE` (consumed by `worker-general`; default `1000`)
+- `SYNC_COMPACTION_ENABLED` (consumed by `worker-general`; default `true`): deletes superseded sync events, keeping one per entity
+- `SYNC_COMPACTION_INTERVAL_HOURS` (consumed by `worker-general`; default `24`; also runs at startup)
+- `SYNC_COMPACTION_BATCH_SIZE` (consumed by `worker-general`; default `5000`)
 - `BACKGROUND_JOBS_STALE_RUNNING_MINUTES` (consumed by `worker-general`; default `30`)
 - `BACKGROUND_JOBS_STALE_RECOVERY_INTERVAL_MINUTES` (consumed by `worker-general`; default `5`)
 - `BACKGROUND_JOBS_LOCK_HEARTBEAT_SECONDS` (consumed by `worker-general` and `worker-recommendations`; default `30`)

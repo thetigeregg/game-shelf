@@ -182,6 +182,9 @@ Common stack env vars:
 - `BACKGROUND_JOBS_RETENTION_DAYS` (optional; default `30`; consumed by `worker-general`)
 - `BACKGROUND_JOBS_CLEANUP_INTERVAL_MINUTES` (optional; default `60`; consumed by `worker-general`)
 - `BACKGROUND_JOBS_CLEANUP_BATCH_SIZE` (optional; default `1000`; consumed by `worker-general`)
+- `SYNC_COMPACTION_ENABLED` (optional; default `true`; consumed by `worker-general`): deletes sync events that a later event for the same entity supersedes, so new devices download one event per game instead of its whole history
+- `SYNC_COMPACTION_INTERVAL_HOURS` (optional; default `24`; consumed by `worker-general`; also runs at startup)
+- `SYNC_COMPACTION_BATCH_SIZE` (optional; default `5000`; consumed by `worker-general`)
 - `BACKGROUND_JOBS_STALE_RUNNING_MINUTES` (optional; default `30`; consumed by `worker-general`)
 - `BACKGROUND_JOBS_STALE_RECOVERY_INTERVAL_MINUTES` (optional; default `5`; consumed by `worker-general`)
 - `BACKGROUND_JOBS_LOCK_HEARTBEAT_SECONDS` (optional; default `30`; consumed by worker services (`worker-general` and `worker-recommendations`))
@@ -353,6 +356,14 @@ Switch and Switch 2 prices come from the Nintendo eShop, through the two APIs th
 - **Manual prices:** as for the PlayStation Store, with an nsuid or eShop link (`https://ec.nintendo.com/CH/de/titles/<nsuid>`) instead of a product.
 - **If it stops working:** both APIs are unofficial. A failure is reported as `Nintendo eShop search …` or `Nintendo eShop price request failed with status …`, saved prices are kept, and the `gameshelf-nintendo-eshop` health check fails.
 - **Requests:** at most 2 at a time, 250 ms apart (`RATE_LIMIT_OUTBOUND_NINTENDO_ESHOP_*`). A first match costs a search plus one price request for all results; a refresh of a matched game costs one price request.
+
+### Sync log compaction
+
+Devices sync by pulling the `sync_events` log, and a device with no data yet pulls all of it. Every server write appends a full copy of the game, so without cleanup the log holds many copies of each game. `worker-general` deletes every event that a later event for the same entity supersedes, at startup and then every `SYNC_COMPACTION_INTERVAL_HOURS`, so the log keeps about one event per game, tag, view and setting.
+
+- **Safe for devices that already synced:** one ahead of a deleted event already applied it; one behind still pulls the newer event that replaced it. Delete events stay while they're the latest for their entity, so devices still remove the entity.
+- **Check before or after:** `npm run sync:compact` (from `server/`, or inside the API container) prints how many events would be deleted; `npm run sync:compact -- --apply` compacts right away.
+- **Disk space:** deleted rows are reused by later writes but don't shrink the table file. To give the space back after the first large compaction, run `VACUUM FULL sync_events;` once (it locks the table briefly while it rewrites it).
 
 ### Scraper health checks (Healthchecks.io)
 

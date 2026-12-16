@@ -4645,3 +4645,7 @@
 ## v1.124.3 - 2026-12-16
 
 - 6ed245ad fix(copies): drop copies that don't fit the platform on rematch (#792)
+
+## v1.125.0 - 2026-12-16
+
+- f80dda95 feat(game-list): add another platform from the game page (#793)

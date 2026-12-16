@@ -2956,7 +2956,12 @@ export class GameListComponent implements OnChanges, OnDestroy {
 
     try {
       const result = await this.addToLibraryWorkflow.addToLibrary(catalog, 'collection');
-      if (result.status === 'added' && result.entry) {
+      // The lookup and picker are slow: only switch if this game's page is still the one open.
+      const stillOpen =
+        this.isGameDetailModalOpen &&
+        this.selectedGame !== null &&
+        this.getGameKey(this.selectedGame) === this.getGameKey(game);
+      if (result.status === 'added' && result.entry && stillOpen) {
         this.onDetailPlatformSelect(result.entry);
       }
     } catch {

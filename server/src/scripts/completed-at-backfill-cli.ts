@@ -45,7 +45,12 @@ async function extract(): Promise<void> {
 }
 
 async function plan(apply: boolean): Promise<void> {
-  const archive = JSON.parse(await readStdin()) as CompletionArchive;
+  const input = (await readStdin()).trim();
+  if (!input) {
+    // Usually `docker exec` without -i, which passes no stdin.
+    throw new Error('No extract on stdin: pipe in the extract output (docker exec needs -i).');
+  }
+  const archive = JSON.parse(input) as CompletionArchive;
   // Loaded here so extract runs without database settings.
   const [{ config }, { createPool }, { applyGamePayloadPatch }] = await Promise.all([
     import('../config.js'),

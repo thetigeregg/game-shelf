@@ -4649,3 +4649,7 @@
 ## v1.125.0 - 2026-12-16
 
 - f80dda95 feat(game-list): add another platform from the game page (#793)
+
+## v1.125.1 - 2026-12-16
+
+- 45fecaa2 refactor(pricing): remove legacy psprices handling (#794)

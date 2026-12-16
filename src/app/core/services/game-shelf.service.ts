@@ -720,26 +720,50 @@ export class GameShelfService {
       }
     }
 
+    // A custom title and platform are the user's, like status and notes (e.g. a Vita game matched
+    // to a PC entry because IGDB doesn't list it on Vita), so they move to the new match. The
+    // repository drops either one when the new match already has that title or platform.
+    const customizations: {
+      title?: string;
+      platform?: { name: string; igdbId: number };
+    } = {};
+    if (typeof current.customTitle === 'string' && current.customTitle.trim().length > 0) {
+      customizations.title = current.customTitle;
+    }
+    if (
+      typeof current.customPlatformIgdbId === 'number' &&
+      typeof current.customPlatform === 'string' &&
+      current.customPlatform.trim().length > 0
+    ) {
+      customizations.platform = {
+        name: current.customPlatform,
+        igdbId: current.customPlatformIgdbId,
+      };
+    }
+    let withCustomizations = withNotes;
+    if (customizations.title !== undefined || customizations.platform !== undefined) {
+      const next = await this.repository.setGameCustomMetadata(
+        withNotes.igdbGameId,
+        withNotes.platformIgdbId,
+        customizations
+      );
+      if (next) {
+        withCustomizations = next;
+      }
+    }
+
     // Manual copies belong to the user, not the IGDB match: carry them over with their dates,
-    // except at a location that can't hold the new platform (a Vita copy on a Switch match).
-    // A copy at a deleted location is kept, so it still shows as "Unknown location". The rematch
-    // doesn't carry a custom platform over, so a copy that fits the old custom platform is kept
-    // too rather than lost with the old row.
+    // except at a location that can't hold the platform the game ends up on (a Vita copy on a
+    // Switch match). A copy at a deleted location is kept, so it still shows as "Unknown location".
     const locationsById = new Map(
       this.copySettings.getLocations().map((location) => [location.id, location])
     );
-    const fittingPlatformIds = [effectivePlatformIgdbId(withNotes)];
-    if (typeof current.customPlatformIgdbId === 'number') {
-      fittingPlatformIds.push(current.customPlatformIgdbId);
-    }
+    const newPlatformIgdbId = effectivePlatformIgdbId(withCustomizations);
     const droppedCopyLocationIds: string[] = [];
-    let withCopies = withNotes;
+    let withCopies = withCustomizations;
     for (const copy of normalizeGameCopies(current.copies)) {
       const location = locationsById.get(copy.locationId);
-      if (
-        location &&
-        !fittingPlatformIds.some((platformIgdbId) => locationFitsPlatform(location, platformIgdbId))
-      ) {
+      if (location && !locationFitsPlatform(location, newPlatformIgdbId)) {
         droppedCopyLocationIds.push(copy.locationId);
         continue;
       }

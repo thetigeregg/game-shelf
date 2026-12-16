@@ -46,7 +46,12 @@ import {
   normalizeTagIds,
   normalizeTheGamesDbUrl,
 } from './game-shelf-normalization';
-import { normalizeGameCopies } from '../data/game-copies';
+import {
+  effectivePlatformIgdbId,
+  locationFitsPlatform,
+  normalizeGameCopies,
+} from '../data/game-copies';
+import { CopySettingsService } from './copy-settings.service';
 import { isGameOnDiscount } from '../utils/game-filter-utils';
 import { pickLibraryStatus } from '../utils/series-timeline.util';
 import { SeriesService } from './series.service';
@@ -229,6 +234,7 @@ export class GameShelfService {
   private readonly clientWriteAuthService = inject(ClientWriteAuthService);
   private readonly preferenceStorage = inject(PreferenceStorageService);
   private readonly seriesService = inject(SeriesService);
+  private readonly copySettings = inject(CopySettingsService);
   private readonly statusChangesSubject = new Subject<GameStatusChange>();
 
   /** Statuses the user set on library games on this device (not ones synced from others). */
@@ -708,9 +714,19 @@ export class GameShelfService {
       }
     }
 
-    // Manual copies belong to the user, not the IGDB match: carry them over with their dates.
+    // Manual copies belong to the user, not the IGDB match: carry them over with their dates,
+    // except at a location that can't hold the new platform (a Vita copy on a Switch match).
+    // A copy at a deleted location is kept, so it still shows as "Unknown location".
+    const locationsById = new Map(
+      this.copySettings.getLocations().map((location) => [location.id, location])
+    );
+    const newPlatformIgdbId = effectivePlatformIgdbId(withNotes);
     let withCopies = withNotes;
     for (const copy of normalizeGameCopies(current.copies)) {
+      const location = locationsById.get(copy.locationId);
+      if (location && !locationFitsPlatform(location, newPlatformIgdbId)) {
+        continue;
+      }
       const next = await this.repository.setGameCopy(
         withCopies.igdbGameId,
         withCopies.platformIgdbId,

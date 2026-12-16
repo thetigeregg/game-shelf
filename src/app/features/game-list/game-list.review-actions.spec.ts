@@ -443,6 +443,66 @@ describe('game-list review actions', () => {
     expect(clearSelectionMode).toHaveBeenCalledOnce();
   });
 
+  describe('fix match', () => {
+    function setUp(before: GameEntry, after: GameEntry) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const presentToast = vi.fn(() => Promise.resolve(undefined));
+      Object.assign(page, {
+        selectedGame: before,
+        gameShelfService: { rematchGame: vi.fn().mockResolvedValue(after) },
+        copySettingsService: {
+          getLocations: () => [
+            { id: 'ps-vita', name: 'PS Vita', kind: 'hardware', platformIgdbIds: [46] },
+            { id: 'switch', name: 'Switch', kind: 'hardware', platformIgdbIds: [130] },
+          ],
+        },
+        ngZone: {
+          run: (fn: () => void) => {
+            fn();
+          },
+        },
+        applyUpdatedGame: vi.fn(),
+        closeFixMatchModal: vi.fn(),
+        presentToast,
+      });
+      return { page, presentToast };
+    }
+
+    const replacement = { igdbGameId: '2', platformIgdbId: 130 } as GameCatalogResult;
+
+    it('names the copies a rematch to another platform did not keep', async () => {
+      const before = createGame({
+        platformIgdbId: 46,
+      });
+      before.copies = [
+        { locationId: 'ps-vita', addedAt: 'x' },
+        { locationId: 'gone', addedAt: 'x' },
+      ];
+      const after = createGame({ igdbGameId: '2', platformIgdbId: 130 });
+      after.copies = [{ locationId: 'gone', addedAt: 'x' }];
+      const { page, presentToast } = setUp(before, after);
+
+      await page.onFixMatchSelected(replacement);
+
+      expect(presentToast).toHaveBeenCalledWith(
+        'Game match updated. Removed copy at PS Vita: wrong platform for the new match.',
+        'warning'
+      );
+    });
+
+    it('keeps the plain toast when every copy was carried over', async () => {
+      const copies = [{ locationId: 'switch', addedAt: 'x' }];
+      const { page, presentToast } = setUp(
+        { ...createGame({ platformIgdbId: 130 }), copies },
+        { ...createGame({ igdbGameId: '2', platformIgdbId: 130 }), copies }
+      );
+
+      await page.onFixMatchSelected(replacement);
+
+      expect(presentToast).toHaveBeenCalledWith('Game match updated.', 'primary');
+    });
+  });
+
   it('moves selected games using batched service call', async () => {
     const page = Object.create(GameListComponent.prototype) as GameListComponent & {
       displayedGames: GameEntry[];

@@ -3390,6 +3390,61 @@ describe('GameShelfService', () => {
     expect(result.copies?.map((copy) => copy.locationId)).toEqual(['nintendo-switch']);
   });
 
+  it('drops copies at locations that cannot hold the rematched platform', async () => {
+    const current: GameEntry = {
+      id: 10,
+      igdbGameId: '123',
+      title: 'Vita Game',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platform: 'PlayStation Vita',
+      platformIgdbId: 46,
+      tagIds: [],
+      releaseDate: null,
+      releaseYear: null,
+      status: null,
+      rating: null,
+      copies: [
+        { locationId: 'ps-vita', addedAt: '2026-03-01T00:00:00.000Z' },
+        { locationId: 'nintendo-switch', addedAt: '2026-03-02T00:00:00.000Z' },
+        { locationId: 'deleted-location', addedAt: '2026-03-03T00:00:00.000Z' },
+      ],
+      listType: 'collection',
+      createdAt: 'x',
+      updatedAt: 'x',
+    };
+    const upserted: GameEntry = {
+      ...current,
+      igdbGameId: '456',
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      copies: [],
+    };
+
+    repository.exists.mockResolvedValue(current);
+    repository.upsertFromCatalog.mockResolvedValue(upserted);
+    repository.setGameTimestamps.mockResolvedValue(upserted);
+    repository.setGameCopy.mockResolvedValue(upserted);
+    repository.listTags.mockResolvedValue([]);
+    searchApi.lookupCompletionTimes.mockReturnValue(of(null));
+
+    await service.rematchGame('123', 46, {
+      igdbGameId: '456',
+      title: 'Switch Game',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platforms: ['Nintendo Switch'],
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      releaseDate: null,
+      releaseYear: null,
+    });
+
+    const carried = repository.setGameCopy.mock.calls.map((call) => call[2] as string);
+    // The Vita location can't hold a Switch game; an unknown location is kept.
+    expect(carried).toEqual(['nintendo-switch', 'deleted-location']);
+  });
+
   it('does not remove entry during rematch when identity is unchanged', async () => {
     const current: GameEntry = {
       id: 10,

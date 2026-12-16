@@ -362,6 +362,7 @@ Switch and Switch 2 prices come from the Nintendo eShop, through the two APIs th
 Devices sync by pulling the `sync_events` log, and a device with no data yet pulls all of it. Every server write appends a full copy of the game, so without cleanup the log holds many copies of each game. `worker-general` deletes every event that a later event for the same entity supersedes, at startup and then every `SYNC_COMPACTION_INTERVAL_HOURS`, so the log keeps about one event per game, tag, view and setting.
 
 - **Safe for devices that already synced:** one ahead of a deleted event already applied it; one behind still pulls the newer event that replaced it. Delete events stay while they're the latest for their entity, so devices still remove the entity.
+- **Price checks:** a Steam, PlayStation Store or Nintendo eShop check that finds the same price only changes its check time. That syncs only once the time devices have is at least 7 days old, so unchanged prices don't add events on every check; real price changes sync right away.
 - **Check before or after:** `npm run sync:compact` (from `server/`, or inside the API container) prints how many events would be deleted; `npm run sync:compact -- --apply` compacts right away.
 - **Disk space:** deleted rows are reused by later writes but don't shrink the table file. To give the space back after the first large compaction, run `VACUUM FULL sync_events;` once (it locks the table briefly while it rewrites it).
 

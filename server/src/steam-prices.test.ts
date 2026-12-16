@@ -13,6 +13,16 @@ class GamePoolMock {
   private syncEventInsertCount = 0;
   private notificationSettingsReadCount = 0;
   private notificationTokenReadCount = 0;
+  private lastSyncedCheckTime: string | null = null;
+  private syncedCheckTimeReadCount = 0;
+
+  setLastSyncedCheckTime(value: string | null): void {
+    this.lastSyncedCheckTime = value;
+  }
+
+  getSyncedCheckTimeReadCount(): number {
+    return this.syncedCheckTimeReadCount;
+  }
 
   seed(igdbGameId: string, platformIgdbId: number, payload: Record<string, unknown>): void {
     this.rowsByIdentity.set(`${igdbGameId}::${String(platformIgdbId)}`, { payload });
@@ -75,6 +85,14 @@ class GamePoolMock {
         });
       }
       return Promise.resolve({ rows: [], rowCount: 0 });
+    }
+
+    if (normalized.startsWith('select payload->>$2 as checked_at from sync_events')) {
+      this.syncedCheckTimeReadCount += 1;
+      assert.equal(params[1], 'steamPriceFetchedAt');
+      return Promise.resolve({
+        rows: this.lastSyncedCheckTime === null ? [] : [{ checked_at: this.lastSyncedCheckTime }],
+      });
     }
 
     if (
@@ -757,4 +775,84 @@ void test('Steam route returns 502 on Steam upstream failure', async () => {
   assert.equal(body['error'], 'Unable to fetch Steam prices.');
 
   await app.close();
+});
+
+// The state a previous check of the appdetails response below left, minus its check times.
+const UNCHANGED_STEAM_PRICE_PAYLOAD: Record<string, unknown> = {
+  title: 'Grand Theft Auto IV',
+  listType: 'wishlist',
+  steamAppId: 204100,
+  steamPriceCountry: 'CH',
+  steamPriceSource: 'steam_store',
+  steamPriceUrl: 'https://store.steampowered.com/app/204100',
+  steamPriceAmount: 49.99,
+  steamPriceCurrency: 'CHF',
+  steamPriceInitialAmount: 69.99,
+  steamPriceDiscountPercent: 29,
+  steamPriceIsFree: false,
+  priceSource: 'steam_store',
+  priceAmount: 49.99,
+  priceCurrency: 'CHF',
+  priceRegularAmount: 69.99,
+  priceDiscountPercent: 29,
+  priceIsFree: false,
+  priceUrl: 'https://store.steampowered.com/app/204100',
+};
+
+async function checkUnchangedSteamPrice(pool: GamePoolMock): Promise<void> {
+  const app = Fastify();
+  await registerSteamPricesRoute(app, pool as unknown as Pool, {
+    fetchImpl: () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            '204100': {
+              success: true,
+              data: {
+                is_free: false,
+                price_overview: {
+                  currency: 'CHF',
+                  initial: 6999,
+                  final: 4999,
+                  discount_percent: 29,
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      ),
+  });
+  const response = await app.inject({
+    method: 'GET',
+    url: '/v1/steam/prices?igdbGameId=960&platformIgdbId=6&cc=CH',
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['x-gameshelf-steam-price-cache'], 'MISS');
+  await app.close();
+}
+
+void test('Steam check that only changes the check time skips the sync event while devices are recent', async () => {
+  const pool = new GamePoolMock();
+  pool.seed('960', 6, { ...UNCHANGED_STEAM_PRICE_PAYLOAD });
+  pool.setLastSyncedCheckTime(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+
+  await checkUnchangedSteamPrice(pool);
+
+  const persisted = pool.getPayload('960', 6);
+  assert.ok(persisted);
+  assert.equal(typeof persisted['steamPriceFetchedAt'], 'string');
+  assert.equal(pool.getSyncedCheckTimeReadCount(), 1);
+  assert.equal(pool.getSyncEventInsertCount(), 0);
+});
+
+void test('Steam check that only changes the check time syncs once the devices copy is a week old', async () => {
+  const pool = new GamePoolMock();
+  pool.seed('960', 6, { ...UNCHANGED_STEAM_PRICE_PAYLOAD });
+  pool.setLastSyncedCheckTime(new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString());
+
+  await checkUnchangedSteamPrice(pool);
+
+  assert.equal(pool.getSyncedCheckTimeReadCount(), 1);
+  assert.equal(pool.getSyncEventInsertCount(), 1);
 });

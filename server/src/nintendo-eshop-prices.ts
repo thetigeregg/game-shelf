@@ -43,6 +43,7 @@ import {
   readPriceRetryState,
   readReleaseYear,
 } from './price-source-common.js';
+import { shouldSyncPriceCheck } from './price-check-sync.js';
 
 interface NintendoEshopPricesRouteOptions {
   fetchImpl?: typeof fetch;
@@ -940,13 +941,24 @@ async function persistNintendoEshopSnapshot(
   const updatedPayload =
     normalizePayloadObject(updateResult.rows[0]?.next_payload) ?? params.payload;
   const hasChanges = (updateResult.rowCount ?? updateResult.rows.length) > 0;
-  if (hasChanges && !isDiscoveryListType(updatedPayload['listType'])) {
+  const entityKey = `${params.igdbGameId}::${String(params.platformIgdbId)}`;
+  if (
+    hasChanges &&
+    !isDiscoveryListType(updatedPayload['listType']) &&
+    (await shouldSyncPriceCheck(pool, {
+      entityKey,
+      previousPayload,
+      nextPayload: updatedPayload,
+      checkTimeKey: 'nintendoEshopFetchedAt',
+      checkTimeKeys: ['nintendoEshopFetchedAt', 'priceFetchedAt'],
+    }))
+  ) {
     await pool.query(
       `
       INSERT INTO sync_events (entity_type, entity_key, operation, payload, server_timestamp)
       VALUES ('game', $1, 'upsert', $2::jsonb, NOW())
       `,
-      [`${params.igdbGameId}::${String(params.platformIgdbId)}`, JSON.stringify(updatedPayload)]
+      [entityKey, JSON.stringify(updatedPayload)]
     );
   }
 

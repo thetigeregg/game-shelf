@@ -954,23 +954,6 @@ export const MIGRATIONS: string[] = [
   SET
     payload = payload || jsonb_strip_nulls(
       jsonb_build_object(
-        'psPricesMatchLocked',
-        CASE
-          WHEN (
-            NOT (payload ? 'psPricesMatchLocked')
-            OR payload->>'psPricesMatchLocked' NOT IN ('true', 'false')
-          )
-          AND (
-            BTRIM(COALESCE(payload->>'psPricesMatchQueryTitle', '')) <> ''
-            AND (
-              BTRIM(COALESCE(payload->>'title', '')) = ''
-              OR BTRIM(COALESCE(payload->>'psPricesMatchQueryTitle', '')) <>
-                BTRIM(COALESCE(payload->>'title', ''))
-            )
-          )
-          THEN TRUE
-          ELSE NULL
-        END,
         'hltbMatchLocked',
         CASE
           WHEN (
@@ -1030,9 +1013,7 @@ export const MIGRATIONS: string[] = [
     updated_at = NOW()
   WHERE
     (
-      NOT (payload ? 'psPricesMatchLocked')
-      OR payload->>'psPricesMatchLocked' NOT IN ('true', 'false')
-      OR NOT (payload ? 'hltbMatchLocked')
+      NOT (payload ? 'hltbMatchLocked')
       OR payload->>'hltbMatchLocked' NOT IN ('true', 'false')
       OR NOT (payload ? 'reviewMatchLocked')
       OR payload->>'reviewMatchLocked' NOT IN ('true', 'false')
@@ -1040,23 +1021,6 @@ export const MIGRATIONS: string[] = [
     AND payload IS DISTINCT FROM (
       payload || jsonb_strip_nulls(
         jsonb_build_object(
-          'psPricesMatchLocked',
-          CASE
-            WHEN (
-              NOT (payload ? 'psPricesMatchLocked')
-              OR payload->>'psPricesMatchLocked' NOT IN ('true', 'false')
-            )
-            AND (
-              BTRIM(COALESCE(payload->>'psPricesMatchQueryTitle', '')) <> ''
-              AND (
-                BTRIM(COALESCE(payload->>'title', '')) = ''
-                OR BTRIM(COALESCE(payload->>'psPricesMatchQueryTitle', '')) <>
-                  BTRIM(COALESCE(payload->>'title', ''))
-              )
-            )
-            THEN TRUE
-            ELSE NULL
-          END,
           'hltbMatchLocked',
           CASE
             WHEN (

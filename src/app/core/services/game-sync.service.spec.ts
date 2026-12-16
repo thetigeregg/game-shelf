@@ -3214,14 +3214,14 @@ describe('GameSyncService', () => {
     expect(attemptMeta?.value).toBeTruthy();
   });
 
-  it('keeps every known price source, including the PlayStation Store', () => {
+  it('keeps every current price source and drops the removed psprices', () => {
     const normalizePriceSource = (
       service as unknown as { normalizePriceSource: (value: unknown) => unknown }
     ).normalizePriceSource.bind(service);
     expect(normalizePriceSource('steam_store')).toBe('steam_store');
     expect(normalizePriceSource('playstation_store')).toBe('playstation_store');
     expect(normalizePriceSource('nintendo_eshop')).toBe('nintendo_eshop');
-    expect(normalizePriceSource('psprices')).toBe('psprices');
+    expect(normalizePriceSource('psprices')).toBeNull();
     expect(normalizePriceSource('epic_games')).toBeNull();
   });
 

@@ -128,7 +128,7 @@ export function resolveAdminPricingSource(
   platformIgdbId: number | null | undefined,
   priceSource?: string | null
 ): 'steam_store' | 'playstation_store' | 'nintendo_eshop' {
-  // A price saved before psprices was removed opens on the platform's current source.
+  // A missing or unknown source opens on the platform's current source.
   if (
     priceSource === 'steam_store' ||
     priceSource === 'playstation_store' ||

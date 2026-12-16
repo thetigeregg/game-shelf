@@ -1468,12 +1468,7 @@ export class IgdbProxyService implements GameSearchApi {
   }
 
   private normalizePriceSource(value: unknown): PriceSource | null {
-    if (
-      value === 'steam_store' ||
-      value === 'playstation_store' ||
-      value === 'nintendo_eshop' ||
-      value === 'psprices'
-    ) {
+    if (value === 'steam_store' || value === 'playstation_store' || value === 'nintendo_eshop') {
       return value;
     }
 

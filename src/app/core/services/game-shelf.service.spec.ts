@@ -2264,7 +2264,7 @@ describe('GameShelfService', () => {
     expect(catalog.psPricesMatchLocked).toBeNull();
   });
 
-  it('drops a leftover psprices price for a PS game the PlayStation Store has no price for', async () => {
+  it('drops a price from another source for a PS game the PlayStation Store has no price for', async () => {
     const existingEntry: GameEntry = {
       igdbGameId: '201',
       title: 'Obscure Game',
@@ -2275,10 +2275,10 @@ describe('GameShelfService', () => {
       releaseDate: null,
       releaseYear: 2015,
       listType: 'wishlist',
-      priceSource: 'psprices',
+      priceSource: 'steam_store',
       priceAmount: 9.9,
       priceCurrency: 'CHF',
-      priceUrl: 'https://psprices.com/region-ch/game/1/obscure',
+      priceUrl: 'https://store.steampowered.com/app/1/',
       priceFetchedAt: '2026-11-01T00:00:00.000Z',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',

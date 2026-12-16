@@ -2501,8 +2501,8 @@ export class GameShelfService {
 
   /**
    * The saved price to keep when a lookup comes back unavailable. For PS4/PS5 and Switch/Switch 2
-   * a price left over from psprices isn't kept: psprices no longer prices them, the server clears
-   * it once the platform's store has looked, and keeping it here would sync it back.
+   * only a price from the platform's own store is kept: the server sets those prices, and keeping
+   * one from another source here would sync it back.
    */
   private snapshotRetainablePrice(game: GameEntry): UnifiedPriceSnapshot | null {
     const snapshot = this.snapshotUnifiedPriceFromGame(game);
@@ -2527,12 +2527,7 @@ export class GameShelfService {
     >
   ): UnifiedPriceSnapshot | null {
     const source = game.priceSource;
-    if (
-      source !== 'steam_store' &&
-      source !== 'playstation_store' &&
-      source !== 'nintendo_eshop' &&
-      source !== 'psprices'
-    ) {
+    if (source !== 'steam_store' && source !== 'playstation_store' && source !== 'nintendo_eshop') {
       return null;
     }
 

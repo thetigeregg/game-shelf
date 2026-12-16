@@ -580,9 +580,6 @@ async function persistSteamSnapshot(
     patchPayload['priceDiscountPercent'] = bestPrice.discountPercent ?? null;
     patchPayload['priceIsFree'] = bestPrice.isFree ?? null;
     patchPayload['priceUrl'] = bestPrice.url;
-    patchPayload['psPricesUrl'] = null;
-    patchPayload['psPricesTitle'] = null;
-    patchPayload['psPricesPlatform'] = null;
     patchPayload['steamPriceUrl'] = bestPrice.url;
     patchPayload['steamPriceAmount'] = bestPrice.amount;
     patchPayload['steamPriceCurrency'] = bestPrice.currency ?? null;

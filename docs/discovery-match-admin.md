@@ -279,7 +279,6 @@ Saving pricing writes provider fields such as:
 It also:
 
 - sets the platform's pricing lock: `playstationStoreMatchLocked` (PS4/PS5), `nintendoEshopMatchLocked` (Switch/Switch 2) or `psPricesMatchLocked` (Steam, which still uses that older key)
-- clears any pin left over from psprices (`psPricesUrl`, `psPricesTitle`, `psPricesPlatform`)
 
 The price source must be `steam_store`, `playstation_store` or `nintendo_eshop`, and defaults to the platform's own. A platform without a price source can't be priced.
 
@@ -309,7 +308,7 @@ Clearing review:
 
 Clearing pricing:
 
-- nulls all unified pricing fields, the PlayStation Store and Nintendo eShop match fields, and any psprices fields left over
+- nulls all unified pricing fields and the PlayStation Store and Nintendo eShop match fields
 - sets all pricing locks to `false`
 
 Once a provider is cleared, automatic enrichment is allowed to populate it again if the relevant background or lookup path runs later.

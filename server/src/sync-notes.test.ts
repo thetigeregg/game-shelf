@@ -314,8 +314,8 @@ async function pushGame(payload: Record<string, unknown>): Promise<Record<string
 }
 
 void test('sync push keeps server PS4/PS5 prices when a client sends a non-store price', async () => {
-  // An older app version doesn't know the PlayStation Store source: it sends null or an old
-  // psprices price, which mustn't replace the server's store price.
+  // An older app version doesn't know the PlayStation Store source: it sends null or a price
+  // from another source, which mustn't replace the server's store price.
   for (const priceSource of [null, 'psprices']) {
     const normalized = await pushGame({
       igdbGameId: '125',
@@ -326,9 +326,9 @@ void test('sync push keeps server PS4/PS5 prices when a client sends a non-store
       priceSource,
       priceAmount: 31.9,
       priceUrl: 'https://psprices.com/region-ch/game/1/game',
-      psPricesUrl: 'https://psprices.com/region-ch/game/1/game',
+      psPricesMatchLocked: true,
     });
-    for (const key of ['priceSource', 'priceAmount', 'priceUrl', 'psPricesUrl']) {
+    for (const key of ['priceSource', 'priceAmount', 'priceUrl', 'psPricesMatchLocked']) {
       assert.equal(Object.prototype.hasOwnProperty.call(normalized, key), false, key);
     }
   }
@@ -344,9 +344,9 @@ void test('sync push keeps server Switch prices when a client sends a non-eShop 
       listType: 'wishlist',
       priceSource: 'psprices',
       priceAmount: 39.9,
-      psPricesUrl: 'https://psprices.com/region-ch/game/1/game',
+      psPricesMatchLocked: true,
     });
-    for (const key of ['priceSource', 'priceAmount', 'psPricesUrl']) {
+    for (const key of ['priceSource', 'priceAmount', 'psPricesMatchLocked']) {
       assert.equal(Object.prototype.hasOwnProperty.call(normalized, key), false, key);
     }
   }
@@ -1039,14 +1039,10 @@ void test('sync game upsert SQL preserves unified pricing fields on conflict', a
   assert.equal(capturedInsertSql.includes("'priceDiscountPercent'"), true);
   assert.equal(capturedInsertSql.includes("'priceIsFree'"), true);
   assert.equal(capturedInsertSql.includes("'priceUrl'"), true);
-  assert.equal(capturedInsertSql.includes("'psPricesMatchQueryTitle'"), true);
-  assert.equal(capturedInsertSql.includes("'psPricesMatchTitle'"), true);
-  assert.equal(capturedInsertSql.includes("'psPricesCandidates'"), true);
-  assert.equal(capturedInsertSql.includes("'psPricesUrl'"), true);
-  assert.equal(capturedInsertSql.includes("'psPricesPriceAmount'"), true);
-  assert.equal(capturedInsertSql.includes("'psPricesDiscountPercent'"), true);
-  assert.equal(capturedInsertSql.includes("'psPricesTitle'"), true);
-  assert.equal(capturedInsertSql.includes("'psPricesSource'"), true);
+  // Steam's price lock is kept; the removed psprices scrape fields aren't carried any more.
+  assert.equal(capturedInsertSql.includes("'psPricesMatchLocked'"), true);
+  assert.equal(capturedInsertSql.includes("'psPricesUrl'"), false);
+  assert.equal(capturedInsertSql.includes("'psPricesCandidates'"), false);
   assert.equal(capturedInsertSql.includes("'hltbMatchQueryTitle'"), true);
   assert.equal(capturedInsertSql.includes("'hltbMatchQueryReleaseYear'"), true);
   assert.equal(capturedInsertSql.includes("'hltbMatchQueryPlatform'"), true);

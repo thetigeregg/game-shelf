@@ -321,16 +321,11 @@ void test('PlayStation Store route searches, matches and saves the exact price',
   await app.close();
 });
 
-void test('PlayStation Store route takes over a PS game from psprices', async () => {
+void test('PlayStation Store route prices a PS game and drops the Steam price lock', async () => {
   const pool = new GamePoolMock();
   pool.seed('1', 167, {
     title: 'Hades II',
     listType: 'wishlist',
-    priceSource: 'psprices',
-    priceAmount: 31.9,
-    psPricesUrl: 'https://psprices.com/region-ch/game/123/hades-ii',
-    psPricesTitle: 'Hades II',
-    psPricesPlatform: 'PS5',
     psPricesMatchLocked: true,
   });
   const store = fakeStore({
@@ -347,9 +342,6 @@ void test('PlayStation Store route takes over a PS game from psprices', async ()
   const stored = pool.getPayload('1', 167);
   assert.equal(stored['priceSource'], 'playstation_store');
   assert.equal(stored['priceAmount'], 29.9);
-  assert.equal(stored['psPricesUrl'], null);
-  assert.equal(stored['psPricesTitle'], null);
-  assert.equal(stored['psPricesPlatform'], null);
   assert.equal(stored['psPricesMatchLocked'], null);
   await app.close();
 });
@@ -683,33 +675,6 @@ void test('PlayStation Store lookup without a match clears the stale store price
     url: '/v1/playstation-store/prices?igdbGameId=21&platformIgdbId=167',
   });
   assert.equal(json(next.body)['status'], 'unavailable', 'no stale price served as fresh');
-  await app.close();
-});
-
-void test('PlayStation Store lookup without a match clears a price left over from psprices', async () => {
-  const pool = new GamePoolMock();
-  pool.seed('22', 48, {
-    title: 'Obscure Game',
-    listType: 'wishlist',
-    priceSource: 'psprices',
-    priceAmount: 9.9,
-    priceUrl: 'https://psprices.com/region-ch/game/1/obscure',
-    psPricesUrl: 'https://psprices.com/region-ch/game/1/obscure',
-  });
-  const store = fakeStore({ search: { 'Obscure Game': [] } });
-  const app = await buildApp(pool, store.fetchImpl);
-
-  await app.inject({
-    method: 'GET',
-    url: '/v1/playstation-store/prices?igdbGameId=22&platformIgdbId=48',
-  });
-
-  const stored = pool.getPayload('22', 48);
-  assert.equal(stored['priceSource'], null);
-  assert.equal(stored['priceAmount'], null);
-  assert.equal(stored['priceUrl'], null);
-  assert.equal(stored['psPricesUrl'], null);
-  assert.equal(stored['playstationStoreMatchConfidence'], 'none');
   await app.close();
 });
 

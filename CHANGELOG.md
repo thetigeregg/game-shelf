@@ -4653,3 +4653,7 @@
 ## v1.125.1 - 2026-12-16
 
 - 45fecaa2 refactor(pricing): remove legacy psprices handling (#794)
+
+## v1.125.2 - 2026-12-16
+
+- fe989759 fix(rematch): keep custom platform and title on Fix Match (#795)

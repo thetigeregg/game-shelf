@@ -182,12 +182,37 @@ describe('GameShelfService', () => {
       enteredCollectionAt: '2024-01-01T00:00:00.000Z',
     });
 
-    await service.setGameTimestamps('123', 130, {
+    repository.listTags.mockResolvedValue([
+      {
+        id: 3,
+        name: 'Favorites',
+        color: '#ff0000',
+        createdAt: '2024-01-01T00:00:00.000Z',
+        updatedAt: '2024-01-01T00:00:00.000Z',
+      },
+    ]);
+    repository.setGameTimestamps.mockResolvedValueOnce({
+      igdbGameId: '123',
+      platformIgdbId: 130,
+      title: 'Mario Kart',
+      coverUrl: null,
+      coverSource: 'none',
+      platform: 'Switch',
+      releaseDate: null,
+      releaseYear: null,
+      listType: 'collection',
+      tagIds: [3],
+      createdAt: '2024-01-01T00:00:00.000Z',
+      updatedAt: '2024-01-02T00:00:00.000Z',
+    });
+    const result = await service.setGameTimestamps('123', 130, {
       updatedAt: '2024-01-02T00:00:00.000Z',
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(repository.listByType).toHaveBeenCalledTimes(1);
+    // The game page shows the result, so it carries its tags.
+    expect(result?.tags?.map((tag) => tag.name)).toEqual(['Favorites']);
 
     subscription.unsubscribe();
   });
@@ -3675,6 +3700,115 @@ describe('GameShelfService', () => {
     // The restored dates are what the caller gets back.
     expect(result.createdAt).toBe('2025-03-01T00:00:00.000Z');
     expect(result.enteredCollectionAt).toBeNull();
+  });
+
+  it('keeps the original completion date when Fix Match sets the status on the new match', async () => {
+    const current: GameEntry = {
+      id: 10,
+      igdbGameId: '123',
+      title: 'Old Entry',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      tagIds: [],
+      releaseDate: null,
+      releaseYear: null,
+      status: 'completed',
+      completedAt: '2024-05-05T12:00:00.000Z',
+      rating: null,
+      listType: 'collection',
+      createdAt: '2024-01-01T00:00:00.000Z',
+      updatedAt: '2024-01-01T00:00:00.000Z',
+    };
+    const upserted: GameEntry = { ...current, id: 11, status: null, completedAt: null };
+    const stamped: GameEntry = {
+      ...upserted,
+      status: 'completed',
+      completedAt: '2026-12-16T00:00:00.000Z',
+    };
+
+    repository.exists.mockResolvedValue(current);
+    repository.upsertFromCatalog.mockResolvedValue(upserted);
+    repository.setGameStatus.mockResolvedValue(stamped);
+    repository.setGameTimestamps.mockResolvedValue({
+      ...stamped,
+      completedAt: current.completedAt,
+    });
+    repository.listTags.mockResolvedValue([]);
+    searchApi.lookupCompletionTimes.mockReturnValue(of(null));
+
+    const { entry: result } = await service.rematchGame('123', 130, {
+      igdbGameId: '123',
+      title: 'Old Entry',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platforms: ['Nintendo Switch'],
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      releaseDate: null,
+      releaseYear: null,
+    });
+
+    expect(repository.setGameTimestamps).toHaveBeenCalledWith('123', 130, {
+      completedAt: '2024-05-05T12:00:00.000Z',
+    });
+    expect(result.completedAt).toBe('2024-05-05T12:00:00.000Z');
+  });
+
+  it('keeps the completion date of a Replay game moved to a different match', async () => {
+    const current: GameEntry = {
+      id: 10,
+      igdbGameId: '123',
+      title: 'Old Entry',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      tagIds: [],
+      releaseDate: null,
+      releaseYear: null,
+      status: 'replay',
+      completedAt: '2025-05-01T12:00:00.000Z',
+      rating: null,
+      listType: 'collection',
+      createdAt: '2024-01-01T00:00:00.000Z',
+      updatedAt: '2024-01-01T00:00:00.000Z',
+    };
+    const upserted: GameEntry = { ...current, id: 11, igdbGameId: '456', status: null };
+    delete upserted.completedAt;
+
+    repository.exists.mockResolvedValue(current);
+    repository.upsertFromCatalog.mockResolvedValue(upserted);
+    repository.setGameStatus.mockResolvedValue({
+      ...upserted,
+      status: 'replay',
+      completedAt: null,
+    });
+    repository.setGameTimestamps.mockResolvedValue({
+      ...upserted,
+      status: 'replay',
+      completedAt: '2025-05-01T12:00:00.000Z',
+    });
+    repository.listTags.mockResolvedValue([]);
+    searchApi.lookupCompletionTimes.mockReturnValue(of(null));
+
+    const { entry: result } = await service.rematchGame('123', 130, {
+      igdbGameId: '456',
+      title: 'New Entry',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platforms: ['Nintendo Switch'],
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      releaseDate: null,
+      releaseYear: null,
+    });
+
+    expect(repository.setGameTimestamps).toHaveBeenCalledWith('456', 130, {
+      completedAt: '2025-05-01T12:00:00.000Z',
+    });
+    expect(result.completedAt).toBe('2025-05-01T12:00:00.000Z');
   });
 
   it('throws when rematching a missing game entry', async () => {

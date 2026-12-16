@@ -221,6 +221,8 @@ interface ParsedGameImportRow {
   tagNames: string[];
   tagIds: number[];
   enteredCollectionAt: string | null;
+  /** Undefined when the file has no completedAt column (exported before it existed). */
+  completedAt: string | null | undefined;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -1546,6 +1548,18 @@ export class SettingsPage {
         const platformIgdbId = platformIgdbIdRaw;
 
         try {
+          // A file from before the completedAt column says nothing about the date: keep the one
+          // the game already has (none for a new game) instead of the date the import stamps.
+          const completedAt =
+            gameRow.completedAt === undefined &&
+            (gameRow.status === 'completed' || gameRow.status === 'replay')
+              ? ((
+                  await this.gameShelfService.findGameByIdentity(
+                    gameRow.catalog.igdbGameId,
+                    platformIgdbId
+                  )
+                )?.completedAt ?? null)
+              : gameRow.completedAt;
           await this.gameShelfService.addGame(gameRow.catalog, gameRow.listType, {
             enrichInBackground: false,
             refreshPricingInBackground: false,
@@ -1557,6 +1571,10 @@ export class SettingsPage {
             ...(gameRow.updatedAt !== null ? { updatedAt: gameRow.updatedAt } : {}),
             ...(gameRow.enteredCollectionAt !== null || gameRow.listType === 'wishlist'
               ? { enteredCollectionAt: gameRow.enteredCollectionAt }
+              : {}),
+            // Applied after the status, which stamps today: a blank date stays blank.
+            ...(gameRow.status === 'completed' || gameRow.status === 'replay'
+              ? { completedAt: completedAt ?? null }
               : {}),
           };
 
@@ -2673,6 +2691,7 @@ export class SettingsPage {
         key: '',
         value: '',
         enteredCollectionAt: '',
+        completedAt: '',
         createdAt: tag.createdAt,
         updatedAt: tag.updatedAt,
       });
@@ -2728,6 +2747,7 @@ export class SettingsPage {
         key: '',
         value: '',
         enteredCollectionAt: '',
+        completedAt: '',
         createdAt: view.createdAt,
         updatedAt: view.updatedAt,
       });
@@ -2783,6 +2803,7 @@ export class SettingsPage {
         key,
         value,
         enteredCollectionAt: '',
+        completedAt: '',
         createdAt: '',
         updatedAt: '',
       });
@@ -3205,6 +3226,12 @@ export class SettingsPage {
       listType === 'collection'
         ? (this.parseImportTimestamp(record.enteredCollectionAt) ?? createdAt)
         : null;
+    const completedAt =
+      status !== 'completed' && status !== 'replay'
+        ? null
+        : record.completedAt === undefined
+          ? undefined
+          : this.parseImportTimestamp(record.completedAt);
 
     return {
       id: rowNumber,
@@ -3228,6 +3255,7 @@ export class SettingsPage {
         tagNames,
         tagIds,
         enteredCollectionAt,
+        completedAt,
         createdAt,
         updatedAt,
       },
@@ -3374,6 +3402,7 @@ export class SettingsPage {
       key: getValue('key'),
       value: getValue('value'),
       enteredCollectionAt: getValue('enteredCollectionAt'),
+      ...(headers.includes('completedAt') ? { completedAt: getValue('completedAt') } : {}),
       createdAt: getValue('createdAt'),
       updatedAt: getValue('updatedAt'),
     };

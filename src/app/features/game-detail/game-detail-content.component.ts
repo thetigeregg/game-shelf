@@ -19,11 +19,13 @@ import {
   IonButton,
   IonButtons,
   IonCol,
+  IonDatetime,
   IonGrid,
   IonIcon,
   IonItem,
   IonLabel,
   IonList,
+  IonModal,
   IonRow,
   IonSelect,
   IonSelectOption,
@@ -34,6 +36,7 @@ import {
   add,
   arrowDown,
   ban,
+  calendarOutline,
   chevronDown,
   arrowUp,
   remove,
@@ -103,7 +106,9 @@ const NO_PRIORITY_VALUE = 'none';
     IonGrid,
     IonRow,
     IonCol,
+    IonDatetime,
     IonList,
+    IonModal,
     IonItem,
     IonLabel,
     IonBadge,
@@ -142,6 +147,8 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
 
   @Output() statusChange = new EventEmitter<GameStatus | null | undefined>();
   @Output() clearStatus = new EventEmitter<void>();
+  /** A new completion date (ISO), or null to clear it. */
+  @Output() completedAtChange = new EventEmitter<string | null>();
   /** Emits null when the priority is cleared. */
   @Output() priorityChange = new EventEmitter<GamePriority | null>();
   @Output() editRating = new EventEmitter<void>();
@@ -203,7 +210,18 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
   private readonly ngZone = inject(NgZone, { optional: true });
 
   constructor() {
-    addIcons({ add, arrowDown, arrowUp, ban, chevronDown, remove, star, starHalf, starOutline });
+    addIcons({
+      add,
+      arrowDown,
+      arrowUp,
+      ban,
+      calendarOutline,
+      chevronDown,
+      remove,
+      star,
+      starHalf,
+      starOutline,
+    });
   }
 
   ngAfterViewInit(): void {
@@ -580,6 +598,54 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
   /** The status's own color, as on list rows; null without a status. */
   get statusColor(): string | null {
     return findGameStatusDisplay(this.statusValue)?.color ?? null;
+  }
+
+  /** Completed and Replay games show when they were (last) completed. */
+  get showCompletedAt(): boolean {
+    return this.statusValue === 'completed' || this.statusValue === 'replay';
+  }
+
+  get completedAtLabel(): string | null {
+    const value = (this.game as Partial<GameEntry>).completedAt;
+    const date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime())
+      ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      : null;
+  }
+
+  /** The stored date as a local YYYY-MM-DD for the date picker. */
+  get completedAtPickerValue(): string | undefined {
+    const value = (this.game as Partial<GameEntry>).completedAt;
+    const date = value ? new Date(value) : null;
+    if (!date || Number.isNaN(date.getTime())) {
+      return undefined;
+    }
+    const pad = (part: number): string => String(part).padStart(2, '0');
+    return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  completedAtPickerOpen = false;
+
+  /** Today (local), so the picker can't set a completion in the future. */
+  get completedAtPickerMax(): string {
+    const now = new Date();
+    const pad = (part: number): string => String(part).padStart(2, '0');
+    return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }
+
+  onCompletedAtPicked(value: string | string[] | null | undefined): void {
+    this.completedAtPickerOpen = false;
+    const picked = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
+    if (!picked) {
+      this.completedAtChange.emit(null);
+      return;
+    }
+    // Midday local time, so the stored instant shows as the picked day in nearby time zones.
+    const [, year, month, day] = picked;
+    const date = new Date(Number(year), Number(month) - 1, Number(day), 12);
+    if (date.toISOString() !== (this.game as Partial<GameEntry>).completedAt) {
+      this.completedAtChange.emit(date.toISOString());
+    }
   }
 
   get statusSelectValue(): GameStatus | typeof NO_STATUS_VALUE {

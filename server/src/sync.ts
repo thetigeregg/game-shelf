@@ -240,6 +240,8 @@ async function applyGameOperation(
   // priority and copies (manual copies) are merged in underneath the incoming payload rather
   // than with COALESCE, which would write a null when neither side has the key: clients push
   // that back as a clear. A device on an older build omits them, so the stored value stays.
+  // completedAt likewise, but only while the pushed status still has a completion (Completed or
+  // Replay): an older build that changes the status to anything else clears it, as the app would.
   // sourceCopies is server-owned (written only by the LaunchBox scan): the client's value is never
   // kept. Insert drops it; update always replaces it with the stored value while the game stays in
   // the Collection, or null otherwise (moved out, or no copies written yet), so a stale device can
@@ -258,6 +260,11 @@ async function applyGameOperation(
       END || CASE
         WHEN games.payload ? 'copies'
           THEN jsonb_build_object('copies', games.payload -> 'copies')
+        ELSE '{}'::jsonb
+      END || CASE
+        WHEN games.payload ? 'completedAt'
+          AND EXCLUDED.payload ->> 'status' IN ('completed', 'replay')
+          THEN jsonb_build_object('completedAt', games.payload -> 'completedAt')
         ELSE '{}'::jsonb
       END || EXCLUDED.payload || jsonb_build_object(
         'themes', COALESCE(EXCLUDED.payload -> 'themes', games.payload -> 'themes'),

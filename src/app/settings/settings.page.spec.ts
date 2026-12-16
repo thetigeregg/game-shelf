@@ -678,6 +678,8 @@ describe('SettingsPage CSV review fields', () => {
         releaseYear: 1995,
         listType: 'collection',
         enteredCollectionAt: '2025-08-05T00:00:00.000Z',
+        status: 'completed',
+        completedAt: '2025-09-09T12:00:00.000Z',
         createdAt: '2024-01-01T00:00:00.000Z',
         updatedAt: '2024-01-01T00:00:00.000Z',
         reviewScore: 86,
@@ -699,6 +701,106 @@ describe('SettingsPage CSV review fields', () => {
     expect(headerLine).toContain('enteredCollectionAt');
     expect(gameLine).toContain(',mobygames,8.6,4501,');
     expect(gameLine).toContain('2025-08-05T00:00:00.000Z');
+    expect(headerLine).toContain('completedAt');
+    expect(gameLine).toContain('2025-09-09T12:00:00.000Z');
+  });
+
+  it('keeps stored completion dates when the file has no completedAt column', async () => {
+    const page = createPage();
+    const rows = [
+      makeGameRow({ igdbGameId: '1', status: 'completed' }),
+      makeGameRow({ igdbGameId: '2', status: 'replay' }),
+    ];
+    const headers = Object.keys(rows[0] ?? {}).filter((header) => header !== 'completedAt');
+    const csv = [
+      headers.join(','),
+      ...rows.map((row) => headers.map((header) => row[header] ?? '').join(',')),
+    ].join('\n');
+    const preview = (await page['parseImportCsv'](csv)) as Array<{
+      parsed: { completedAt: string | null | undefined } | null;
+    }>;
+    expect(preview.map((row) => row.parsed?.completedAt)).toEqual([undefined, undefined]);
+
+    const setGameTimestamps = vi.fn().mockResolvedValue(undefined);
+    const findGameByIdentity = vi.fn((igdbGameId: string) =>
+      Promise.resolve(igdbGameId === '1' ? { completedAt: '2026-03-01T12:00:00.000Z' } : undefined)
+    );
+    page['gameShelfService'] = {
+      addGame: vi.fn().mockResolvedValue(undefined),
+      findGameByIdentity,
+      setGameTimestamps,
+      setGameCustomMetadata: vi.fn().mockResolvedValue(undefined),
+      setGameCustomCover: vi.fn().mockResolvedValue(undefined),
+      setGameStatus: vi.fn().mockResolvedValue(undefined),
+      setGameRating: vi.fn().mockResolvedValue(undefined),
+      setGameNotes: vi.fn().mockResolvedValue(undefined),
+      setGameTags: vi.fn().mockResolvedValue(undefined),
+      createView: vi.fn().mockResolvedValue(undefined),
+    };
+    page.importPreviewRows = preview as never;
+    await page.applyImport();
+
+    const completedAtById = new Map(
+      setGameTimestamps.mock.calls.map(([id, , timestamps]) => [
+        id as string,
+        (timestamps as { completedAt?: string | null }).completedAt,
+      ])
+    );
+    // The library's date stays; a game new to the library gets none, not today's.
+    expect(completedAtById.get('1')).toBe('2026-03-01T12:00:00.000Z');
+    expect(completedAtById.get('2')).toBeNull();
+  });
+
+  it('imports completedAt for completed and replay rows only, and keeps a blank date blank', async () => {
+    const page = createPage();
+    const rows = [
+      makeGameRow({
+        igdbGameId: '1',
+        status: 'completed',
+        completedAt: '2023-03-03T12:00:00.000Z',
+      }),
+      makeGameRow({ igdbGameId: '2', status: 'replay', completedAt: '' }),
+      makeGameRow({ igdbGameId: '3', status: 'playing', completedAt: '2023-03-03T12:00:00.000Z' }),
+    ];
+    const headers = Object.keys(rows[0] ?? {});
+    const csv = [
+      headers.join(','),
+      ...rows.map((row) => headers.map((header) => row[header] ?? '').join(',')),
+    ].join('\n');
+    const preview = (await page['parseImportCsv'](csv)) as Array<{
+      parsed: { completedAt: string | null } | null;
+    }>;
+
+    expect(preview.map((row) => row.parsed?.completedAt)).toEqual([
+      '2023-03-03T12:00:00.000Z',
+      null,
+      null,
+    ]);
+
+    const setGameTimestamps = vi.fn().mockResolvedValue(undefined);
+    page['gameShelfService'] = {
+      addGame: vi.fn().mockResolvedValue(undefined),
+      setGameTimestamps,
+      setGameCustomMetadata: vi.fn().mockResolvedValue(undefined),
+      setGameCustomCover: vi.fn().mockResolvedValue(undefined),
+      setGameStatus: vi.fn().mockResolvedValue(undefined),
+      setGameRating: vi.fn().mockResolvedValue(undefined),
+      setGameNotes: vi.fn().mockResolvedValue(undefined),
+      setGameTags: vi.fn().mockResolvedValue(undefined),
+      createView: vi.fn().mockResolvedValue(undefined),
+    };
+    page.importPreviewRows = preview as never;
+    await page.applyImport();
+
+    const completedAtById = new Map(
+      setGameTimestamps.mock.calls.map(([id, , timestamps]) => [
+        id as string,
+        (timestamps as { completedAt?: string | null }).completedAt,
+      ])
+    );
+    expect(completedAtById.get('1')).toBe('2023-03-03T12:00:00.000Z');
+    expect(completedAtById.get('2')).toBeNull();
+    expect(completedAtById.get('3')).toBeUndefined();
   });
 
   it('accepts legacy CSV imports without enteredCollectionAt and backfills it from createdAt', async () => {
@@ -728,6 +830,7 @@ describe('SettingsPage CSV review fields', () => {
       createdAt: '',
       updatedAt: '',
       enteredCollectionAt: '',
+      completedAt: '',
     });
     const csv = [Object.keys(importRow).join(','), Object.values(importRow).join(',')].join('\n');
     const preview = (await page['parseImportCsv'](csv)) as Array<{

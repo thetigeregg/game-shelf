@@ -23,11 +23,14 @@ vi.mock('@ionic/angular', () => ({
   IonSelectOption: {},
   IonIcon: {},
   IonToolbar: {},
+  IonDatetime: {},
+  IonModal: {},
 }));
 
 vi.mock('ionicons/icons', () => ({
   add: {},
   ban: {},
+  calendarOutline: {},
   chevronDown: {},
   arrowUp: {},
   arrowDown: {},
@@ -111,6 +114,46 @@ describe('game detail metadata interactions', () => {
     component.context = 'explore';
     component.game = makeLibraryGame({ status: 'playing' });
     expect(component.statusColor).toBeNull();
+  });
+
+  it('shows the completion date for Completed and Replay games and emits picked dates', () => {
+    const component = createComponent();
+    component.context = 'library';
+
+    component.game = makeLibraryGame({ status: 'playing', completedAt: null });
+    expect(component.showCompletedAt).toBe(false);
+
+    component.game = makeLibraryGame({ status: 'completed', completedAt: null });
+    expect(component.showCompletedAt).toBe(true);
+    expect(component.completedAtLabel).toBeNull();
+    expect(component.completedAtPickerValue).toBeUndefined();
+
+    const local = new Date(2024, 4, 5, 12);
+    component.game = makeLibraryGame({ status: 'replay', completedAt: local.toISOString() });
+    expect(component.showCompletedAt).toBe(true);
+    expect(component.completedAtLabel).toBe('May 5, 2024');
+    expect(component.completedAtPickerValue).toBe('2024-05-05');
+    expect(component.completedAtPickerMax).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    component.game = makeLibraryGame({ status: 'completed', completedAt: 'garbage' });
+    expect(component.completedAtLabel).toBeNull();
+    expect(component.completedAtPickerValue).toBeUndefined();
+
+    const emitSpy = vi.spyOn(component.completedAtChange, 'emit');
+    component.game = makeLibraryGame({ status: 'completed', completedAt: local.toISOString() });
+    component.completedAtPickerOpen = true;
+
+    // Picking the stored day again changes nothing.
+    component.onCompletedAtPicked('2024-05-05');
+    expect(emitSpy).not.toHaveBeenCalled();
+    expect(component.completedAtPickerOpen).toBe(false);
+
+    component.onCompletedAtPicked('2023-01-02T00:00:00');
+    expect(emitSpy).toHaveBeenLastCalledWith(new Date(2023, 0, 2, 12).toISOString());
+
+    // The picker's Clear button sends no value.
+    component.onCompletedAtPicked(undefined);
+    expect(emitSpy).toHaveBeenLastCalledWith(null);
   });
 
   it('enables metadata links only when library sections are shown and links are allowed', () => {

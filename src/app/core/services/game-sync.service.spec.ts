@@ -266,6 +266,32 @@ describe('GameSyncService', () => {
     ).toBeNull();
   });
 
+  it('reads completedAt from sync pulls and keeps the local date when the payload omits it', async () => {
+    const read = async (): Promise<string | null | undefined> =>
+      (await db.games.where('[igdbGameId+platformIgdbId]').equals(['123', 130]).first())
+        ?.completedAt;
+    const pull = (eventId: string, payload: Record<string, unknown>) =>
+      servicePrivate.applyGameChange({
+        eventId,
+        entityType: 'game',
+        operation: 'upsert',
+        payload: createBaseGame({ updatedAt: '2026-02-01T00:00:00.000Z', ...payload }),
+        serverTimestamp: '2026-02-01T00:00:00.000Z',
+      });
+
+    await pull('1', { status: 'completed', completedAt: '2025-05-05T12:00:00.000Z' });
+    expect(await read()).toBe('2025-05-05T12:00:00.000Z');
+
+    // Payloads from versions without the field keep the date while it still applies.
+    await pull('2', { status: 'replay' });
+    expect(await read()).toBe('2025-05-05T12:00:00.000Z');
+    await pull('3', { status: 'playing' });
+    expect(await read()).toBeNull();
+
+    await pull('4', { status: 'completed', completedAt: 'not a date' });
+    expect(await read()).toBeNull();
+  });
+
   it('treats invalid enteredCollectionAt values on sync pulls as null instead of coercing them to now', async () => {
     await db.games.put({
       igdbGameId: '123',

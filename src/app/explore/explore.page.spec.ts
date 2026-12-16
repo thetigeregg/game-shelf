@@ -34,6 +34,7 @@ vi.mock('@ionic/angular', () => {
     IonList: Dummy,
     IonListHeader: Dummy,
     IonModal: Dummy,
+    IonDatetime: Dummy,
     IonSelect: Dummy,
     IonSelectOption: Dummy,
     IonButton: Dummy,
@@ -433,6 +434,7 @@ describe('ExplorePage explore modes UX', () => {
     ]),
     findGameByIdentity: vi.fn().mockResolvedValue(null),
     setGameStatus: vi.fn(),
+    setGameTimestamps: vi.fn(),
     setGameRating: vi.fn(),
     setGamePriority: vi.fn(),
     listTags: vi.fn().mockResolvedValue([]),
@@ -2093,6 +2095,20 @@ describe('ExplorePage explore modes UX', () => {
     gameShelfServiceMock.setGameStatus.mockResolvedValue({ ...libraryGame, status: null });
     await page.clearDetailStatus();
     expect(gameShelfServiceMock.setGameStatus).toHaveBeenCalledWith('100', 6, null);
+
+    gameShelfServiceMock.setGameTimestamps.mockResolvedValueOnce({
+      ...libraryGame,
+      completedAt: '2024-05-05T12:00:00.000Z',
+    });
+    await page.onDetailCompletedAtChange('2024-05-05T12:00:00.000Z');
+    expect(gameShelfServiceMock.setGameTimestamps).toHaveBeenCalledWith('100', 6, {
+      completedAt: '2024-05-05T12:00:00.000Z',
+    });
+    expect(page.selectedGameDetail).toMatchObject({ completedAt: '2024-05-05T12:00:00.000Z' });
+    gameShelfServiceMock.setGameTimestamps.mockResolvedValueOnce(undefined);
+    await page.onDetailCompletedAtChange(null);
+    gameShelfServiceMock.setGameTimestamps.mockRejectedValueOnce(new Error('failed'));
+    await page.onDetailCompletedAtChange(null);
 
     gameShelfServiceMock.setGamePriority.mockResolvedValueOnce({
       ...libraryGame,

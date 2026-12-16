@@ -123,27 +123,63 @@
                 </span>
               </button>
             }
-            <button
-              type="button"
-              class="detail-tags-button"
-              aria-label="Edit tags"
-              (click)="openTags.emit()"
-            >
-              @for (tag of tagItems; track $index) {
-                <ion-badge
-                  [style.--background]="tag.color"
-                  [style.color]="getTagTextColor(tag.color)"
+            <div class="detail-tags-row">
+              @if (showCompletedAt) {
+                <button
+                  type="button"
+                  class="detail-chip detail-completed-chip"
+                  [attr.aria-label]="
+                    completedAtLabel
+                      ? 'Completed ' + completedAtLabel + '. Change date'
+                      : 'Add completion date'
+                  "
+                  (click)="completedAtPickerOpen = true"
                 >
-                  {{ tag.name }}
-                </ion-badge>
+                  <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+                  {{ completedAtLabel ?? 'Add date' }}
+                </button>
+                <ion-modal
+                  class="detail-completed-modal"
+                  [isOpen]="completedAtPickerOpen"
+                  (didDismiss)="completedAtPickerOpen = false"
+                >
+                  <ng-template>
+                    <ion-datetime
+                      presentation="date"
+                      [showClearButton]="true"
+                      [showDefaultButtons]="true"
+                      [value]="completedAtPickerValue"
+                      [max]="completedAtPickerMax"
+                      (ionChange)="onCompletedAtPicked($any($event).detail.value)"
+                      (ionCancel)="completedAtPickerOpen = false"
+                    >
+                      <span slot="title">Completed on</span>
+                    </ion-datetime>
+                  </ng-template>
+                </ion-modal>
               }
-              <span class="detail-tags-add" [class.detail-tags-add-empty]="tagItems.length === 0">
-                <ion-icon name="add" aria-hidden="true"></ion-icon>
-                @if (tagItems.length === 0) {
-                  Add tags
+              <button
+                type="button"
+                class="detail-tags-button"
+                aria-label="Edit tags"
+                (click)="openTags.emit()"
+              >
+                @for (tag of tagItems; track $index) {
+                  <ion-badge
+                    [style.--background]="tag.color"
+                    [style.color]="getTagTextColor(tag.color)"
+                  >
+                    {{ tag.name }}
+                  </ion-badge>
                 }
-              </span>
-            </button>
+                <span class="detail-tags-add" [class.detail-tags-add-empty]="tagItems.length === 0">
+                  <ion-icon name="add" aria-hidden="true"></ion-icon>
+                  @if (tagItems.length === 0) {
+                    Add tags
+                  }
+                </span>
+              </button>
+            </div>
             <ion-select
               #statusSelect
               class="detail-status-select"

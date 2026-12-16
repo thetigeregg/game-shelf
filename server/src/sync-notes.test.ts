@@ -1088,7 +1088,7 @@ void test('sync game upsert SQL preserves unified pricing fields on conflict', a
   assert.equal(capturedInsertSql.includes("COALESCE(EXCLUDED.payload -> 'priority'"), false);
   assert.match(
     capturedInsertSql.replace(/\s+/g, ' '),
-    /CASE WHEN games\.payload \? 'priority' THEN jsonb_build_object\('priority', games\.payload -> 'priority'\) ELSE '\{\}'::jsonb END \|\| CASE WHEN games\.payload \? 'copies' THEN jsonb_build_object\('copies', games\.payload -> 'copies'\) ELSE '\{\}'::jsonb END \|\| EXCLUDED\.payload \|\|/
+    /CASE WHEN games\.payload \? 'priority' THEN jsonb_build_object\('priority', games\.payload -> 'priority'\) ELSE '\{\}'::jsonb END \|\| CASE WHEN games\.payload \? 'copies' THEN jsonb_build_object\('copies', games\.payload -> 'copies'\) ELSE '\{\}'::jsonb END \|\| CASE WHEN games\.payload \? 'completedAt' AND EXCLUDED\.payload ->> 'status' IN \('completed', 'replay'\) THEN jsonb_build_object\('completedAt', games\.payload -> 'completedAt'\) ELSE '\{\}'::jsonb END \|\| EXCLUDED\.payload \|\|/
   );
   // sourceCopies is server-owned: dropped from what the client sends, stored value wins while the
   // game stays in the Collection, cleared when the push moves it out.

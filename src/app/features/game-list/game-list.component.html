@@ -548,6 +548,7 @@
           [statusOptions]="statusOptions"
           (statusChange)="onSelectedGameStatusChange($event)"
           (clearStatus)="clearSelectedGameStatus()"
+          (completedAtChange)="onSelectedGameCompletedAtChange($event)"
           (priorityChange)="onSelectedGamePriorityChange($event)"
           (editRating)="openSelectedGameRatingFromDetail()"
           (openTags)="openSelectedGameTagsFromDetail()"

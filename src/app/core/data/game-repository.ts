@@ -26,6 +26,7 @@ export interface GameRepository {
       createdAt?: string;
       updatedAt?: string;
       enteredCollectionAt?: string | null;
+      completedAt?: string | null;
     }
   ): Promise<GameEntry | undefined>;
   remove(igdbGameId: string, platformIgdbId: number): Promise<void>;

@@ -471,15 +471,19 @@ export class GameShelfService {
       createdAt?: string;
       updatedAt?: string;
       enteredCollectionAt?: string | null;
+      completedAt?: string | null;
     }
   ): Promise<GameEntry | undefined> {
     const updated = await this.repository.setGameTimestamps(igdbGameId, platformIgdbId, timestamps);
 
-    if (updated) {
-      this.listRefresh$.next();
+    if (!updated) {
+      return undefined;
     }
 
-    return updated;
+    this.listRefresh$.next();
+    // Callers show the result (the game page), so it carries its tags like other setters'.
+    const tags = await this.repository.listTags();
+    return this.attachTags([updated], tags)[0];
   }
 
   async moveGamesToList(games: readonly GameIdentity[], targetList: ListType): Promise<void> {
@@ -530,7 +534,8 @@ export class GameShelfService {
    * entry has none), and the timeline's copy is cleared: from now on the library status counts.
    */
   private async applyTimelineStatus(entry: GameEntry): Promise<GameEntry> {
-    const timelineStatus = this.seriesService.getTimelineStatuses().get(entry.igdbGameId)?.status;
+    const timelineEntry = this.seriesService.getTimelineStatuses().get(entry.igdbGameId);
+    const timelineStatus = timelineEntry?.status;
     if (!timelineStatus) {
       return entry;
     }
@@ -540,7 +545,7 @@ export class GameShelfService {
       return entry;
     }
     try {
-      const updated = await this.repository.setGameStatus(
+      let updated = await this.repository.setGameStatus(
         entry.igdbGameId,
         entry.platformIgdbId,
         timelineStatus
@@ -549,6 +554,15 @@ export class GameShelfService {
         return entry;
       }
       this.seriesService.setTimelineStatus(entry.igdbGameId, null);
+      // Setting the status stamped today. A game marked Completed on the timeline was completed
+      // when the timeline says; for Replay the timeline has no completion date to give.
+      const completedAt = timelineStatus === 'completed' ? timelineEntry.updatedAt : null;
+      if ((updated.completedAt ?? null) !== completedAt) {
+        updated =
+          (await this.repository.setGameTimestamps(entry.igdbGameId, entry.platformIgdbId, {
+            completedAt,
+          })) ?? updated;
+      }
       return updated;
     } catch (error: unknown) {
       this.debugLogService.warn('game-shelf.series-status.carry_over_failed', {
@@ -659,9 +673,6 @@ export class GameShelfService {
     }
 
     let withStatus = withDates;
-    let withRating = withStatus;
-    let withPriority = withRating;
-    let withTags = withPriority;
 
     if (current.status !== null && current.status !== undefined) {
       const next = await this.repository.setGameStatus(
@@ -674,6 +685,24 @@ export class GameShelfService {
       }
     }
 
+    // The new match's date comes from setting the status there (today's date for Completed, none
+    // for Replay on a new row); keep the original completion date instead.
+    if (
+      (withStatus.status === 'completed' || withStatus.status === 'replay') &&
+      (current.completedAt ?? null) !== (withStatus.completedAt ?? null)
+    ) {
+      const next = await this.repository.setGameTimestamps(
+        withStatus.igdbGameId,
+        withStatus.platformIgdbId,
+        { completedAt: current.completedAt ?? null }
+      );
+      if (next) {
+        withStatus = next;
+      }
+    }
+
+    // Each step starts from the previous one's result, so a skipped step doesn't drop an earlier one.
+    let withRating = withStatus;
     if (current.rating !== null && current.rating !== undefined) {
       const next = await this.repository.setGameRating(
         withStatus.igdbGameId,
@@ -685,6 +714,7 @@ export class GameShelfService {
       }
     }
 
+    let withPriority = withRating;
     if (current.priority !== null && current.priority !== undefined) {
       const next = await this.repository.setGamePriority(
         withRating.igdbGameId,
@@ -696,6 +726,7 @@ export class GameShelfService {
       }
     }
 
+    let withTags = withPriority;
     const tagIds = normalizeTagIds(current.tagIds);
     if (tagIds.length > 0) {
       const next = await this.repository.setGameTags(

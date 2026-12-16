@@ -216,9 +216,28 @@
 }
 
 // Full row width so tags always start below status and rating, never beside them.
+/* The completion date sits at the start of the tags row. */
+.detail-tags-row {
+  display: flex;
+  flex: 0 0 100%;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Sized like the tag badges beside it, not the chips above. */
+.detail-completed-chip {
+  flex: 0 0 auto;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 0.8rem;
+}
+
 .detail-tags-button {
   display: inline-flex;
-  flex: 0 0 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;

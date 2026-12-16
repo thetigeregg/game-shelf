@@ -86,7 +86,7 @@ export function createGameShelfServer(
         minRating: z.number().min(0).max(5).optional(),
         maxHltbHours: z.number().positive().optional().describe('Excludes games without HLTB data'),
         owned: z.boolean().optional(),
-        sort: z.enum(['title', 'rating', 'hltb', 'releaseYear', 'recentStatusChange']).optional(),
+        sort: z.enum(['title', 'rating', 'hltb', 'releaseYear', 'recentlyChanged']).optional(),
         limit: z.number().int().min(1).max(200).optional().describe('Default 50'),
       },
       annotations: readOnly,
@@ -139,8 +139,9 @@ export function createGameShelfServer(
     {
       title: 'Recent activity',
       description:
-        'Games in progress (playing, paused, replay) and the most recent status changes, such as ' +
-        'games just completed or dropped. Change times are approximate (from the sync log).',
+        'Games in progress (playing, paused, replay) and the games with a status that changed most ' +
+        'recently, such as ones just completed or dropped. changedAt is approximate: the status ' +
+        'change time when known, otherwise when the game was last edited in the app.',
       inputSchema: {
         limit: z.number().int().min(1).max(200).optional().describe('Recent changes; default 20'),
       },

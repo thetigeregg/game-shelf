@@ -2,7 +2,7 @@ import type { GameStatus, LibraryEntry, LibraryGame } from './library-store.js';
 
 export type ListFilter = 'collection' | 'wishlist' | 'any';
 export type StatusFilter = GameStatus | 'none';
-export type SortKey = 'title' | 'rating' | 'hltb' | 'releaseYear' | 'recentStatusChange';
+export type SortKey = 'title' | 'rating' | 'hltb' | 'releaseYear' | 'recentlyChanged';
 
 export interface LibraryFilter {
   query?: string;
@@ -73,7 +73,7 @@ export function searchLibrary(
 ): {
   total: number;
   returned: number;
-  games: (GameSummary & { statusChangedAt: string | null })[];
+  games: (GameSummary & { lastChangedAt: string | null })[];
 } {
   const query = normalize(filter.query);
   const platform = normalize(filter.platform);
@@ -128,7 +128,7 @@ export function searchLibrary(
     returned: page.length,
     games: page.map((entry) => ({
       ...toSummary(entry.game),
-      statusChangedAt: entry.statusChangedAt,
+      lastChangedAt: lastChangedAt(entry),
     })),
   };
 }
@@ -147,7 +147,7 @@ export function toDetails(entry: LibraryEntry): Record<string, unknown> {
   const { game } = entry;
   return {
     ...toSummary(game),
-    statusChangedAt: entry.statusChangedAt,
+    lastChangedAt: lastChangedAt(entry),
     gameType: game.gameType,
     releaseDate: game.releaseDate,
     summary: truncate(game.summary, SUMMARY_MAX_CHARS),
@@ -172,12 +172,20 @@ export function toDetails(entry: LibraryEntry): Record<string, unknown> {
   };
 }
 
+/**
+ * When the game last changed: its status change seen in the sync log, else the app's last edit
+ * time (updatedAt). The sync log is compacted, so for most games only the last edit is known.
+ */
+export function lastChangedAt(entry: LibraryEntry): string | null {
+  return entry.statusChangedAt ?? entry.game.updatedAt;
+}
+
 export function recentActivity(
   entries: LibraryEntry[],
   limit: number | undefined
 ): {
   inProgress: GameSummary[];
-  recentStatusChanges: (GameSummary & { statusChangedAt: string })[];
+  recentChanges: (GameSummary & { changedAt: string })[];
 } {
   const library = entries.filter(({ game }) => isLibraryGame(game));
   const inProgress = library
@@ -185,19 +193,20 @@ export function recentActivity(
       ({ game }) =>
         game.status === 'playing' || game.status === 'paused' || game.status === 'replay'
     )
-    .sort(comparator('recentStatusChange'))
+    .sort(comparator('recentlyChanged'))
     .map(({ game }) => toSummary(game));
 
-  const recentStatusChanges = library
-    .flatMap((entry) =>
-      entry.statusChangedAt
-        ? [{ ...toSummary(entry.game), statusChangedAt: entry.statusChangedAt }]
-        : []
-    )
-    .sort((a, b) => b.statusChangedAt.localeCompare(a.statusChangedAt))
+  const recentChanges = library
+    .flatMap((entry) => {
+      const changedAt = lastChangedAt(entry);
+      return entry.game.status !== null && changedAt !== null
+        ? [{ ...toSummary(entry.game), changedAt }]
+        : [];
+    })
+    .sort((a, b) => b.changedAt.localeCompare(a.changedAt))
     .slice(0, clampLimit(limit ?? 20));
 
-  return { inProgress, recentStatusChanges };
+  return { inProgress, recentChanges };
 }
 
 function comparator(sort: SortKey): (a: LibraryEntry, b: LibraryEntry) => number {
@@ -212,9 +221,9 @@ function comparator(sort: SortKey): (a: LibraryEntry, b: LibraryEntry) => number
           (b.game.hltbMainHours ?? Number.POSITIVE_INFINITY) || byTitle(a, b);
     case 'releaseYear':
       return (a, b) => (b.game.releaseYear ?? 0) - (a.game.releaseYear ?? 0) || byTitle(a, b);
-    case 'recentStatusChange':
+    case 'recentlyChanged':
       return (a, b) =>
-        (b.statusChangedAt ?? '').localeCompare(a.statusChangedAt ?? '') || byTitle(a, b);
+        (lastChangedAt(b) ?? '').localeCompare(lastChangedAt(a) ?? '') || byTitle(a, b);
     case 'title':
       return byTitle;
   }

@@ -69,6 +69,7 @@ const library: LibraryEntry[] = [
   ),
   entry({
     igdbGameId: '2',
+    updatedAt: '2026-12-11T00:00:00Z',
     title: 'Celeste',
     platform: 'Nintendo Switch',
     status: 'wantToPlay',
@@ -147,10 +148,10 @@ void test('searchLibrary sorts by rating, hltb, release year and recent status c
     'Celeste',
     'Pokémon Emerald',
   ]);
-  assert.deepEqual(titles({ sort: 'recentStatusChange' }).slice(0, 3), [
+  assert.deepEqual(titles({ sort: 'recentlyChanged' }).slice(0, 3), [
     'Outer Wilds',
+    'Celeste',
     'Hades',
-    'Pokémon Emerald',
   ]);
 });
 
@@ -189,18 +190,20 @@ void test('toDetails truncates long summaries and caps keywords', () => {
   assert.equal(toDetails(entry({ summary: 'short' }))['summary'], 'short');
 });
 
-void test('recentActivity lists games in progress and recent status changes', () => {
-  const result = recentActivity(library, 2);
+void test('recentActivity lists games in progress and recent changes, falling back to updatedAt', () => {
+  const result = recentActivity(library, 3);
   assert.deepEqual(
     result.inProgress.map((game) => game.title),
     ['Outer Wilds']
   );
   assert.deepEqual(
-    result.recentStatusChanges.map((game) => [game.title, game.statusChangedAt]),
+    result.recentChanges.map((game) => [game.title, game.changedAt]),
     [
       ['Outer Wilds', '2026-12-12T00:00:00Z'],
+      ['Celeste', '2026-12-11T00:00:00Z'],
       ['Hades', '2026-12-10T00:00:00Z'],
     ]
   );
-  assert.equal(recentActivity(library, undefined).recentStatusChanges.length, 3);
+  // Elden Ring has no status, so it isn't a change worth listing.
+  assert.equal(recentActivity(library, undefined).recentChanges.length, 4);
 });

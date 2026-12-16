@@ -123,15 +123,15 @@ void test('get_recent_activity returns games in progress and status changes', as
   const { body } = await call(client, 'get_recent_activity', { limit: 5 });
   const result = body as {
     inProgress: { title: string }[];
-    recentStatusChanges: { title: string; statusChangedAt: string }[];
+    recentChanges: { title: string; changedAt: string }[];
   };
 
   assert.deepEqual(
     result.inProgress.map((game) => game.title),
     ['Hades']
   );
-  assert.deepEqual(result.recentStatusChanges, [
-    { ...result.recentStatusChanges[0], title: 'Hades', statusChangedAt: '2026-12-11T00:00:00Z' },
+  assert.deepEqual(result.recentChanges, [
+    { ...result.recentChanges[0], title: 'Hades', changedAt: '2026-12-11T00:00:00Z' },
   ]);
 });
 

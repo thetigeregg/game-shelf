@@ -74,10 +74,8 @@ describe('ViewsPage', () => {
   let alertControllerMock: { create: ReturnType<typeof vi.fn> };
   let toastControllerMock: { create: ReturnType<typeof vi.fn> };
   let debugLogServiceMock: {
-    info: ReturnType<typeof vi.fn>;
     warn: ReturnType<typeof vi.fn>;
     trace: ReturnType<typeof vi.fn>;
-    flush: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -99,10 +97,8 @@ describe('ViewsPage', () => {
       }),
     };
     debugLogServiceMock = {
-      info: vi.fn(),
       warn: vi.fn(),
       trace: vi.fn(),
-      flush: vi.fn().mockResolvedValue(undefined),
     };
 
     TestBed.configureTestingModule({
@@ -120,11 +116,7 @@ describe('ViewsPage', () => {
   });
 
   afterEach(() => {
-    // ionViewDidEnter starts a heartbeat interval; tear it down so timers never
-    // leak into later tests.
-    component.ngOnDestroy();
     vi.clearAllMocks();
-    vi.useRealTimers();
   });
 
   describe('getViewSummary', () => {
@@ -191,31 +183,6 @@ describe('ViewsPage', () => {
   });
 
   describe('ngOnInit', () => {
-    it('logs a diagnostic checkpoint on the first views emission', () => {
-      const views = [makeView()];
-      gameShelfServiceMock.watchViews.mockReturnValue(of(views));
-
-      component.ngOnInit();
-      component.views$.subscribe();
-
-      expect(debugLogServiceMock.info).toHaveBeenCalledWith('views.page.views_emit', {
-        count: 1,
-      });
-    });
-
-    it('logs the views_emit checkpoint only once across multiple subscriptions', () => {
-      gameShelfServiceMock.watchViews.mockReturnValue(of([makeView()]));
-
-      component.ngOnInit();
-      component.views$.subscribe();
-      component.views$.subscribe();
-
-      const emitCalls = debugLogServiceMock.info.mock.calls.filter(
-        ([event]) => event === 'views.page.views_emit'
-      );
-      expect(emitCalls).toHaveLength(1);
-    });
-
     it('warns once per emission for each malformed view', () => {
       const malformedFilters = makeView({ id: 7, name: 'Broken' });
       delete (malformedFilters as Partial<GameListView>).filters;
@@ -246,96 +213,6 @@ describe('ViewsPage', () => {
       component.views$.subscribe();
 
       expect(debugLogServiceMock.warn).not.toHaveBeenCalled();
-    });
-
-    it('records start and end diagnostic checkpoints', () => {
-      component.ngOnInit();
-
-      expect(debugLogServiceMock.info).toHaveBeenCalledWith('views.page.ngoninit.start');
-      expect(debugLogServiceMock.info).toHaveBeenCalledWith('views.page.ngoninit.end', {
-        listType: 'collection',
-      });
-    });
-  });
-
-  describe('heartbeat diagnostics', () => {
-    it('emits a heartbeat with the change-detection count every interval', () => {
-      vi.useFakeTimers();
-      component.ionViewDidEnter();
-      component.ngDoCheck();
-      component.ngDoCheck();
-
-      vi.advanceTimersByTime(2000);
-
-      const heartbeat = debugLogServiceMock.info.mock.calls.find(
-        ([event]) => event === 'views.page.heartbeat'
-      );
-      expect(heartbeat?.[1]).toEqual({ elapsedMs: 2000, docheckCount: 2 });
-    });
-
-    it('stops the heartbeat when the view leaves', () => {
-      vi.useFakeTimers();
-      component.ionViewDidEnter();
-      component.ionViewDidLeave();
-
-      vi.advanceTimersByTime(6000);
-
-      const heartbeats = debugLogServiceMock.info.mock.calls.filter(
-        ([event]) => event === 'views.page.heartbeat'
-      );
-      expect(heartbeats).toHaveLength(0);
-    });
-
-    it('resets elapsed time and the change-detection count on re-entry', () => {
-      vi.useFakeTimers();
-      component.ionViewDidEnter();
-      component.ngDoCheck();
-      vi.advanceTimersByTime(2000);
-      component.ionViewDidLeave();
-
-      // Re-enter a cached instance: counters should start from zero, not carry
-      // over from the previous visit.
-      component.ionViewDidEnter();
-      component.ngDoCheck();
-      vi.advanceTimersByTime(2000);
-
-      const heartbeats = debugLogServiceMock.info.mock.calls.filter(
-        ([event]) => event === 'views.page.heartbeat'
-      );
-      expect(heartbeats.at(-1)?.[1]).toEqual({ elapsedMs: 2000, docheckCount: 1 });
-    });
-
-    it('stops the heartbeat on destroy', () => {
-      vi.useFakeTimers();
-      component.ionViewDidEnter();
-      component.ngOnDestroy();
-
-      vi.advanceTimersByTime(6000);
-
-      const heartbeats = debugLogServiceMock.info.mock.calls.filter(
-        ([event]) => event === 'views.page.heartbeat'
-      );
-      expect(heartbeats).toHaveLength(0);
-    });
-
-    it('is safe to destroy when the view never entered', () => {
-      expect(() => {
-        component.ngOnDestroy();
-      }).not.toThrow();
-    });
-
-    it('self-terminates after the bounded diagnostic window', () => {
-      vi.useFakeTimers();
-      component.ionViewDidEnter();
-
-      // Run well past the 60-tick (~2min) bound; the heartbeat should stop on
-      // its own so an extended session can't crowd out other diagnostics.
-      vi.advanceTimersByTime(2000 * 200);
-
-      const heartbeats = debugLogServiceMock.info.mock.calls.filter(
-        ([event]) => event === 'views.page.heartbeat'
-      );
-      expect(heartbeats).toHaveLength(60);
     });
   });
 

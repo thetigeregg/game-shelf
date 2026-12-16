@@ -16,6 +16,7 @@ vi.mock('@ionic/angular', () => {
     PopoverController: Stub,
     ToastController: Stub,
     IonList: Stub,
+    IonDatetime: Stub,
     IonListHeader: Stub,
     IonItem: Stub,
     IonLabel: Stub,
@@ -371,6 +372,42 @@ describe('game-list review actions', () => {
 
     page.loadMoreSimilarLibraryGames();
     expect(page.getVisibleSimilarLibraryGames()).toHaveLength(10);
+  });
+
+  it('saves an edited completion date for the open game and reports failures', async () => {
+    const page = Object.create(GameListComponent.prototype) as GameListComponent;
+    const game = createGame({ igdbGameId: '7', platformIgdbId: 6, status: 'completed' });
+    const updated = { ...game, completedAt: '2024-05-05T12:00:00.000Z' };
+    const setGameTimestamps = vi
+      .fn()
+      .mockResolvedValueOnce(updated)
+      .mockResolvedValueOnce(undefined);
+    const applyUpdatedGame = vi.fn();
+    const presentToast = vi.fn(() => Promise.resolve(undefined));
+    Object.assign(page, {
+      selectedGame: null,
+      gameShelfService: { setGameTimestamps },
+      applyUpdatedGame,
+      presentToast,
+    });
+
+    await page.onSelectedGameCompletedAtChange('2024-05-05T12:00:00.000Z');
+    expect(setGameTimestamps).not.toHaveBeenCalled();
+
+    Object.assign(page, { selectedGame: game });
+    await page.onSelectedGameCompletedAtChange('2024-05-05T12:00:00.000Z');
+    expect(setGameTimestamps).toHaveBeenCalledWith('7', 6, {
+      completedAt: '2024-05-05T12:00:00.000Z',
+    });
+    expect(applyUpdatedGame).toHaveBeenCalledWith(updated);
+
+    // An unchanged date returns nothing to apply.
+    await page.onSelectedGameCompletedAtChange(null);
+    expect(applyUpdatedGame).toHaveBeenCalledOnce();
+
+    setGameTimestamps.mockRejectedValueOnce(new Error('failed'));
+    await page.onSelectedGameCompletedAtChange(null);
+    expect(presentToast).toHaveBeenCalledWith('Unable to update the completion date.', 'danger');
   });
 
   it('bulk review update processes all selected platforms with review copy', async () => {

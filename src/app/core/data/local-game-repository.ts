@@ -392,6 +392,7 @@ export class LocalGameRepository implements GameRepository {
       createdAt?: string;
       updatedAt?: string;
       enteredCollectionAt?: string | null;
+      completedAt?: string | null;
     }
   ): Promise<GameEntry | undefined> {
     const existing = await this.exists(igdbGameId, platformIgdbId);
@@ -416,6 +417,13 @@ export class LocalGameRepository implements GameRepository {
       timestamps.enteredCollectionAt !== existing.enteredCollectionAt
     ) {
       changes.enteredCollectionAt = timestamps.enteredCollectionAt;
+    }
+
+    if (
+      timestamps.completedAt !== undefined &&
+      timestamps.completedAt !== (existing.completedAt ?? null)
+    ) {
+      changes.completedAt = timestamps.completedAt;
     }
 
     if (Object.keys(changes).length === 0) {
@@ -503,10 +511,13 @@ export class LocalGameRepository implements GameRepository {
       return undefined;
     }
 
+    const now = new Date().toISOString();
+    const nextStatus = this.normalizeStatus(status);
     const updated: GameEntry = {
       ...existing,
-      status: this.normalizeStatus(status),
-      updatedAt: new Date().toISOString(),
+      status: nextStatus,
+      completedAt: resolveCompletedAt(existing, nextStatus, now),
+      updatedAt: now,
     };
 
     await this.withOutboxTransaction(['games'], () =>
@@ -2001,4 +2012,19 @@ export class LocalGameRepository implements GameRepository {
 
     return DEFAULT_GAME_LIST_FILTERS.sortField;
   }
+}
+
+/**
+ * Completing a game stamps the date; completing it again (after Replay, say) stamps a new one.
+ * Replay keeps the date, since the game was finished; any other status clears it.
+ */
+export function resolveCompletedAt(
+  existing: Pick<GameEntry, 'status' | 'completedAt'>,
+  nextStatus: GameStatus | null,
+  now: string
+): string | null {
+  if (nextStatus === 'completed') {
+    return existing.status === 'completed' ? (existing.completedAt ?? null) : now;
+  }
+  return nextStatus === 'replay' ? (existing.completedAt ?? null) : null;
 }

@@ -1183,6 +1183,27 @@ export class ExplorePage implements OnInit {
     }
   }
 
+  async onDetailCompletedAtChange(completedAt: string | null): Promise<void> {
+    const selected = this.selectedGameDetail;
+
+    if (!this.isLibraryEntry(selected)) {
+      return;
+    }
+
+    try {
+      const updated = await this.gameShelfService.setGameTimestamps(
+        selected.igdbGameId,
+        selected.platformIgdbId,
+        { completedAt }
+      );
+      if (updated) {
+        this.selectedGameDetail = updated;
+      }
+    } catch {
+      await this.presentToast('Unable to update the completion date.', 'danger');
+    }
+  }
+
   async clearDetailStatus(): Promise<void> {
     const selected = this.selectedGameDetail;
 

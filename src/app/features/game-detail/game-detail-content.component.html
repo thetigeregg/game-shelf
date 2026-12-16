@@ -80,6 +80,40 @@
               }
               <ion-icon name="chevron-down" aria-hidden="true"></ion-icon>
             </button>
+            @if (showCompletedAt) {
+              <button
+                type="button"
+                class="detail-chip detail-completed-chip"
+                [attr.aria-label]="
+                  completedAtLabel
+                    ? 'Completed ' + completedAtLabel + '. Change date'
+                    : 'Add completion date'
+                "
+                (click)="completedAtPickerOpen = true"
+              >
+                <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+                {{ completedAtLabel ?? 'Add date' }}
+              </button>
+              <ion-modal
+                class="detail-completed-modal"
+                [isOpen]="completedAtPickerOpen"
+                (didDismiss)="completedAtPickerOpen = false"
+              >
+                <ng-template>
+                  <ion-datetime
+                    presentation="date"
+                    [showClearButton]="true"
+                    [showDefaultButtons]="true"
+                    [value]="completedAtPickerValue"
+                    [max]="completedAtPickerMax"
+                    (ionChange)="onCompletedAtPicked($any($event).detail.value)"
+                    (ionCancel)="completedAtPickerOpen = false"
+                  >
+                    <span slot="title">Completed on</span>
+                  </ion-datetime>
+                </ng-template>
+              </ion-modal>
+            }
             @if (showPriority) {
               <button
                 type="button"

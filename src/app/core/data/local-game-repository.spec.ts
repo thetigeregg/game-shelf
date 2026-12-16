@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { TestBed } from '@angular/core/testing';
 import { AppDb } from './app-db';
 import { DexieStorageEngine } from './dexie-storage-engine';
-import { LocalGameRepository } from './local-game-repository';
+import { LocalGameRepository, resolveCompletedAt } from './local-game-repository';
 import { STORAGE_ENGINE } from './storage-engine';
 import {
   DEFAULT_GAME_LIST_FILTERS,
@@ -550,6 +550,64 @@ describe('LocalGameRepository', () => {
 
     expect(stored?.status).toBe('playing');
     expect(stored?.rating).toBe(4.5);
+  });
+
+  it('stamps completedAt on completion, keeps it through Replay and clears it otherwise', async () => {
+    // Only Date: the in-memory IndexedDB needs real timers.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await repository.upsertFromCatalog(mario, 'collection');
+      vi.setSystemTime(new Date('2026-03-01T10:00:00.000Z'));
+      await repository.setGameStatus('101', 18, 'completed');
+      expect((await repository.exists('101', 18))?.completedAt).toBe('2026-03-01T10:00:00.000Z');
+
+      // Setting Completed again doesn't move the date; Replay keeps it.
+      vi.setSystemTime(new Date('2026-04-01T10:00:00.000Z'));
+      await repository.setGameStatus('101', 18, 'completed');
+      await repository.setGameStatus('101', 18, 'replay');
+      expect((await repository.exists('101', 18))?.completedAt).toBe('2026-03-01T10:00:00.000Z');
+
+      // Finishing the replay is a new completion.
+      vi.setSystemTime(new Date('2026-05-01T10:00:00.000Z'));
+      await repository.setGameStatus('101', 18, 'completed');
+      expect((await repository.exists('101', 18))?.completedAt).toBe('2026-05-01T10:00:00.000Z');
+
+      await repository.setGameStatus('101', 18, 'dropped');
+      expect((await repository.exists('101', 18))?.completedAt).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('edits completedAt through setGameTimestamps', async () => {
+    await repository.upsertFromCatalog(mario, 'collection');
+    await repository.setGameStatus('101', 18, 'completed');
+
+    const edited = await repository.setGameTimestamps('101', 18, {
+      completedAt: '2020-06-15T12:00:00.000Z',
+    });
+    expect(edited?.completedAt).toBe('2020-06-15T12:00:00.000Z');
+    await expect(
+      repository.setGameTimestamps('101', 18, { completedAt: '2020-06-15T12:00:00.000Z' })
+    ).resolves.toBeUndefined();
+    await expect(
+      repository.setGameTimestamps('101', 18, { completedAt: null })
+    ).resolves.toMatchObject({ completedAt: null });
+  });
+
+  it('resolveCompletedAt covers every transition', () => {
+    const now = '2026-01-01T00:00:00.000Z';
+    const done = '2025-01-01T00:00:00.000Z';
+    expect(resolveCompletedAt({ status: null }, 'completed', now)).toBe(now);
+    expect(resolveCompletedAt({ status: 'completed', completedAt: done }, 'completed', now)).toBe(
+      done
+    );
+    expect(resolveCompletedAt({ status: 'completed' }, 'completed', now)).toBeNull();
+    expect(resolveCompletedAt({ status: 'completed', completedAt: done }, 'replay', now)).toBe(
+      done
+    );
+    expect(resolveCompletedAt({ status: 'completed' }, 'replay', now)).toBeNull();
+    expect(resolveCompletedAt({ status: 'completed', completedAt: done }, null, now)).toBeNull();
   });
 
   it('sets, clears and normalizes priority, keeping it across moves and refreshes', async () => {

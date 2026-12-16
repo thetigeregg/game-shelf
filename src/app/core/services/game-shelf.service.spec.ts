@@ -3677,6 +3677,60 @@ describe('GameShelfService', () => {
     expect(result.enteredCollectionAt).toBeNull();
   });
 
+  it('keeps the original completion date when Fix Match sets the status on the new match', async () => {
+    const current: GameEntry = {
+      id: 10,
+      igdbGameId: '123',
+      title: 'Old Entry',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      tagIds: [],
+      releaseDate: null,
+      releaseYear: null,
+      status: 'completed',
+      completedAt: '2024-05-05T12:00:00.000Z',
+      rating: null,
+      listType: 'collection',
+      createdAt: '2024-01-01T00:00:00.000Z',
+      updatedAt: '2024-01-01T00:00:00.000Z',
+    };
+    const upserted: GameEntry = { ...current, id: 11, status: null, completedAt: null };
+    const stamped: GameEntry = {
+      ...upserted,
+      status: 'completed',
+      completedAt: '2026-12-16T00:00:00.000Z',
+    };
+
+    repository.exists.mockResolvedValue(current);
+    repository.upsertFromCatalog.mockResolvedValue(upserted);
+    repository.setGameStatus.mockResolvedValue(stamped);
+    repository.setGameTimestamps.mockResolvedValue({
+      ...stamped,
+      completedAt: current.completedAt,
+    });
+    repository.listTags.mockResolvedValue([]);
+    searchApi.lookupCompletionTimes.mockReturnValue(of(null));
+
+    const { entry: result } = await service.rematchGame('123', 130, {
+      igdbGameId: '123',
+      title: 'Old Entry',
+      coverUrl: null,
+      coverSource: 'igdb',
+      platforms: ['Nintendo Switch'],
+      platform: 'Nintendo Switch',
+      platformIgdbId: 130,
+      releaseDate: null,
+      releaseYear: null,
+    });
+
+    expect(repository.setGameTimestamps).toHaveBeenCalledWith('123', 130, {
+      completedAt: '2024-05-05T12:00:00.000Z',
+    });
+    expect(result.completedAt).toBe('2024-05-05T12:00:00.000Z');
+  });
+
   it('throws when rematching a missing game entry', async () => {
     repository.exists.mockResolvedValue(undefined);
 

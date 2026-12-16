@@ -22,11 +22,14 @@ vi.mock('@ionic/angular', () => ({
   IonSelectOption: {},
   IonIcon: {},
   IonToolbar: {},
+  IonDatetime: {},
+  IonModal: {},
 }));
 
 vi.mock('ionicons/icons', () => ({
   add: {},
   ban: {},
+  calendarOutline: {},
   chevronDown: {},
   arrowUp: {},
   arrowDown: {},

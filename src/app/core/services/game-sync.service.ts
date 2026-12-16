@@ -1703,6 +1703,14 @@ export class GameSyncService implements SyncOutboxWriter {
     } else {
       enteredCollectionAt = existingByIdentity?.createdAt ?? createdAt;
     }
+    const pulledStatus = this.normalizeStatus(payload.status);
+    // A payload from a version without the field keeps the local date while it still applies.
+    const completedAt =
+      payload.completedAt !== undefined
+        ? this.normalizeNullableIsoTimestamp(payload.completedAt)
+        : pulledStatus === 'completed' || pulledStatus === 'replay'
+          ? (existingByIdentity?.completedAt ?? null)
+          : null;
     const normalizedReviewScore = this.normalizeReviewScore(
       payload.reviewScore ?? payload.metacriticScore
     );
@@ -1942,11 +1950,12 @@ export class GameSyncService implements SyncOutboxWriter {
       tagIds: this.normalizeTagIds(payload.tagIds),
       releaseDate: this.normalizeReleaseDate(payload.releaseDate),
       releaseYear: this.normalizeReleaseYear(payload.releaseYear),
-      status: this.normalizeStatus(payload.status),
+      status: pulledStatus,
       rating: this.normalizeRating(payload.rating),
       ...this.resolvePulledPriority(payload, existingByIdentity),
       listType: normalizedListType,
       enteredCollectionAt,
+      completedAt,
       notes: this.normalizeNotes(payload.notes),
       createdAt,
       updatedAt,

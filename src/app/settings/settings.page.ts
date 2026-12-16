@@ -221,6 +221,7 @@ interface ParsedGameImportRow {
   tagNames: string[];
   tagIds: number[];
   enteredCollectionAt: string | null;
+  completedAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -1558,6 +1559,10 @@ export class SettingsPage {
             ...(gameRow.enteredCollectionAt !== null || gameRow.listType === 'wishlist'
               ? { enteredCollectionAt: gameRow.enteredCollectionAt }
               : {}),
+            // Applied after the status, which stamps today: a blank date stays blank.
+            ...(gameRow.status === 'completed' || gameRow.status === 'replay'
+              ? { completedAt: gameRow.completedAt }
+              : {}),
           };
 
           if (gameRow.customTitle !== null || gameRow.customPlatform !== null) {
@@ -2673,6 +2678,7 @@ export class SettingsPage {
         key: '',
         value: '',
         enteredCollectionAt: '',
+        completedAt: '',
         createdAt: tag.createdAt,
         updatedAt: tag.updatedAt,
       });
@@ -2728,6 +2734,7 @@ export class SettingsPage {
         key: '',
         value: '',
         enteredCollectionAt: '',
+        completedAt: '',
         createdAt: view.createdAt,
         updatedAt: view.updatedAt,
       });
@@ -2783,6 +2790,7 @@ export class SettingsPage {
         key,
         value,
         enteredCollectionAt: '',
+        completedAt: '',
         createdAt: '',
         updatedAt: '',
       });
@@ -3205,6 +3213,10 @@ export class SettingsPage {
       listType === 'collection'
         ? (this.parseImportTimestamp(record.enteredCollectionAt) ?? createdAt)
         : null;
+    const completedAt =
+      status === 'completed' || status === 'replay'
+        ? this.parseImportTimestamp(record.completedAt)
+        : null;
 
     return {
       id: rowNumber,
@@ -3228,6 +3240,7 @@ export class SettingsPage {
         tagNames,
         tagIds,
         enteredCollectionAt,
+        completedAt,
         createdAt,
         updatedAt,
       },
@@ -3374,6 +3387,7 @@ export class SettingsPage {
       key: getValue('key'),
       value: getValue('value'),
       enteredCollectionAt: getValue('enteredCollectionAt'),
+      completedAt: getValue('completedAt'),
       createdAt: getValue('createdAt'),
       updatedAt: getValue('updatedAt'),
     };

@@ -66,6 +66,14 @@ ion-content.gs-safe-bottom-with-offset {
   );
 }
 
+/* The game page's completion date picker: a compact card, not a full-screen sheet. */
+ion-modal.detail-completed-modal {
+  --width: fit-content;
+  --min-width: 250px;
+  --height: fit-content;
+  --border-radius: 8px;
+}
+
 ion-modal.emulator-js-modal {
   --ion-safe-area-top: inherit !important;
   --ion-safe-area-right: 0px !important;

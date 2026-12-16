@@ -457,6 +457,7 @@ export interface ExportCsvRow {
   key: string;
   value: string;
   enteredCollectionAt: string;
+  completedAt: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -510,6 +511,7 @@ export const CSV_HEADERS: Array<keyof ExportCsvRow> = [
   'key',
   'value',
   'enteredCollectionAt',
+  'completedAt',
   'createdAt',
   'updatedAt',
 ];
@@ -631,6 +633,7 @@ export function mapGameEntryToExportRow(game: GameEntry, tagById: Map<number, Ta
     key: '',
     value: '',
     enteredCollectionAt: game.enteredCollectionAt ?? '',
+    completedAt: game.completedAt ?? '',
     createdAt: game.createdAt,
     updatedAt: game.updatedAt,
   };

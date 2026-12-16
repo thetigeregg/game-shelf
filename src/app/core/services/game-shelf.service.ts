@@ -471,6 +471,7 @@ export class GameShelfService {
       createdAt?: string;
       updatedAt?: string;
       enteredCollectionAt?: string | null;
+      completedAt?: string | null;
     }
   ): Promise<GameEntry | undefined> {
     const updated = await this.repository.setGameTimestamps(igdbGameId, platformIgdbId, timestamps);
@@ -659,9 +660,6 @@ export class GameShelfService {
     }
 
     let withStatus = withDates;
-    let withRating = withStatus;
-    let withPriority = withRating;
-    let withTags = withPriority;
 
     if (current.status !== null && current.status !== undefined) {
       const next = await this.repository.setGameStatus(
@@ -674,6 +672,23 @@ export class GameShelfService {
       }
     }
 
+    // Setting the status stamped today's date; keep the original completion date instead.
+    if (
+      (current.completedAt ?? null) !== (withStatus.completedAt ?? null) &&
+      withStatus.completedAt
+    ) {
+      const next = await this.repository.setGameTimestamps(
+        withStatus.igdbGameId,
+        withStatus.platformIgdbId,
+        { completedAt: current.completedAt ?? null }
+      );
+      if (next) {
+        withStatus = next;
+      }
+    }
+
+    // Each step starts from the previous one's result, so a skipped step doesn't drop an earlier one.
+    let withRating = withStatus;
     if (current.rating !== null && current.rating !== undefined) {
       const next = await this.repository.setGameRating(
         withStatus.igdbGameId,
@@ -685,6 +700,7 @@ export class GameShelfService {
       }
     }
 
+    let withPriority = withRating;
     if (current.priority !== null && current.priority !== undefined) {
       const next = await this.repository.setGamePriority(
         withRating.igdbGameId,
@@ -696,6 +712,7 @@ export class GameShelfService {
       }
     }
 
+    let withTags = withPriority;
     const tagIds = normalizeTagIds(current.tagIds);
     if (tagIds.length > 0) {
       const next = await this.repository.setGameTags(

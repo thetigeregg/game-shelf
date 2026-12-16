@@ -3030,6 +3030,25 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
   }
 
+  async onSelectedGameCompletedAtChange(completedAt: string | null): Promise<void> {
+    if (!this.selectedGame) {
+      return;
+    }
+
+    try {
+      const updated = await this.gameShelfService.setGameTimestamps(
+        this.selectedGame.igdbGameId,
+        this.selectedGame.platformIgdbId,
+        { completedAt }
+      );
+      if (updated) {
+        this.applyUpdatedGame(updated);
+      }
+    } catch {
+      await this.presentToast('Unable to update the completion date.', 'danger');
+    }
+  }
+
   async clearSelectedGameStatus(): Promise<void> {
     if (!this.selectedGame) {
       return;

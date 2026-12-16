@@ -412,6 +412,11 @@ export interface GameEntry {
   sourceCopies?: SourceCopy[] | null;
   listType: ListType;
   enteredCollectionAt?: string | null;
+  /**
+   * When the game was last marked completed. Kept through Replay, cleared by any other status,
+   * and editable on the game page. Null for completions older than this field.
+   */
+  completedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

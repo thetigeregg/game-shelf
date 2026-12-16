@@ -444,12 +444,14 @@ describe('game-list review actions', () => {
   });
 
   describe('fix match', () => {
-    function setUp(before: GameEntry, after: GameEntry) {
+    function setUp(before: GameEntry, after: GameEntry, droppedCopyLocationIds: string[]) {
       const page = Object.create(GameListComponent.prototype) as GameListComponent;
       const presentToast = vi.fn(() => Promise.resolve(undefined));
       Object.assign(page, {
         selectedGame: before,
-        gameShelfService: { rematchGame: vi.fn().mockResolvedValue(after) },
+        gameShelfService: {
+          rematchGame: vi.fn().mockResolvedValue({ entry: after, droppedCopyLocationIds }),
+        },
         copySettingsService: {
           getLocations: () => [
             { id: 'ps-vita', name: 'PS Vita', kind: 'hardware', platformIgdbIds: [46] },
@@ -480,7 +482,7 @@ describe('game-list review actions', () => {
       ];
       const after = createGame({ igdbGameId: '2', platformIgdbId: 130 });
       after.copies = [{ locationId: 'gone', addedAt: 'x' }];
-      const { page, presentToast } = setUp(before, after);
+      const { page, presentToast } = setUp(before, after, ['ps-vita']);
 
       await page.onFixMatchSelected(replacement);
 
@@ -490,11 +492,14 @@ describe('game-list review actions', () => {
       );
     });
 
-    it('keeps the plain toast when every copy was carried over', async () => {
-      const copies = [{ locationId: 'switch', addedAt: 'x' }];
+    it('only reports copies the service dropped for platform', async () => {
+      // A copy missing afterwards for another reason (a failed write) isn't blamed on platform.
+      const before = { ...createGame({ platformIgdbId: 130 }) };
+      before.copies = [{ locationId: 'switch', addedAt: 'x' }];
       const { page, presentToast } = setUp(
-        { ...createGame({ platformIgdbId: 130 }), copies },
-        { ...createGame({ igdbGameId: '2', platformIgdbId: 130 }), copies }
+        before,
+        createGame({ igdbGameId: '2', platformIgdbId: 130 }),
+        []
       );
 
       await page.onFixMatchSelected(replacement);

@@ -157,6 +157,12 @@ interface AddGameOptions {
   refreshPricingInBackground?: boolean;
 }
 
+/** The rematched entry, and the copies not carried over because their location can't hold it. */
+export interface RematchResult {
+  entry: GameEntry;
+  droppedCopyLocationIds: string[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class GameShelfService {
   private static readonly LEGACY_CUSTOM_COVER_MIGRATION_DONE_STORAGE_KEY =
@@ -594,7 +600,7 @@ export class GameShelfService {
     currentIgdbGameId: string,
     currentPlatformIgdbId: number,
     replacement: GameCatalogResult
-  ): Promise<GameEntry> {
+  ): Promise<RematchResult> {
     const current = await this.repository.exists(currentIgdbGameId, currentPlatformIgdbId);
 
     if (!current) {
@@ -716,15 +722,25 @@ export class GameShelfService {
 
     // Manual copies belong to the user, not the IGDB match: carry them over with their dates,
     // except at a location that can't hold the new platform (a Vita copy on a Switch match).
-    // A copy at a deleted location is kept, so it still shows as "Unknown location".
+    // A copy at a deleted location is kept, so it still shows as "Unknown location". The rematch
+    // doesn't carry a custom platform over, so a copy that fits the old custom platform is kept
+    // too rather than lost with the old row.
     const locationsById = new Map(
       this.copySettings.getLocations().map((location) => [location.id, location])
     );
-    const newPlatformIgdbId = effectivePlatformIgdbId(withNotes);
+    const fittingPlatformIds = [effectivePlatformIgdbId(withNotes)];
+    if (typeof current.customPlatformIgdbId === 'number') {
+      fittingPlatformIds.push(current.customPlatformIgdbId);
+    }
+    const droppedCopyLocationIds: string[] = [];
     let withCopies = withNotes;
     for (const copy of normalizeGameCopies(current.copies)) {
       const location = locationsById.get(copy.locationId);
-      if (location && !locationFitsPlatform(location, newPlatformIgdbId)) {
+      if (
+        location &&
+        !fittingPlatformIds.some((platformIgdbId) => locationFitsPlatform(location, platformIgdbId))
+      ) {
+        droppedCopyLocationIds.push(copy.locationId);
         continue;
       }
       const next = await this.repository.setGameCopy(
@@ -743,7 +759,7 @@ export class GameShelfService {
     void this.enrichCatalogWithMetadataInBackground(normalizedReplacement, current.listType);
 
     const tags = await this.repository.listTags();
-    return this.attachTags([withCopies], tags)[0];
+    return { entry: this.attachTags([withCopies], tags)[0], droppedCopyLocationIds };
   }
 
   async refreshGameMetadata(igdbGameId: string, platformIgdbId: number): Promise<GameEntry> {

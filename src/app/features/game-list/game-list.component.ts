@@ -2871,7 +2871,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     const current = this.selectedGame;
 
     try {
-      const updated = await this.gameShelfService.rematchGame(
+      const { entry: updated, droppedCopyLocationIds } = await this.gameShelfService.rematchGame(
         current.igdbGameId,
         current.platformIgdbId,
         result
@@ -2880,7 +2880,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
         this.applyUpdatedGame(updated, { refreshCover: true });
         this.closeFixMatchModal();
       });
-      const removed = this.describeCopiesRemovedByRematch(current, updated);
+      const removed = this.describeCopiesRemovedByRematch(droppedCopyLocationIds);
       await this.presentToast(
         removed ? `Game match updated. ${removed}` : 'Game match updated.',
         removed ? 'warning' : 'primary'
@@ -2891,14 +2891,11 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   /** Names the copies a rematch didn't keep because their location can't hold the new platform. */
-  private describeCopiesRemovedByRematch(before: GameEntry, after: GameEntry): string | null {
-    const kept = new Set((after.copies ?? []).map((copy) => copy.locationId));
+  private describeCopiesRemovedByRematch(locationIds: readonly string[]): string | null {
     const namesById = new Map(
       this.copySettingsService.getLocations().map((location) => [location.id, location.name])
     );
-    const removed = (before.copies ?? [])
-      .filter((copy) => !kept.has(copy.locationId))
-      .map((copy) => namesById.get(copy.locationId) ?? 'Unknown location');
+    const removed = locationIds.map((id) => namesById.get(id) ?? 'Unknown location');
 
     if (removed.length === 0) {
       return null;

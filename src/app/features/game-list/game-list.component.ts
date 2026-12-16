@@ -2871,7 +2871,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
     const current = this.selectedGame;
 
     try {
-      const updated = await this.gameShelfService.rematchGame(
+      const { entry: updated, droppedCopyLocationIds } = await this.gameShelfService.rematchGame(
         current.igdbGameId,
         current.platformIgdbId,
         result
@@ -2880,10 +2880,29 @@ export class GameListComponent implements OnChanges, OnDestroy {
         this.applyUpdatedGame(updated, { refreshCover: true });
         this.closeFixMatchModal();
       });
-      await this.presentToast('Game match updated.');
+      const removed = this.describeCopiesRemovedByRematch(droppedCopyLocationIds);
+      await this.presentToast(
+        removed ? `Game match updated. ${removed}` : 'Game match updated.',
+        removed ? 'warning' : 'primary'
+      );
     } catch {
       await this.presentToast('Unable to update game match.', 'danger');
     }
+  }
+
+  /** Names the copies a rematch didn't keep because their location can't hold the new platform. */
+  private describeCopiesRemovedByRematch(locationIds: readonly string[]): string | null {
+    const namesById = new Map(
+      this.copySettingsService.getLocations().map((location) => [location.id, location.name])
+    );
+    const removed = locationIds.map((id) => namesById.get(id) ?? 'Unknown location');
+
+    if (removed.length === 0) {
+      return null;
+    }
+
+    const noun = removed.length === 1 ? 'copy' : 'copies';
+    return `Removed ${noun} at ${removed.join(', ')}: wrong platform for the new match.`;
   }
 
   async openSelectedGameTagsFromPopover(): Promise<void> {

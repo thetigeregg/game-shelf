@@ -271,12 +271,30 @@ export function createGameShelfServer(
         );
       }
 
-      const items = await recommendations.getSimilarGames(
-        source.game.igdbGameId,
-        source.game.platformIgdbId,
-        target ?? 'BACKLOG',
-        limit ?? 15
-      );
+      let items: SimilarGameItem[];
+      try {
+        items = await recommendations.getSimilarGames(
+          source.game.igdbGameId,
+          source.game.platformIgdbId,
+          target ?? 'BACKLOG',
+          limit ?? 15
+        );
+      } catch (cause) {
+        return error(
+          `Similar games are unavailable right now (${cause instanceof Error ? cause.message : String(cause)}). ` +
+            'Use search_library and your own knowledge instead.'
+        );
+      }
+      if (items.length === 0) {
+        return json({
+          source: toSummary(source.game),
+          target: target ?? 'BACKLOG',
+          items: [],
+          message:
+            'The engine has no similar games for this one in that list; it may be newer than ' +
+            'the last recommendation rebuild. Use search_library and your own knowledge instead.',
+        });
+      }
       const details = await describeGames(items, library, recommendations);
       return json({
         source: toSummary(source.game),

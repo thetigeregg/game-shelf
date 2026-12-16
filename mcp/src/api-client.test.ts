@@ -37,6 +37,37 @@ void test('pullSync posts the cursor with the client token', async () => {
 });
 
 void test('pullSync rejects a malformed body, a 401 and other errors', async () => {
+  const messy = fakeFetch(200, {
+    items: [
+      'bad',
+      { igdbGameId: 1, platformIgdbId: 6, similarity: 0.5 },
+      { igdbGameId: '8', platformIgdbId: 6, similarity: 0.5 },
+      {
+        igdbGameId: '9',
+        platformIgdbId: 6,
+        similarity: 0.4,
+        reasons: { summary: 3, sharedTokens: { genres: ['RPG', 4], themes: 'x' } },
+      },
+    ],
+  });
+  assert.deepEqual(
+    await new GameShelfApiClient(config, messy.fetch).getSimilarGames('42', 6, 'BACKLOG', 5),
+    [
+      {
+        igdbGameId: '8',
+        platformIgdbId: 6,
+        similarity: 0.5,
+        reasons: { summary: '', sharedTokens: {} },
+      },
+      {
+        igdbGameId: '9',
+        platformIgdbId: 6,
+        similarity: 0.4,
+        reasons: { summary: '', sharedTokens: { genres: ['RPG'], themes: [] } },
+      },
+    ]
+  );
+
   await assert.rejects(
     new GameShelfApiClient(config, fakeFetch(200, { nope: true }).fetch).pullSync('0'),
     /Unexpected sync pull response/
@@ -165,6 +196,37 @@ void test('getSimilarGames reads the engine similar-games endpoint', async () =>
   assert.equal(
     fake.requests[0]?.url,
     'https://example.test/api/v1/recommendations/similar/42?target=DISCOVERY&platformIgdbId=6&limit=15'
+  );
+
+  const messy = fakeFetch(200, {
+    items: [
+      'bad',
+      { igdbGameId: 1, platformIgdbId: 6, similarity: 0.5 },
+      { igdbGameId: '8', platformIgdbId: 6, similarity: 0.5 },
+      {
+        igdbGameId: '9',
+        platformIgdbId: 6,
+        similarity: 0.4,
+        reasons: { summary: 3, sharedTokens: { genres: ['RPG', 4], themes: 'x' } },
+      },
+    ],
+  });
+  assert.deepEqual(
+    await new GameShelfApiClient(config, messy.fetch).getSimilarGames('42', 6, 'BACKLOG', 5),
+    [
+      {
+        igdbGameId: '8',
+        platformIgdbId: 6,
+        similarity: 0.5,
+        reasons: { summary: '', sharedTokens: {} },
+      },
+      {
+        igdbGameId: '9',
+        platformIgdbId: 6,
+        similarity: 0.4,
+        reasons: { summary: '', sharedTokens: { genres: ['RPG'], themes: [] } },
+      },
+    ]
   );
 
   await assert.rejects(

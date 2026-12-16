@@ -149,7 +149,31 @@ export class GameShelfApiClient {
     if (!isRecord(body) || !Array.isArray(body['items'])) {
       throw new Error('Unexpected similar games response from the game-shelf API.');
     }
-    return body['items'] as SimilarGameItem[];
+    return body['items'].flatMap((item): SimilarGameItem[] => {
+      if (
+        !isRecord(item) ||
+        typeof item['igdbGameId'] !== 'string' ||
+        typeof item['platformIgdbId'] !== 'number' ||
+        typeof item['similarity'] !== 'number'
+      ) {
+        return [];
+      }
+      const reasons = isRecord(item['reasons']) ? item['reasons'] : {};
+      const shared = isRecord(reasons['sharedTokens']) ? reasons['sharedTokens'] : {};
+      return [
+        {
+          igdbGameId: item['igdbGameId'],
+          platformIgdbId: item['platformIgdbId'],
+          similarity: item['similarity'],
+          reasons: {
+            summary: typeof reasons['summary'] === 'string' ? reasons['summary'] : '',
+            sharedTokens: Object.fromEntries(
+              Object.entries(shared).map(([key, tokens]) => [key, readStrings(tokens)])
+            ),
+          },
+        },
+      ];
+    });
   }
 
   /** GET /v1/games/:id: the same cached lookup the Discover page uses. Null when not found. */

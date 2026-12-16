@@ -21,7 +21,7 @@ const changes = [
 async function connect(
   recommendationResult: TopRecommendationsResult = { status: 'QUEUED', message: 'queued' },
   catalog: Partial<Record<string, CatalogGame | Error>> = {},
-  similar: SimilarGameItem[] = []
+  similar: SimilarGameItem[] | Error = []
 ): Promise<{
   client: Client;
   recommendationCalls: unknown[][];
@@ -43,7 +43,7 @@ async function connect(
     },
     getSimilarGames: (...args) => {
       similarCalls.push(args);
-      return Promise.resolve(similar);
+      return similar instanceof Error ? Promise.reject(similar) : Promise.resolve(similar);
     },
   };
   const server = createGameShelfServer(new LibraryStore(pagedSource(changes, 10)), recommendations);
@@ -334,4 +334,19 @@ void test('get_similar_games rejects missing input and games outside the library
 
   const byId = await call(client, 'get_similar_games', { igdbGameId: '999', platformIgdbId: 6 });
   assert.equal(byId.isError, true);
+});
+
+void test('get_similar_games explains an empty ranking and a failed lookup', async () => {
+  const empty = await connect();
+  const none = await call(empty.client, 'get_similar_games', { title: 'Celeste' });
+  assert.equal(none.isError, false);
+  assert.match(JSON.stringify(none.body), /newer than the last recommendation rebuild/);
+
+  const failing = await connect(undefined, {}, new Error('The game-shelf API returned 429.'));
+  const failed = await call(failing.client, 'get_similar_games', { title: 'Celeste' });
+  assert.equal(failed.isError, true);
+  assert.match(String(failed.body), /unavailable right now \(The game-shelf API returned 429\.\)/);
+
+  const odd = await connect(undefined, {}, Object.assign(new Error(), { message: '' }));
+  assert.equal((await call(odd.client, 'get_similar_games', { title: 'Celeste' })).isError, true);
 });

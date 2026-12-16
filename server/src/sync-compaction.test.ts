@@ -4,6 +4,7 @@ import {
   compactSyncEvents,
   DEFAULT_SYNC_COMPACTION_BATCH_SIZE,
   readSyncCompactionStats,
+  syncCompactionIntervalMs,
 } from './sync-compaction.js';
 
 interface RecordedQuery {
@@ -100,4 +101,11 @@ void test('readSyncCompactionStats returns zeros for an empty or odd result', as
     supersededEvents: 2,
     supersededBytes: 2048,
   });
+});
+
+void test('syncCompactionIntervalMs converts hours and stays within the timer limit', () => {
+  assert.equal(syncCompactionIntervalMs(24), 86_400_000);
+  assert.equal(syncCompactionIntervalMs(0), 3_600_000);
+  assert.equal(syncCompactionIntervalMs(596), 2_145_600_000);
+  assert.equal(syncCompactionIntervalMs(720), 2_147_483_647);
 });

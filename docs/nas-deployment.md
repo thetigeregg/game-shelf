@@ -183,7 +183,7 @@ Common stack env vars:
 - `BACKGROUND_JOBS_CLEANUP_INTERVAL_MINUTES` (optional; default `60`; consumed by `worker-general`)
 - `BACKGROUND_JOBS_CLEANUP_BATCH_SIZE` (optional; default `1000`; consumed by `worker-general`)
 - `SYNC_COMPACTION_ENABLED` (optional; default `true`; consumed by `worker-general`): deletes sync events that a later event for the same entity supersedes, so new devices download one event per game instead of its whole history
-- `SYNC_COMPACTION_INTERVAL_HOURS` (optional; default `24`; consumed by `worker-general`; also runs at startup)
+- `SYNC_COMPACTION_INTERVAL_HOURS` (optional; default `24`; at most about 24 days (596 hours), the timer limit; consumed by `worker-general`; also runs at startup)
 - `SYNC_COMPACTION_BATCH_SIZE` (optional; default `5000`; consumed by `worker-general`)
 - `BACKGROUND_JOBS_STALE_RUNNING_MINUTES` (optional; default `30`; consumed by `worker-general`)
 - `BACKGROUND_JOBS_STALE_RECOVERY_INTERVAL_MINUTES` (optional; default `5`; consumed by `worker-general`)

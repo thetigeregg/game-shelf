@@ -49,7 +49,7 @@ import {
 } from './recommendations/types.js';
 import { releaseMonitorInternals } from './release-monitor.js';
 import { installSingleLineConsole } from './single-line-console.js';
-import { compactSyncEvents } from './sync-compaction.js';
+import { compactSyncEvents, syncCompactionIntervalMs } from './sync-compaction.js';
 import {
   resolveScraperHealthCheckSchedule,
   runScraperHealthChecks,
@@ -1460,12 +1460,9 @@ async function main(): Promise<void> {
     );
     void runBackgroundJobsCleanup();
     if (config.syncCompactionEnabled) {
-      syncCompactionTimer = setInterval(
-        () => {
-          void runSyncCompaction();
-        },
-        Math.max(1, config.syncCompactionIntervalHours) * 60 * 60 * 1000
-      );
+      syncCompactionTimer = setInterval(() => {
+        void runSyncCompaction();
+      }, syncCompactionIntervalMs(config.syncCompactionIntervalHours));
       void runSyncCompaction();
     }
     staleJobRecoveryTimer = setInterval(

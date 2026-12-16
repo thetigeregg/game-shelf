@@ -19,6 +19,14 @@ export const DEFAULT_SYNC_COMPACTION_BATCH_SIZE = 5_000;
 const MAX_SYNC_COMPACTION_BATCH_SIZE = 50_000;
 export const DEFAULT_SYNC_COMPACTION_MAX_BATCHES = 1_000;
 
+/** setInterval's largest delay; Node resets anything above it to 1 ms. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/** The scheduler delay for SYNC_COMPACTION_INTERVAL_HOURS, capped at about 24.8 days. */
+export function syncCompactionIntervalMs(hours: number): number {
+  return Math.min(Math.max(1, hours) * 60 * 60 * 1000, MAX_TIMER_DELAY_MS);
+}
+
 export interface SyncCompactionStats {
   totalEvents: number;
   supersededEvents: number;

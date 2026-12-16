@@ -3393,6 +3393,7 @@ describe('GameShelfService', () => {
     expect(result.notes).toBe('remember to try hard mode');
     expect(result.copies?.map((copy) => copy.locationId)).toEqual(['nintendo-switch']);
     expect(droppedCopyLocationIds).toEqual([]);
+    expect(repository.setGameCustomMetadata).not.toHaveBeenCalled();
   });
 
   it('drops copies at locations that cannot hold the rematched platform', async () => {
@@ -3451,7 +3452,7 @@ describe('GameShelfService', () => {
     expect(droppedCopyLocationIds).toEqual(['ps-vita']);
   });
 
-  it('keeps copies that fit the old custom platform on rematch', async () => {
+  it('carries the custom platform to the new match, with the copies that fit it', async () => {
     const current: GameEntry = {
       id: 10,
       igdbGameId: '123',
@@ -3460,6 +3461,7 @@ describe('GameShelfService', () => {
       coverSource: 'igdb',
       platform: 'PC',
       platformIgdbId: 6,
+      customPlatform: 'PlayStation Vita',
       customPlatformIgdbId: 46,
       tagIds: [],
       releaseDate: null,
@@ -3471,16 +3473,32 @@ describe('GameShelfService', () => {
       createdAt: 'x',
       updatedAt: 'x',
     };
-    const upserted: GameEntry = { ...current, igdbGameId: '456', customPlatformIgdbId: null };
+    // The new row starts without the custom platform; setting it puts it back.
+    const upserted: GameEntry = {
+      ...current,
+      igdbGameId: '456',
+      customPlatform: null,
+      customPlatformIgdbId: null,
+      copies: [],
+    };
+    const withCustomPlatform: GameEntry = {
+      ...upserted,
+      customPlatform: 'PlayStation Vita',
+      customPlatformIgdbId: 46,
+    };
 
     repository.exists.mockResolvedValue(current);
     repository.upsertFromCatalog.mockResolvedValue(upserted);
     repository.setGameTimestamps.mockResolvedValue(upserted);
-    repository.setGameCopy.mockResolvedValue(upserted);
+    repository.setGameCustomMetadata.mockResolvedValue(withCustomPlatform);
+    repository.setGameCopy.mockResolvedValue({
+      ...withCustomPlatform,
+      copies: [{ locationId: 'ps-vita', addedAt: '2026-03-01T00:00:00.000Z' }],
+    });
     repository.listTags.mockResolvedValue([]);
     searchApi.lookupCompletionTimes.mockReturnValue(of(null));
 
-    const { droppedCopyLocationIds } = await service.rematchGame('123', 6, {
+    const { entry, droppedCopyLocationIds } = await service.rematchGame('123', 6, {
       igdbGameId: '456',
       title: 'Other PC entry',
       coverUrl: null,
@@ -3492,6 +3510,10 @@ describe('GameShelfService', () => {
       releaseYear: null,
     });
 
+    expect(repository.setGameCustomMetadata).toHaveBeenCalledWith('456', 6, {
+      platform: { name: 'PlayStation Vita', igdbId: 46 },
+    });
+    expect(entry.customPlatformIgdbId).toBe(46);
     expect(repository.setGameCopy).toHaveBeenCalledWith(
       '456',
       6,

@@ -720,26 +720,37 @@ export class GameShelfService {
       }
     }
 
+    // A custom platform is the user's, like status and notes (e.g. a Vita game matched to a PC
+    // entry because IGDB doesn't list it on Vita), so it moves to the new match. The repository
+    // drops it when the new match is already on that platform.
+    let withCustomPlatform = withNotes;
+    if (
+      typeof current.customPlatformIgdbId === 'number' &&
+      typeof current.customPlatform === 'string' &&
+      current.customPlatform.trim().length > 0
+    ) {
+      const next = await this.repository.setGameCustomMetadata(
+        withNotes.igdbGameId,
+        withNotes.platformIgdbId,
+        { platform: { name: current.customPlatform, igdbId: current.customPlatformIgdbId } }
+      );
+      if (next) {
+        withCustomPlatform = next;
+      }
+    }
+
     // Manual copies belong to the user, not the IGDB match: carry them over with their dates,
-    // except at a location that can't hold the new platform (a Vita copy on a Switch match).
-    // A copy at a deleted location is kept, so it still shows as "Unknown location". The rematch
-    // doesn't carry a custom platform over, so a copy that fits the old custom platform is kept
-    // too rather than lost with the old row.
+    // except at a location that can't hold the platform the game ends up on (a Vita copy on a
+    // Switch match). A copy at a deleted location is kept, so it still shows as "Unknown location".
     const locationsById = new Map(
       this.copySettings.getLocations().map((location) => [location.id, location])
     );
-    const fittingPlatformIds = [effectivePlatformIgdbId(withNotes)];
-    if (typeof current.customPlatformIgdbId === 'number') {
-      fittingPlatformIds.push(current.customPlatformIgdbId);
-    }
+    const newPlatformIgdbId = effectivePlatformIgdbId(withCustomPlatform);
     const droppedCopyLocationIds: string[] = [];
-    let withCopies = withNotes;
+    let withCopies = withCustomPlatform;
     for (const copy of normalizeGameCopies(current.copies)) {
       const location = locationsById.get(copy.locationId);
-      if (
-        location &&
-        !fittingPlatformIds.some((platformIgdbId) => locationFitsPlatform(location, platformIgdbId))
-      ) {
+      if (location && !locationFitsPlatform(location, newPlatformIgdbId)) {
         droppedCopyLocationIds.push(copy.locationId);
         continue;
       }

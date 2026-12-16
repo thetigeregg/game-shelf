@@ -115,7 +115,7 @@ interface CopyLocation {
 - Deleting a location leaves copies that point at it. The UI shows them as "Unknown location" so nothing disappears silently.
 - Starting list: PS Vita, PSP, Nintendo 3DS, Nintendo DS, PS5, PS4, Nintendo Switch, Nintendo Switch 2. The user can edit it.
 - One copy per location per game.
-- Fix Match carries manual copies over with their dates, except at a location that can't hold the new platform. The toast names those copies. A copy at a deleted location is kept.
+- Fix Match carries manual copies over with their dates, except at a location that can't hold the platform the game ends up on (its custom platform, which Fix Match also keeps, or else the new match's). The toast names those copies. A copy at a deleted location is kept.
 - Physical and digital copies are not distinguished.
 
 ## App

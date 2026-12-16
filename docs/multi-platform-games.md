@@ -129,7 +129,7 @@ Selecting a card selects the rows it shows: every row when unfiltered, only the 
 - **Delete and Move to Wishlist** on the game page act on the platform being shown. For a game on more than one Collection platform they name it and say the rest stay ("Delete Hades on Switch? Its other platform stays in your Collection.").
 - "Make <platform> primary", at the bottom of the section, writes the primary setting for the platform being shown.
 - "Don't group this game" adds the game to the ungrouped setting. When the game is ungrouped, the option reads "Group this game".
-- **"Add another platform" is deferred.** Search already adds a second platform of a game you own: its "Duplicate Game" alert only fires for the same game on the same platform. A shortcut from the game page can come later if search proves clumsy.
+- **Add another platform** (the ⋯ menu on a Collection game) loads the game's IGDB platforms and opens the same platform picker as search, which offers only platforms not yet in the library. After adding, the page switches to the new platform.
 
 ## Other features
 
@@ -215,6 +215,7 @@ Filter cases to cover:
 - **2026-12-12: sorting by review, Metacritic, How Long to Beat** and other per-row values uses the row the card shows. Price sort is Wishlist-only, so it doesn't apply.
 - **2026-12-12: secondary statuses** show on the game page only, not on the card.
 - **2026-12-12: "Add another platform" deferred.** Adding through search already works for a new platform.
+- **2026-12-16: "Add another platform" built** as a ⋯ menu item on Collection games, reusing the search add flow.
 - **2026-12-12: How Long to Beat and review fallback.** A card with no value of its own uses the primary's, then another platform's, for display and sorting. The game page keeps each platform's own values.
 - **2026-12-12: platform line** is comma separated and uses custom platform names.
 - **2026-12-13: row-menu tags** cover every platform on the card, like bulk tags. Tags describe the game far more often than one copy, and adding a tag overwrites nothing. Status, priority and rating from the row menu stay on the shown platform and say so. Tags for one platform are set on the game page.

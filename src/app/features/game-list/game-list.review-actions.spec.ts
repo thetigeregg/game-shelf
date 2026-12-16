@@ -443,6 +443,77 @@ describe('game-list review actions', () => {
     expect(clearSelectionMode).toHaveBeenCalledOnce();
   });
 
+  describe('add another platform', () => {
+    function setUp(game: GameEntry, options: { lookup?: Observable<unknown>; status?: string }) {
+      const page = Object.create(GameListComponent.prototype) as GameListComponent;
+      const catalog = { igdbGameId: game.igdbGameId, title: game.title } as GameCatalogResult;
+      const added = createGame({ igdbGameId: game.igdbGameId, platformIgdbId: 6 });
+      const addToLibrary = vi
+        .fn()
+        .mockResolvedValue({ status: options.status ?? 'added', entry: added });
+      const getGameById = vi.fn(() => options.lookup ?? of(catalog));
+      const onDetailPlatformSelect = vi.fn();
+      const presentToast = vi.fn(() => Promise.resolve(undefined));
+      Object.assign(page, {
+        selectedGame: game,
+        isAddPlatformLoading: false,
+        dismissDetailActionsPopover: vi.fn(() => Promise.resolve()),
+        loadingController: {
+          create: vi.fn(() =>
+            Promise.resolve({ present: vi.fn(), dismiss: vi.fn(() => Promise.resolve(true)) })
+          ),
+        },
+        igdbProxyService: { getGameById },
+        addToLibraryWorkflow: { addToLibrary },
+        onDetailPlatformSelect,
+        changeDetectorRef: { markForCheck: vi.fn() },
+        presentToast,
+      });
+      return { page, catalog, added, addToLibrary, onDetailPlatformSelect, presentToast };
+    }
+
+    it('adds through the search platform picker and shows the new platform', async () => {
+      const t = setUp(createGame({ igdbGameId: '7', platformIgdbId: 130 }), {});
+
+      await t.page.addAnotherPlatformFromPopover();
+
+      expect(t.addToLibrary).toHaveBeenCalledWith(t.catalog, 'collection');
+      expect(t.onDetailPlatformSelect).toHaveBeenCalledWith(t.added);
+    });
+
+    it('stays on the current platform when nothing was added', async () => {
+      const t = setUp(createGame({ igdbGameId: '7' }), { status: 'duplicate' });
+
+      await t.page.addAnotherPlatformFromPopover();
+
+      expect(t.onDetailPlatformSelect).not.toHaveBeenCalled();
+    });
+
+    it('says so when the platforms cannot be loaded', async () => {
+      const t = setUp(createGame({ igdbGameId: '7' }), {
+        lookup: new Observable((subscriber) => {
+          subscriber.error(new Error('offline'));
+        }),
+      });
+
+      await t.page.addAnotherPlatformFromPopover();
+
+      expect(t.addToLibrary).not.toHaveBeenCalled();
+      expect(t.presentToast).toHaveBeenCalledWith(
+        'Unable to load platforms for this game.',
+        'danger'
+      );
+    });
+
+    it('does nothing for a Wishlist game', async () => {
+      const t = setUp(createGame({ igdbGameId: '7', listType: 'wishlist' }), {});
+
+      await t.page.addAnotherPlatformFromPopover();
+
+      expect(t.addToLibrary).not.toHaveBeenCalled();
+    });
+  });
+
   it('moves selected games using batched service call', async () => {
     const page = Object.create(GameListComponent.prototype) as GameListComponent & {
       displayedGames: GameEntry[];

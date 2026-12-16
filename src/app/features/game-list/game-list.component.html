@@ -343,6 +343,11 @@
               <ion-item button detail="false" (click)="moveSelectedGameFromPopover()">
                 Move to {{ getOtherListLabel() }}
               </ion-item>
+              @if (selectedGame?.listType === 'collection') {
+                <ion-item button detail="false" (click)="addAnotherPlatformFromPopover()">
+                  Add another platform
+                </ion-item>
+              }
               <ion-item button detail="false" (click)="openEditMetadataFromPopover()">
                 Customize
               </ion-item>

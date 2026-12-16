@@ -1,0 +1,273 @@
+import { isRecord, type SyncChange, type SyncPullResponse } from './api-client.js';
+
+export type ListType = 'collection' | 'wishlist' | 'discovery';
+export type GameStatus = 'completed' | 'dropped' | 'playing' | 'paused' | 'replay' | 'wantToPlay';
+
+const GAME_STATUSES: readonly GameStatus[] = [
+  'completed',
+  'dropped',
+  'playing',
+  'paused',
+  'replay',
+  'wantToPlay',
+];
+
+export interface SourceCopyInfo {
+  label: string;
+  status: string;
+}
+
+/** The fields of a synced game payload that the tools use. */
+export interface LibraryGame {
+  igdbGameId: string;
+  platformIgdbId: number;
+  title: string;
+  platform: string;
+  listType: ListType;
+  status: GameStatus | null;
+  rating: number | null;
+  priority: string | null;
+  releaseYear: number | null;
+  releaseDate: string | null;
+  summary: string | null;
+  notes: string | null;
+  genres: string[];
+  themes: string[];
+  keywords: string[];
+  developers: string[];
+  publishers: string[];
+  franchises: string[];
+  series: string[];
+  tagIds: number[];
+  tagNames: string[];
+  gameType: string | null;
+  hltbMainHours: number | null;
+  hltbMainExtraHours: number | null;
+  hltbCompletionistHours: number | null;
+  criticScore: number | null;
+  compatStatus: string | null;
+  manualCopyCount: number;
+  sourceCopies: SourceCopyInfo[];
+  enteredCollectionAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface LibraryEntry {
+  game: LibraryGame;
+  /**
+   * Server time of the sync event in which the status last changed. Null when the status has
+   * not changed since the game first appeared in the log (approximate: the log can be compacted).
+   */
+  statusChangedAt: string | null;
+}
+
+export interface SyncSource {
+  pullSync(cursor: string): Promise<SyncPullResponse>;
+}
+
+const MAX_PULL_PAGES = 1000;
+
+/**
+ * An in-memory copy of the library, rebuilt by replaying the sync log the same way the app does.
+ * Each refresh pulls only the events after the last cursor.
+ */
+export class LibraryStore {
+  private readonly source: SyncSource;
+  private readonly entries = new Map<string, LibraryEntry>();
+  private readonly tags = new Map<number, string>();
+  private cursor = '0';
+  private pending: Promise<void> | null = null;
+
+  constructor(source: SyncSource) {
+    this.source = source;
+  }
+
+  /** Pulls new sync events. Concurrent callers share one pull. */
+  refresh(): Promise<void> {
+    this.pending ??= this.pullAll().finally(() => {
+      this.pending = null;
+    });
+    return this.pending;
+  }
+
+  allEntries(): LibraryEntry[] {
+    return [...this.entries.values()].map((entry) => ({
+      ...entry,
+      game: { ...entry.game, tagNames: this.resolveTagNames(entry.game) },
+    }));
+  }
+
+  find(igdbGameId: string, platformIgdbId: number): LibraryEntry | null {
+    const entry = this.entries.get(gameKey(igdbGameId, platformIgdbId));
+    return entry
+      ? { ...entry, game: { ...entry.game, tagNames: this.resolveTagNames(entry.game) } }
+      : null;
+  }
+
+  private async pullAll(): Promise<void> {
+    for (let page = 0; page < MAX_PULL_PAGES; page += 1) {
+      const response = await this.source.pullSync(this.cursor);
+      for (const change of response.changes) {
+        this.apply(change);
+      }
+      const advanced = response.cursor !== this.cursor;
+      this.cursor = response.cursor;
+      if (response.changes.length === 0 || !advanced) {
+        return;
+      }
+    }
+  }
+
+  private apply(change: SyncChange): void {
+    if (change.entityType === 'game') {
+      this.applyGame(change);
+    } else if (change.entityType === 'tag') {
+      this.applyTag(change);
+    }
+  }
+
+  private applyGame(change: SyncChange): void {
+    const payload = isRecord(change.payload) ? change.payload : null;
+    if (!payload) {
+      return;
+    }
+    const igdbGameId = readString(payload['igdbGameId']);
+    const platformIgdbId = readNumber(payload['platformIgdbId']);
+    if (!igdbGameId || platformIgdbId === null) {
+      return;
+    }
+    const key = gameKey(igdbGameId, platformIgdbId);
+
+    if (change.operation === 'delete') {
+      this.entries.delete(key);
+      return;
+    }
+
+    const game = parseGame(payload, igdbGameId, platformIgdbId);
+    if (!game) {
+      return;
+    }
+    const previous = this.entries.get(key);
+    const statusChanged = previous !== undefined && previous.game.status !== game.status;
+    this.entries.set(key, {
+      game,
+      statusChangedAt: statusChanged
+        ? (readString(change.serverTimestamp) ?? null)
+        : (previous?.statusChangedAt ?? null),
+    });
+  }
+
+  private applyTag(change: SyncChange): void {
+    const payload = isRecord(change.payload) ? change.payload : null;
+    const id = payload ? readNumber(payload['id']) : null;
+    if (!payload || id === null) {
+      return;
+    }
+    if (change.operation === 'delete') {
+      this.tags.delete(id);
+      return;
+    }
+    const name = readString(payload['name']);
+    if (name) {
+      this.tags.set(id, name);
+    }
+  }
+
+  private resolveTagNames(game: LibraryGame): string[] {
+    const fromIds = game.tagIds
+      .map((id) => this.tags.get(id))
+      .filter((name): name is string => typeof name === 'string');
+    return fromIds.length > 0 ? fromIds : game.tagNames;
+  }
+}
+
+export function gameKey(igdbGameId: string, platformIgdbId: number): string {
+  return `${igdbGameId}::${String(platformIgdbId)}`;
+}
+
+function parseGame(
+  payload: Record<string, unknown>,
+  igdbGameId: string,
+  platformIgdbId: number
+): LibraryGame | null {
+  const listType = readString(payload['listType']);
+  if (listType !== 'collection' && listType !== 'wishlist' && listType !== 'discovery') {
+    return null;
+  }
+  const status = readString(payload['status']);
+  const sourceCopies = Array.isArray(payload['sourceCopies']) ? payload['sourceCopies'] : [];
+  const embeddedTags = Array.isArray(payload['tags']) ? payload['tags'] : [];
+
+  return {
+    igdbGameId,
+    platformIgdbId,
+    title: readString(payload['customTitle']) ?? readString(payload['title']) ?? 'Untitled',
+    platform: readString(payload['customPlatform']) ?? readString(payload['platform']) ?? 'Unknown',
+    listType,
+    status: GAME_STATUSES.find((value) => value === status) ?? null,
+    rating: readNumber(payload['rating']),
+    priority: readString(payload['priority']),
+    releaseYear: readNumber(payload['releaseYear']),
+    releaseDate: readString(payload['releaseDate']),
+    summary: readString(payload['summary']),
+    notes: readString(payload['notes']),
+    genres: readStringArray(payload['genres']),
+    themes: readStringArray(payload['themes']),
+    keywords: readStringArray(payload['keywords']),
+    developers: readStringArray(payload['developers']),
+    publishers: readStringArray(payload['publishers']),
+    franchises: readStringArray(payload['franchises']),
+    series: readStringArray(payload['collections']),
+    tagIds: Array.isArray(payload['tagIds'])
+      ? payload['tagIds'].filter((id): id is number => typeof id === 'number')
+      : [],
+    tagNames: embeddedTags
+      .map((tag) => (isRecord(tag) ? readString(tag['name']) : null))
+      .filter((name): name is string => name !== null),
+    gameType: readString(payload['gameType']),
+    hltbMainHours: readNumber(payload['hltbMainHours']),
+    hltbMainExtraHours: readNumber(payload['hltbMainExtraHours']),
+    hltbCompletionistHours: readNumber(payload['hltbCompletionistHours']),
+    criticScore: readNumber(payload['reviewScore']) ?? readNumber(payload['metacriticScore']),
+    compatStatus: readString(payload['compatStatus']),
+    manualCopyCount: Array.isArray(payload['copies']) ? payload['copies'].length : 0,
+    sourceCopies: sourceCopies.flatMap((copy) => {
+      if (!isRecord(copy)) {
+        return [];
+      }
+      const label = readString(copy['label']);
+      const copyStatus = readString(copy['status']);
+      return label && copyStatus ? [{ label, status: copyStatus }] : [];
+    }),
+    enteredCollectionAt: readString(payload['enteredCollectionAt']),
+    createdAt: readString(payload['createdAt']),
+    updatedAt: readString(payload['updatedAt']),
+  };
+}
+
+function readString(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function readNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function readStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map((item) => readString(item)).filter((item): item is string => item !== null);
+}

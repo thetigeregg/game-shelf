@@ -7,6 +7,7 @@ Before suggesting any commit, classify the diff, then scope validation according
    - Root Angular app (`src/**`): `npm run test`, `npm run build`
    - `server/**`: `npm run typecheck:server`, `npm run test:server`
    - `worker/**`: `npm run test:worker`
+   - `mcp/**`: `npm run typecheck:mcp`, `npm run test:mcp`
    - `npm run lint` (`eslint .`) always runs repo-wide — there's no per-workspace lint script yet, so lint isn't scope-able even when the change is.
 3. **Cross-cutting change** (`shared/**`, root config like `angular.json`/`tsconfig*.json`/`eslint.config.mjs`, or `package.json`/`package-lock.json` dependency changes) — run the full `npm run lint`, `npm run test`, and `npm run build` from the root.
 4. `.husky/pre-commit` already runs `lint-staged` (targeted `eslint --fix` on staged files) on every commit — the manual `npm run lint` step above is a broader safety net for cross-file/type-aware rules, not a duplicate check, so still run it per the scope rules above.

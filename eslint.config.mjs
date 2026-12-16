@@ -136,6 +136,15 @@ export default defineConfig([
     },
   },
   {
+    // The MCP SDK publishes its subpaths through a "./*" exports wildcard whose "types" target
+    // (./dist/esm/*.d.ts) the import resolver can't map from a ".js" specifier. tsc resolves
+    // them, and `npm --prefix mcp run typecheck` fails on a bad path, so nothing is lost here.
+    files: ['mcp/**/*.ts'],
+    rules: {
+      'import-x/no-unresolved': ['error', { ignore: ['^@modelcontextprotocol/sdk/'] }],
+    },
+  },
+  {
     files: eagerChangeDetectionComponents,
     rules: {
       '@angular-eslint/prefer-on-push-component-change-detection': 'off',

@@ -4681,3 +4681,7 @@
 ## v1.129.0 - 2026-12-17
 
 - 75ed8f83 feat(games): share ratings across a grouped game's platforms (#802)
+
+## v1.129.1 - 2026-12-17
+
+- 1023189f fix(recs): skip backlog games finished on another platform (#803)

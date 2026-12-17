@@ -4673,3 +4673,7 @@
 ## v1.127.0 - 2026-12-16
 
 - dc143562 feat(games): record completion dates with an archive backfill (#800)
+
+## v1.128.0 - 2026-12-17
+
+- 75147d61 feat(mcp): expose completion dates and a recently-completed sort (#801)

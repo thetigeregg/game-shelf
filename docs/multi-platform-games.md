@@ -133,7 +133,7 @@ Selecting a card selects the rows it shows: every row when unfiltered, only the 
 
 ## Other features
 
-- **Recommendations:** unchanged. Each row's own status and rating count, and a row with no status sends no signal. Ranking already filters out duplicates of the same game (`dedupeByGameId`).
+- **Recommendations:** each row's own status and rating count, and a row with no status sends no signal. Ranking already filters out duplicates of the same game (`dedupeByGameId`). Backlog leaves out a platform with no status when the game is completed or dropped on another platform. A Want to Play platform still counts, and "don't group" games are judged per platform. A leftover Dropped placeholder therefore hides the game's other platforms until it's cleared or one is set to Want to Play.
 - **Series:** unchanged. The Series library index already merges a game's platforms (`series-data.service.ts`).
 - **Copies validation lists:** stay per row, because validation is about a specific copy.
 - **Counts:** the app has no stats page today. The list's total counts games, not rows. A future stats page would count a group once as owned, and as completed if any row is completed.
@@ -221,3 +221,4 @@ Filter cases to cover:
 - **2026-12-13: row-menu tags** cover every platform on the card, like bulk tags. Tags describe the game far more often than one copy, and adding a tag overwrites nothing. Status, priority and rating from the row menu stay on the shown platform and say so. Tags for one platform are set on the game page.
 - **2026-12-13: the mixed state is for editors only.** Pickers that edit several platforms show a tag on some of them as mixed. Filters keep checking one platform at a time, since that's what keeps combined filters such as Completed + Wii U correct.
 - **2026-12-13: single-platform Delete and Move name the platform** whenever the game has other Collection platforms (game page, filtered card, ungrouped card), so it's clear the rest stay.
+- **2026-12-17: Backlog recommendations skip finished games.** A platform with no status isn't recommended when the game is completed or dropped on another platform, because no status means a secondary copy, not a plan to play it.

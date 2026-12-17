@@ -491,6 +491,7 @@ void test('service rebuild runs success path and supports stale checks', async (
     }),
     getLatestRun: () => Promise.resolve(null),
     listNormalizedGames: () => Promise.resolve([sampleGame()]),
+    getSetting: () => Promise.resolve(null),
     listRecommendationHistory: () => Promise.resolve(new Map()),
     getLatestSuccessfulRun: () => Promise.resolve(null),
     createRun: (params: { settingsHash: string; inputHash: string }) => {
@@ -580,6 +581,7 @@ void test('service handles null top/lanes reads and stale-triggered rebuild path
 
 void test('service rebuild returns SKIPPED when input/settings hashes match latest success', async () => {
   let latestSuccessful: RecommendationRunSummary | null = null;
+  let ungrouped: string | null = null;
   const repository = {
     withTargetLock: async (_target: string, callback: (client: object) => Promise<unknown>) => ({
       acquired: true as const,
@@ -587,6 +589,7 @@ void test('service rebuild returns SKIPPED when input/settings hashes match late
     }),
     getLatestRun: () => Promise.resolve(null),
     listNormalizedGames: () => Promise.resolve([sampleGame()]),
+    getSetting: () => Promise.resolve(ungrouped),
     listRecommendationHistory: () => Promise.resolve(new Map()),
     getLatestSuccessfulRun: () => Promise.resolve(latestSuccessful),
     createRun: (params: { settingsHash: string; inputHash: string }) => {
@@ -627,6 +630,11 @@ void test('service rebuild returns SKIPPED when input/settings hashes match late
     status: 'SKIPPED',
     reusedRunId: 77,
   });
+
+  // "Don't group" changes which games BACKLOG can recommend, so it rebuilds.
+  ungrouped = '["100"]';
+  const third = await service.rebuild({ target: 'BACKLOG', force: false });
+  assert.equal(third.status, 'SUCCESS');
 });
 
 void test('service rebuild reruns when only IGDB similar-games lists change', async () => {
@@ -639,6 +647,7 @@ void test('service rebuild reruns when only IGDB similar-games lists change', as
     }),
     getLatestRun: () => Promise.resolve(null),
     listNormalizedGames: () => Promise.resolve(games),
+    getSetting: () => Promise.resolve(null),
     listRecommendationHistory: () => Promise.resolve(new Map()),
     getLatestSuccessfulRun: () => Promise.resolve(latestSuccessful),
     createRun: (params: { settingsHash: string; inputHash: string }) => {
@@ -681,6 +690,7 @@ void test('service rebuild skip check ignores recommendation history count churn
     }),
     getLatestRun: () => Promise.resolve(null),
     listNormalizedGames: () => Promise.resolve([sampleGame()]),
+    getSetting: () => Promise.resolve(null),
     listRecommendationHistory: () => {
       const rebuildRound = Math.floor(listHistoryCalls / 3);
       listHistoryCalls += 1;
@@ -740,6 +750,7 @@ void test('service rebuild marks run failed when embedding vectors are invalid',
     }),
     getLatestRun: () => Promise.resolve(null),
     listNormalizedGames: () => Promise.resolve([sampleGame()]),
+    getSetting: () => Promise.resolve(null),
     listRecommendationHistory: () => Promise.resolve(new Map()),
     getLatestSuccessfulRun: () => Promise.resolve(null),
     createRun: () => Promise.resolve(44),
@@ -1095,6 +1106,7 @@ void test('service rebuild records only the first page and decays old repeat his
     }),
     getLatestRun: () => Promise.resolve(null),
     listNormalizedGames: () => Promise.resolve(games),
+    getSetting: () => Promise.resolve(null),
     listRecommendationHistory: () =>
       Promise.resolve(
         new Map([
@@ -1172,6 +1184,7 @@ void test('service rebuild fades repeat history by rebuild intervals, not days',
     }),
     getLatestRun: () => Promise.resolve(null),
     listNormalizedGames: () => Promise.resolve(games),
+    getSetting: () => Promise.resolve(null),
     listRecommendationHistory: () =>
       Promise.resolve(
         new Map([

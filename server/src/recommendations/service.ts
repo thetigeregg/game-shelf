@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { selectCandidates } from './candidates.js';
+import {
+  parseUngroupedGameIds,
+  selectCandidates,
+  UNGROUPED_GAMES_SETTING_KEY,
+} from './candidates.js';
 import { buildEmbeddingText } from './embedding-text.js';
 import { EmbeddingClient, OpenAiEmbeddingClient } from './embedding-client.js';
 import { buildExplanation } from './explanations.js';
@@ -237,9 +241,21 @@ export class RecommendationService implements RecommendationServiceApi {
         });
         games = await this.repository.listNormalizedGames(client);
       }
+      // Only BACKLOG depends on grouping, so other targets don't read it or rebuild for it.
+      const ungroupedGameIds =
+        params.target === 'BACKLOG'
+          ? parseUngroupedGameIds(
+              await this.repository.getSetting(UNGROUPED_GAMES_SETTING_KEY, client)
+            )
+          : new Set<string>();
       const keywordArtifacts = this.buildKeywordArtifacts(games);
       const settingsHash = this.computeSettingsHash();
-      const inputHash = this.computeInputHash(games, params.target, keywordArtifacts);
+      const inputHash = this.computeInputHash(
+        games,
+        params.target,
+        keywordArtifacts,
+        ungroupedGameIds
+      );
       const latestSuccess = await this.repository.getLatestSuccessfulRun(params.target, client);
 
       if (
@@ -281,6 +297,7 @@ export class RecommendationService implements RecommendationServiceApi {
         const recommendationsByMode = this.buildRecommendationsByMode({
           games,
           target: params.target,
+          ungroupedGameIds,
           scoringContext,
           histories,
         });
@@ -292,7 +309,7 @@ export class RecommendationService implements RecommendationServiceApi {
           histories,
         });
         const historyUpdates = buildDisplayedHistoryUpdates(params.target, lanesByMode);
-        const similarityTargets = selectCandidates(games, params.target);
+        const similarityTargets = selectCandidates(games, params.target, ungroupedGameIds);
         const similarityEdges = buildSimilarityGraph({
           games,
           sourceGames: games,
@@ -697,11 +714,12 @@ export class RecommendationService implements RecommendationServiceApi {
   private buildRecommendationsByMode(params: {
     games: NormalizedGameRecord[];
     target: RecommendationTarget;
+    ungroupedGameIds: ReadonlySet<string>;
     scoringContext: RecommendationScoringContext;
     histories: Record<RecommendationRuntimeMode, Map<string, { recommendationCount: number }>>;
   }): Record<RecommendationRuntimeMode, RankedRecommendationItem[]> {
-    const { games, target, scoringContext, histories } = params;
-    const candidates = selectCandidates(games, target);
+    const { games, target, ungroupedGameIds, scoringContext, histories } = params;
+    const candidates = selectCandidates(games, target, ungroupedGameIds);
 
     return createModeRecord((runtimeMode) =>
       this.rankItems({
@@ -881,7 +899,8 @@ export class RecommendationService implements RecommendationServiceApi {
     keywordArtifacts: {
       embeddingKeywordsByGame: Map<string, string[]>;
       structuredKeywordsByGame: Map<string, string[]>;
-    }
+    },
+    ungroupedGameIds: ReadonlySet<string>
   ): string {
     const material = games
       .map((game) => ({
@@ -920,6 +939,7 @@ export class RecommendationService implements RecommendationServiceApi {
 
     return sha256({
       target,
+      ...(target === 'BACKLOG' ? { ungroupedGameIds: [...ungroupedGameIds].sort() } : {}),
       material,
       keywordArtifacts: {
         embedding: [...keywordArtifacts.embeddingKeywordsByGame.entries()]

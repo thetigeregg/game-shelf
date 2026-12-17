@@ -251,6 +251,12 @@ describe('GameDetailContentComponent rating display', () => {
     component.borrowedRating = null;
     component.game = makeLibraryGame({ status: 'wantToPlay', rating: null });
     expect(component.showRating).toBe(false);
+
+    // Rated, then set to Replay: hidden on its own, but shown while another platform uses it.
+    component.game = makeLibraryGame({ status: 'replay', rating: 4 });
+    expect(component.showRating).toBe(false);
+    component.isRatingShared = true;
+    expect(component.showRating).toBe(true);
   });
 
   it('shows none and empty stars when no rating is present', () => {

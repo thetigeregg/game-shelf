@@ -550,6 +550,7 @@
           (clearStatus)="clearSelectedGameStatus()"
           (completedAtChange)="onSelectedGameCompletedAtChange($event)"
           (priorityChange)="onSelectedGamePriorityChange($event)"
+          [isRatingShared]="isDetailRatingShared(game)"
           [borrowedRating]="getDetailBorrowedRating(game)"
           [borrowedRatingPlatform]="getDetailBorrowedRatingPlatform(game)"
           (editRating)="openSelectedGameRatingFromDetail()"

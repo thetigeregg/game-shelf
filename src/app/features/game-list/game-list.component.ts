@@ -119,6 +119,7 @@ import { CopySettingsService } from '../../core/services/copy-settings.service';
 import { PlatformGroupSettingsService } from '../../core/services/platform-group-settings.service';
 import {
   findRatingSource,
+  lendsRating,
   groupGamesByPlatform,
   resolvePrimaryRow,
 } from '../../core/data/game-platform-groups';
@@ -161,6 +162,9 @@ import {
   hasHltbData,
   hasReviewData,
   normalizeGameRating,
+  planBorrowedRatingEdit,
+  planDetailRatingEdit,
+  type RatingEditPlan,
   normalizeGameStatus,
   normalizeTagIds,
   parseTagSelection,
@@ -603,7 +607,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private rowsByCardKey?: ReadonlyMap<string, GameEntry[]>;
   /** A grouped card's shown row with How Long to Beat and review filled from another platform. */
   private metricsByCardKey?: ReadonlyMap<string, GameEntry>;
-  /** Row key → the platform whose rating an unrated row of a grouped game borrows. */
+  /** Row key → the platform whose rating it shows, when a grouped game's platforms share one. */
   private ratingSourceByRowKey?: ReadonlyMap<string, GameEntry>;
   /** Every row of the list, unfiltered, for the detail page's platform switcher. */
   private latestListGames: GameEntry[] = [];
@@ -1030,11 +1034,15 @@ export class GameListComponent implements OnChanges, OnDestroy {
     await this.popoverController.dismiss();
     const source = this.getRowRatingSource(game);
 
-    if (source) {
-      this.openBorrowedRatingPicker(game, source);
-    } else {
-      this.openRatingPicker(game, this.describeShownPlatformOnlyForCard(game));
-    }
+    this.openRatingPicker(
+      source && this.getGameKey(source) !== this.getGameKey(game)
+        ? planBorrowedRatingEdit(game, source, (row) => this.getGameDisplayPlatformLabel(row))
+        : {
+            target: game,
+            note: this.describeShownPlatformOnlyForCard(game),
+            rating: normalizeGameRating(game.rating),
+          }
+    );
   }
 
   getOtherListLabel(): string {
@@ -3014,20 +3022,11 @@ export class GameListComponent implements OnChanges, OnDestroy {
     }
 
     const game = this.selectedGame;
-    const source = this.getDetailRatingSource(game);
-
-    if (!source) {
-      this.openRatingPicker(game);
-    } else if (isDoneGameStatus(game.status)) {
-      // A finished platform can have a rating of its own, for a port that plays differently.
-      this.openRatingPicker(
-        game,
-        ` Only ${this.getGameDisplayPlatformLabel(game)} changes. Your rating on ${this.getGameDisplayPlatformLabel(source)} stays as it is.`,
-        normalizeGameRating(source.rating)
-      );
-    } else {
-      this.openBorrowedRatingPicker(game, source);
-    }
+    this.openRatingPicker(
+      planDetailRatingEdit(game, this.getDetailRatingSource(game), (row) =>
+        this.getGameDisplayPlatformLabel(row)
+      )
+    );
   }
 
   /**
@@ -4331,8 +4330,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Only for games that are done, or rated on another platform of a grouped game; the others
-   * show just a priority.
+   * Only for games that are done, or share a rating with another platform of a grouped game;
+   * the others show just a priority.
    */
   getRatingIndicator(game: GameEntry): GameRating | null {
     const source = this.getRowRatingSource(game) ?? game;
@@ -4347,6 +4346,12 @@ export class GameListComponent implements OnChanges, OnDestroy {
   getDetailRatingSource(game: GameEntry): GameEntry | null {
     const group = this.getDetailPlatformGroup(game);
     return group?.grouped ? findRatingSource(game, group) : null;
+  }
+
+  /** Whether another platform of the grouped game uses the open platform's rating. */
+  isDetailRatingShared(game: GameEntry): boolean {
+    const group = this.getDetailPlatformGroup(game);
+    return group?.grouped === true && lendsRating(game, group);
   }
 
   getDetailBorrowedRating(game: GameEntry): GameRating | null {
@@ -4814,9 +4819,28 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return '';
     }
 
-    return keptCount === 1
-      ? ' Its other platform stays in your Collection.'
-      : ' Its other platforms stay in your Collection.';
+    const kept =
+      keptCount === 1
+        ? ' Its other platform stays in your Collection.'
+        : ' Its other platforms stay in your Collection.';
+    return `${kept}${this.describeRatingLost(game, rows)}`;
+  }
+
+  /** Sentence saying a grouped game loses its only rating with `rows`, or ''. */
+  private describeRatingLost(game: GameEntry, rows: GameEntry[]): string {
+    const group = this.getDetailPlatformGroup(game);
+    const leaving = new Set(rows.map((row) => this.getGameKey(row)));
+    const rated = (group?.rows ?? []).filter((row) => normalizeGameRating(row.rating) !== null);
+
+    if (
+      !group?.grouped ||
+      rated.length === 0 ||
+      rated.some((row) => !leaving.has(this.getGameKey(row)))
+    ) {
+      return '';
+    }
+
+    return ` Your rating is on ${this.getGameDisplayPlatformLabel(rated[0])}, so what stays will be unrated.`;
   }
 
   /** For a row action on a grouped card that changes only the platform the card shows. */
@@ -6891,22 +6915,10 @@ export class GameListComponent implements OnChanges, OnDestroy {
     });
   }
 
-  /** Edits the rating `game` borrows on the platform that holds it, so there's still just one. */
-  private openBorrowedRatingPicker(game: GameEntry, source: GameEntry): void {
-    this.openRatingPicker(
-      source,
-      ` This changes your rating on ${this.getGameDisplayPlatformLabel(source)}, which ${this.getGameDisplayPlatformLabel(game)} uses too.`
-    );
-  }
-
-  private openRatingPicker(
-    game: GameEntry,
-    note = '',
-    currentRating = normalizeGameRating(game.rating)
-  ): void {
+  private openRatingPicker({ target: game, note, rating }: RatingEditPlan): void {
     this.ratingTargetGame = game;
     this.ratingTargetNote = note;
-    this.ratingDraft = currentRating ?? 3;
+    this.ratingDraft = rating ?? 3;
     this.clearRatingOnSave = false;
     this.debugLogService.trace('modal.rating.opened', {
       igdbGameId: game.igdbGameId,

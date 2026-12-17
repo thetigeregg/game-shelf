@@ -147,6 +147,8 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
   /** For an unrated platform of a grouped game: another platform's rating, and its name. */
   @Input() borrowedRating: GameRating | null = null;
   @Input() borrowedRatingPlatform = '';
+  /** Whether another platform of a grouped game uses this one's rating. */
+  @Input() isRatingShared = false;
 
   @Output() statusChange = new EventEmitter<GameStatus | null | undefined>();
   @Output() clearStatus = new EventEmitter<void>();
@@ -579,11 +581,12 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
 
   /**
    * Only games the user is done with get rated, so the chip stays out of the way until then,
-   * unless the game is already rated on another platform.
+   * unless a grouped game's platforms share a rating.
    */
   get showRating(): boolean {
     return (
-      isDoneGameStatus(this.statusValue) || (this.showLibrarySections && this.isRatingBorrowed)
+      isDoneGameStatus(this.statusValue) ||
+      (this.showLibrarySections && (this.isRatingBorrowed || this.isRatingShared))
     );
   }
 

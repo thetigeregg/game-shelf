@@ -222,6 +222,18 @@ export function findRatingSource(
   );
 }
 
+/** Whether another row of the group borrows `game`'s rating. */
+export function lendsRating(
+  game: GameEntry,
+  group: Pick<GamePlatformGroup, 'rows' | 'primary'>
+): boolean {
+  const ownKey = gameRowKey(game);
+  return group.rows.some((row) => {
+    const source = findRatingSource(row, group);
+    return source !== null && gameRowKey(source) === ownKey;
+  });
+}
+
 /** How Long to Beat fields, copied together so one platform's times stay together. */
 const HLTB_FIELDS = ['hltbMainHours', 'hltbMainExtraHours', 'hltbCompletionistHours'] as const;
 function hasAnyValue(game: GameEntry, fields: readonly (keyof GameEntry)[]): boolean {

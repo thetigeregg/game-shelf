@@ -77,7 +77,10 @@ export interface GameCardsView {
    * the game page shows each platform's own values.
    */
   metricsByCardKey: Map<string, GameEntry>;
-  /** Row key → the row whose rating it borrows. Every unrated row of a group with a rating. */
+  /**
+   * Row key → the row whose rating it shows, for ratings shared within a group: each unrated
+   * row maps to the row it borrows from, and that row maps to itself.
+   */
   ratingSourceByRowKey: ReadonlyMap<string, GameEntry>;
 }
 
@@ -282,6 +285,7 @@ export class GameListFilteringEngine {
         const ratingSource = findRatingSource(row, group);
         if (ratingSource) {
           ratingSourceByRowKey.set(key, ratingSource);
+          ratingSourceByRowKey.set(gameRowKey(ratingSource), ratingSource);
         }
       });
     });

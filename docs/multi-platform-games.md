@@ -91,7 +91,7 @@ One rule for every filter (ratings add one exception, below): **a card shows if 
 - **Unfiltered:** the primary row's status, rating, priority, cover and title, plus a platform line listing every row, comma separated (for example "PC, PS4"), each using your custom platform name when one is set. Secondary rows' statuses don't appear on the card. They're shown on the game page only.
 - **Filtered:** only the matching rows. The card shows the primary row if it matched, or else the first matching row by the primary rule.
 - **How Long to Beat and review score** come from the row the card shows. When it has none, the card uses the primary's, then another platform's (How Long to Beat only when no hours filter is active, since that filter judged each platform on its own times), each set copied whole from one platform. Sorting uses the same values, so a card's number matches its position. The game page always shows each platform's own values.
-- **Rating** follows the shared rule above, so a card can show a star next to a priority when the shown platform isn't finished but another one is rated.
+- **Rating** follows the shared rule above, so a card can show a star next to a priority when the shown platform isn't finished but another one is rated. The platform that holds a shared rating shows it too, even after it moves to Replay or Playing.
 - **Cover** comes from the row the card shows (custom cover first), so a platform-specific box art, such as TheGamesDB covers for Cotton, follows the shown platform. The game page shows the selected platform's cover.
 
 ### Sorting
@@ -128,7 +128,7 @@ Selecting a card selects the rows it shows: every row when unfiltered, only the 
 - A **Platforms** section above Copies, styled like Copies and Series, lists every Collection row of the game (grouped or not): platform name, its status, a star with "Primary", and a check on the platform being shown. Tapping a row switches to it. It opens on the row the card shows, and appears only for games with two or more Collection platforms.
 - The switcher shows each platform's status next to its name ("Switch · Completed", "Wii U · Want to Play"). This is the only place a secondary row's status appears.
 - Everything below the switcher works on the selected row, exactly as today: status, rating, notes, tags, copies, price, review, compatibility, manuals, ROMs and metadata refresh.
-- **Rating:** a platform using another's rating shows its source ("4 · from Switch"). On a completed or dropped platform, editing gives that platform its own rating. On any other, it edits the source, since only finished platforms get their own.
+- **Rating:** a platform using another's rating shows its source ("4 · from Switch"). On a completed or dropped platform, editing gives that platform its own rating. On any other, it edits the source, since only finished platforms get their own. The Discover page follows the same rules. Deleting or moving the only rated platform says the rest will be unrated.
 - **Delete and Move to Wishlist** on the game page act on the platform being shown. For a game on more than one Collection platform they name it and say the rest stay ("Delete Hades on Switch? Its other platform stays in your Collection.").
 - "Make <platform> primary", at the bottom of the section, writes the primary setting for the platform being shown.
 - "Don't group this game" adds the game to the ungrouped setting. When the game is ungrouped, the option reads "Group this game".

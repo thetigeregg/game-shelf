@@ -4,6 +4,7 @@ import {
   displayedRow,
   earliestReleaseDate,
   findRatingSource,
+  lendsRating,
   gameRowKey,
   groupGamesByPlatform,
   normalizePrimaryPlatforms,
@@ -234,6 +235,8 @@ describe('entry fallbacks', () => {
     const [group] = groupGamesByPlatform([unrated, other, primary], settings);
     expect(findRatingSource(unrated, group)).toBe(primary);
     expect(findRatingSource(other, group)).toBeNull();
+    expect(lendsRating(primary, group)).toBe(true);
+    expect(lendsRating(other, group)).toBe(false);
 
     const [unratedPrimary] = groupGamesByPlatform([unrated, other, entry(3)], settings);
     expect(findRatingSource(unrated, unratedPrimary)).toBe(other);

@@ -113,7 +113,10 @@ describe('GameListFilteringEngine shared ratings', () => {
     );
     expect(cards).toEqual([botwWiiU]);
     expect(rowsByCardKey.get('botw::41')).toEqual([botwWiiU, ratedSwitch]);
-    expect([...ratingSourceByRowKey]).toEqual([['botw::41', ratedSwitch]]);
+    expect([...ratingSourceByRowKey.entries()].sort()).toEqual([
+      ['botw::130', ratedSwitch],
+      ['botw::41', ratedSwitch],
+    ]);
   });
 
   it('combines with filters on the unrated platform', () => {

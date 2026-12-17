@@ -3,6 +3,7 @@ import {
   defaultPrimaryRow,
   displayedRow,
   earliestReleaseDate,
+  findRatingSource,
   gameRowKey,
   groupGamesByPlatform,
   normalizePrimaryPlatforms,
@@ -207,7 +208,7 @@ describe('normalizers', () => {
   });
 });
 
-describe('withMetricsFallback', () => {
+describe('entry fallbacks', () => {
   function entry(platformIgdbId: number, overrides: Partial<GameEntry> = {}): GameEntry {
     return {
       igdbGameId: 'g',
@@ -224,6 +225,23 @@ describe('withMetricsFallback', () => {
       ...overrides,
     };
   }
+
+  it('borrows a rating from the primary first, then the rest, and only when it has none', () => {
+    const unrated = entry(1);
+    const other = entry(2, { rating: 2, createdAt: '2024-01-01T00:00:00.000Z' });
+    const primary = entry(3, { rating: 4 });
+    const settings = { primaryPlatforms: { g: 3 }, ungroupedGameIds: [] };
+    const [group] = groupGamesByPlatform([unrated, other, primary], settings);
+    expect(findRatingSource(unrated, group)).toBe(primary);
+    expect(findRatingSource(other, group)).toBeNull();
+
+    const [unratedPrimary] = groupGamesByPlatform([unrated, other, entry(3)], settings);
+    expect(findRatingSource(unrated, unratedPrimary)).toBe(other);
+    expect(findRatingSource(unratedPrimary.primary, unratedPrimary)).toBe(other);
+
+    const [allUnrated] = groupGamesByPlatform([unrated, entry(3)], settings);
+    expect(findRatingSource(unrated, allUnrated)).toBeNull();
+  });
 
   it('prefers the primary, then other rows, copying each set from one platform', () => {
     const shown = entry(1, { reviewScore: 80, reviewSource: 'metacritic' });

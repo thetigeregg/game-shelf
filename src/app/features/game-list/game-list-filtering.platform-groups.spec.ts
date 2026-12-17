@@ -97,6 +97,48 @@ function createEngine(primaryPlatforms: Record<string, number> = { botw: 41 }) {
   return engine;
 }
 
+describe('GameListFilteringEngine shared ratings', () => {
+  const ratedSwitch = { ...botwSwitch, rating: 4 as const };
+  const games = [ratedSwitch, botwWiiU, celeste];
+
+  it('None hides an unrated platform when another platform of the game is rated', () => {
+    expect(view(createEngine(), { ratings: ['none'] }, games).cards).toEqual([celeste]);
+  });
+
+  it('a star filter matches every platform that uses the rating', () => {
+    const { cards, rowsByCardKey, ratingSourceByRowKey } = view(
+      createEngine(),
+      { ratings: [4] },
+      games
+    );
+    expect(cards).toEqual([botwWiiU]);
+    expect(rowsByCardKey.get('botw::41')).toEqual([botwWiiU, ratedSwitch]);
+    expect([...ratingSourceByRowKey]).toEqual([['botw::41', ratedSwitch]]);
+  });
+
+  it('combines with filters on the unrated platform', () => {
+    const active = { ratings: [4], platform: ['Wii U'] } as Partial<GameListFilters>;
+    expect(view(createEngine(), active, games).cards).toEqual([botwWiiU]);
+  });
+
+  it("keeps each platform's own rating when both have one", () => {
+    const ratedWiiU = { ...botwWiiU, rating: 2 as const };
+    const { cards, ratingSourceByRowKey } = view(createEngine(), { ratings: [4] }, [
+      ratedSwitch,
+      ratedWiiU,
+    ]);
+    expect(cards).toEqual([ratedSwitch]);
+    expect(ratingSourceByRowKey.size).toBe(0);
+  });
+
+  it("doesn't share ratings for ungrouped games, including after the setting changes", () => {
+    const engine = createEngine();
+    expect(view(engine, { ratings: ['none'] }, games).cards).not.toContain(botwWiiU);
+    engine.setPlatformGroupSettings({ primaryPlatforms: {}, ungroupedGameIds: ['botw'] });
+    expect(view(engine, { ratings: ['none'] }, games).cards).toContain(botwWiiU);
+  });
+});
+
 describe('GameListFilteringEngine.groupIntoCards', () => {
   it('shows one card per game, showing the primary row, with every row on it', () => {
     const { cards, rowsByCardKey } = view(createEngine());

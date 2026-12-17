@@ -918,6 +918,25 @@ describe('game-list review actions', () => {
       expect(t.page.ratingTargetNote).toBe('');
     });
 
+    it('row rating on a card with a borrowed rating edits the platform that holds it', async () => {
+      const ratedPc = { ...hadesPc, rating: 4 as const };
+      const t = setup({
+        displayedGames: [hadesSwitch],
+        ratingSourceByRowKey: new Map([['113112::130', ratedPc]]),
+        popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
+      });
+      // Want to Play, but rated on PC: shows that rating and can edit it.
+      expect(t.page.getRatingIndicator(hadesSwitch)).toBe(4);
+      expect(t.page.canSetRating(hadesSwitch)).toBe(true);
+
+      await t.page.openRatingForGameFromPopover(hadesSwitch);
+      expect(t.page.ratingTargetGame).toBe(ratedPc);
+      expect(t.page.ratingDraft).toBe(4);
+      expect(t.page.ratingTargetNote).toBe(
+        ' This changes your rating on PC, which Switch uses too.'
+      );
+    });
+
     it('row Set tags on a grouped card tags every platform it holds', async () => {
       const t = setup({
         popoverController: { dismiss: vi.fn(() => Promise.resolve(true)) },
@@ -1016,6 +1035,45 @@ describe('game-list review actions', () => {
       const { page } = setup();
       expect(page.getDetailPlatformGroup(celeste)).toBeNull();
       expect(page.getDetailPlatformGroup({ ...botwSwitch, listType: 'wishlist' })).toBeNull();
+    });
+
+    it('borrows a rating on the detail page only while the game is grouped', () => {
+      const { page, settingsService } = setup();
+      const rated = { ...botwSwitch, rating: 4.5 as const };
+      Object.assign(page, { latestListGames: [rated, botwWiiU] });
+      expect(page.getDetailBorrowedRating(botwWiiU)).toBe(4.5);
+      expect(page.getDetailBorrowedRatingPlatform(botwWiiU)).toBe('Switch');
+      expect(page.getDetailBorrowedRating(rated)).toBeNull();
+      expect(page.getDetailBorrowedRatingPlatform(rated)).toBe('');
+
+      settingsService.current = { primaryPlatforms: {}, ungroupedGameIds: ['botw'] };
+      expect(page.getDetailBorrowedRating(botwWiiU)).toBeNull();
+    });
+
+    it('rates a finished platform on its own, and otherwise edits the borrowed rating', () => {
+      const { page } = setup();
+      const rated = { ...botwSwitch, rating: 4.5 as const };
+      const finishedWiiU = { ...botwWiiU, status: 'completed' as const };
+      Object.assign(page, {
+        latestListGames: [rated, finishedWiiU],
+        debugLogService: { trace: vi.fn() },
+        selectedGame: finishedWiiU,
+      });
+      page.openSelectedGameRatingFromDetail();
+      expect(page.ratingTargetGame).toBe(finishedWiiU);
+      expect(page.ratingDraft).toBe(4.5);
+      expect(page.ratingTargetNote).toBe(
+        ' Only Wii U changes. Your rating on Switch stays as it is.'
+      );
+
+      Object.assign(page, { latestListGames: [rated, botwWiiU], selectedGame: botwWiiU });
+      page.openSelectedGameRatingFromDetail();
+      expect(page.ratingTargetGame).toBe(rated);
+
+      Object.assign(page, { selectedGame: rated });
+      page.openSelectedGameRatingFromDetail();
+      expect(page.ratingTargetGame).toBe(rated);
+      expect(page.ratingTargetNote).toBe('');
     });
 
     it('recomputes when the settings change', () => {

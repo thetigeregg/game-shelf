@@ -117,7 +117,11 @@ import {
 } from './game-list-filtering';
 import { CopySettingsService } from '../../core/services/copy-settings.service';
 import { PlatformGroupSettingsService } from '../../core/services/platform-group-settings.service';
-import { groupGamesByPlatform, resolvePrimaryRow } from '../../core/data/game-platform-groups';
+import {
+  findRatingSource,
+  groupGamesByPlatform,
+  resolvePrimaryRow,
+} from '../../core/data/game-platform-groups';
 import {
   collectCopyLocationFilterValues,
   effectivePlatformIgdbId,
@@ -599,6 +603,8 @@ export class GameListComponent implements OnChanges, OnDestroy {
   private rowsByCardKey?: ReadonlyMap<string, GameEntry[]>;
   /** A grouped card's shown row with How Long to Beat and review filled from another platform. */
   private metricsByCardKey?: ReadonlyMap<string, GameEntry>;
+  /** Row key → the platform whose rating an unrated row of a grouped game borrows. */
+  private ratingSourceByRowKey?: ReadonlyMap<string, GameEntry>;
   /** Every row of the list, unfiltered, for the detail page's platform switcher. */
   private latestListGames: GameEntry[] = [];
   /** Detail-only lists render no rows, so this keeps `latestListGames` loaded for the page. */
@@ -812,6 +818,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
               );
               this.rowsByCardKey = view.rowsByCardKey;
               this.metricsByCardKey = view.metricsByCardKey;
+              this.ratingSourceByRowKey = view.ratingSourceByRowKey;
               return view.cards;
             })
           );
@@ -1021,7 +1028,13 @@ export class GameListComponent implements OnChanges, OnDestroy {
       title: game.title,
     });
     await this.popoverController.dismiss();
-    this.openRatingPicker(game, this.describeShownPlatformOnlyForCard(game));
+    const source = this.getRowRatingSource(game);
+
+    if (source) {
+      this.openBorrowedRatingPicker(game, source);
+    } else {
+      this.openRatingPicker(game, this.describeShownPlatformOnlyForCard(game));
+    }
   }
 
   getOtherListLabel(): string {
@@ -3000,7 +3013,21 @@ export class GameListComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    this.openRatingPicker(this.selectedGame);
+    const game = this.selectedGame;
+    const source = this.getDetailRatingSource(game);
+
+    if (!source) {
+      this.openRatingPicker(game);
+    } else if (isDoneGameStatus(game.status)) {
+      // A finished platform can have a rating of its own, for a port that plays differently.
+      this.openRatingPicker(
+        game,
+        ` Only ${this.getGameDisplayPlatformLabel(game)} changes. Your rating on ${this.getGameDisplayPlatformLabel(source)} stays as it is.`,
+        normalizeGameRating(source.rating)
+      );
+    } else {
+      this.openBorrowedRatingPicker(game, source);
+    }
   }
 
   /**
@@ -4295,7 +4322,7 @@ export class GameListComponent implements OnChanges, OnDestroy {
   }
 
   canSetRating(game: GameEntry): boolean {
-    return isDoneGameStatus(game.status);
+    return isDoneGameStatus(game.status) || this.getRowRatingSource(game) !== null;
   }
 
   getPriorityIndicator(game: GameEntry): GamePriorityOption | null {
@@ -4303,9 +4330,32 @@ export class GameListComponent implements OnChanges, OnDestroy {
     return priority !== null ? getGamePriorityOption(priority) : null;
   }
 
-  /** Only for games that are done; the others show a priority in its place. */
+  /**
+   * Only for games that are done, or rated on another platform of a grouped game; the others
+   * show just a priority.
+   */
   getRatingIndicator(game: GameEntry): GameRating | null {
-    return this.canSetRating(game) ? normalizeGameRating(game.rating) : null;
+    const source = this.getRowRatingSource(game) ?? game;
+    return this.canSetRating(game) ? normalizeGameRating(source.rating) : null;
+  }
+
+  private getRowRatingSource(game: GameEntry): GameEntry | null {
+    return this.ratingSourceByRowKey?.get(this.getGameKey(game)) ?? null;
+  }
+
+  /** The platform whose rating the open game borrows, when it's grouped and has none itself. */
+  getDetailRatingSource(game: GameEntry): GameEntry | null {
+    const group = this.getDetailPlatformGroup(game);
+    return group?.grouped ? findRatingSource(game, group) : null;
+  }
+
+  getDetailBorrowedRating(game: GameEntry): GameRating | null {
+    return normalizeGameRating(this.getDetailRatingSource(game)?.rating);
+  }
+
+  getDetailBorrowedRatingPlatform(game: GameEntry): string {
+    const source = this.getDetailRatingSource(game);
+    return source ? this.getGameDisplayPlatformLabel(source) : '';
   }
 
   getGameKey(game: GameEntry): string {
@@ -6841,8 +6891,19 @@ export class GameListComponent implements OnChanges, OnDestroy {
     });
   }
 
-  private openRatingPicker(game: GameEntry, note = ''): void {
-    const currentRating = normalizeGameRating(game.rating);
+  /** Edits the rating `game` borrows on the platform that holds it, so there's still just one. */
+  private openBorrowedRatingPicker(game: GameEntry, source: GameEntry): void {
+    this.openRatingPicker(
+      source,
+      ` This changes your rating on ${this.getGameDisplayPlatformLabel(source)}, which ${this.getGameDisplayPlatformLabel(game)} uses too.`
+    );
+  }
+
+  private openRatingPicker(
+    game: GameEntry,
+    note = '',
+    currentRating = normalizeGameRating(game.rating)
+  ): void {
     this.ratingTargetGame = game;
     this.ratingTargetNote = note;
     this.ratingDraft = currentRating ?? 3;

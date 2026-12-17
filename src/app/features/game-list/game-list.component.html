@@ -550,6 +550,8 @@
           (clearStatus)="clearSelectedGameStatus()"
           (completedAtChange)="onSelectedGameCompletedAtChange($event)"
           (priorityChange)="onSelectedGamePriorityChange($event)"
+          [borrowedRating]="getDetailBorrowedRating(game)"
+          [borrowedRatingPlatform]="getDetailBorrowedRatingPlatform(game)"
           (editRating)="openSelectedGameRatingFromDetail()"
           (openTags)="openSelectedGameTagsFromDetail()"
           (developerClick)="onDetailDeveloperClick()"
@@ -1603,7 +1605,14 @@
       <ion-toolbar>
         <ion-title>Set Rating</ion-title>
         <ion-buttons slot="start">
-          <ion-button color="danger" fill="clear" (click)="markRatingForClear()">Clear</ion-button>
+          <ion-button
+            color="danger"
+            fill="clear"
+            [disabled]="!ratingTargetGame?.rating"
+            (click)="markRatingForClear()"
+          >
+            Clear
+          </ion-button>
         </ion-buttons>
         <ion-buttons slot="end">
           <ion-button (click)="closeRatingModal()">Cancel</ion-button>

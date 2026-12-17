@@ -43,6 +43,7 @@ import {
   displayedRow,
   earliestReleaseDate,
   EMPTY_PLATFORM_GROUP_SETTINGS,
+  findRatingSource,
   gameRowKey,
   groupGamesByPlatform,
   withMetricsFallback,
@@ -76,6 +77,8 @@ export interface GameCardsView {
    * the game page shows each platform's own values.
    */
   metricsByCardKey: Map<string, GameEntry>;
+  /** Row key → the row whose rating it borrows. Every unrated row of a group with a rating. */
+  ratingSourceByRowKey: ReadonlyMap<string, GameEntry>;
 }
 
 /** Sorts that read values a grouped card can take from another platform. */
@@ -152,6 +155,7 @@ export class GameListFilteringEngine {
     sourceGames: GameEntry[];
     settings: GamePlatformGroupSettings;
     groupByRowKey: Map<string, GamePlatformGroup>;
+    ratingSourceByRowKey: Map<string, GameEntry>;
   } | null = null;
 
   constructor(private readonly noneTagFilterValue: string) {}
@@ -183,7 +187,7 @@ export class GameListFilteringEngine {
     pricePreference = 10,
     hltbFiltered = false
   ): GameCardsView {
-    const groupByRowKey = this.getPlatformGroups(allGames);
+    const { groupByRowKey, ratingSourceByRowKey } = this.getPlatformGroups(allGames);
     const visibleByGroup = new Map<GamePlatformGroup, Set<GameEntry>>();
 
     filteredGames.forEach((game) => {
@@ -200,7 +204,12 @@ export class GameListFilteringEngine {
     });
 
     if (visibleByGroup.size === 0) {
-      return { cards: filteredGames, rowsByCardKey: new Map(), metricsByCardKey: new Map() };
+      return {
+        cards: filteredGames,
+        rowsByCardKey: new Map(),
+        metricsByCardKey: new Map(),
+        ratingSourceByRowKey,
+      };
     }
 
     const rowsByCardKey = new Map<string, GameEntry[]>();
@@ -235,7 +244,7 @@ export class GameListFilteringEngine {
     const cards = filteredGames.filter((game) => !hiddenRows.has(game));
 
     if (!GROUP_AWARE_SORT_FIELDS.has(sortField)) {
-      return { cards, rowsByCardKey, metricsByCardKey };
+      return { cards, rowsByCardKey, metricsByCardKey, ratingSourceByRowKey };
     }
 
     // Sort stand-ins carrying the card's values, then map back to the rows themselves.
@@ -253,24 +262,37 @@ export class GameListFilteringEngine {
       pricePreference,
       this.getDateOnly(new Date().toISOString())
     ).map((standIn) => cardByStandIn.get(standIn) ?? standIn);
-    return { cards: sorted, rowsByCardKey, metricsByCardKey };
+    return { cards: sorted, rowsByCardKey, metricsByCardKey, ratingSourceByRowKey };
   }
 
-  private getPlatformGroups(games: GameEntry[]): Map<string, GamePlatformGroup> {
+  private getPlatformGroups(games: GameEntry[]): {
+    groupByRowKey: ReadonlyMap<string, GamePlatformGroup>;
+    ratingSourceByRowKey: ReadonlyMap<string, GameEntry>;
+  } {
     const cache = this.platformGroupsCache;
     if (cache && cache.sourceGames === games && cache.settings === this.platformGroupSettings) {
-      return cache.groupByRowKey;
+      return cache;
     }
     const groupByRowKey = new Map<string, GamePlatformGroup>();
+    const ratingSourceByRowKey = new Map<string, GameEntry>();
     groupGamesByPlatform(games, this.platformGroupSettings).forEach((group) => {
-      group.rows.forEach((row) => groupByRowKey.set(gameRowKey(row), group));
+      group.rows.forEach((row) => {
+        const key = gameRowKey(row);
+        groupByRowKey.set(key, group);
+        const ratingSource = findRatingSource(row, group);
+        if (ratingSource) {
+          ratingSourceByRowKey.set(key, ratingSource);
+        }
+      });
     });
-    this.platformGroupsCache = {
+    const groups = {
       sourceGames: games,
       settings: this.platformGroupSettings,
       groupByRowKey,
+      ratingSourceByRowKey,
     };
-    return groupByRowKey;
+    this.platformGroupsCache = groups;
+    return groups;
   }
 
   setPlatformOrder(platformNames: string[]): void {
@@ -543,6 +565,10 @@ export class GameListFilteringEngine {
     // The release status filter follows the device's local calendar date, not UTC.
     const localToday = filters.releaseStatus !== 'all' ? this.getLocalDateOnly() : null;
 
+    // A grouped game is rated once: an unrated platform counts as having its group's rating.
+    const ratingSourceByRowKey =
+      filters.ratings.length > 0 ? this.getPlatformGroups(games).ratingSourceByRowKey : null;
+
     return sortedGames.filter((game) =>
       this.matchesFilters(
         game,
@@ -550,7 +576,8 @@ export class GameListFilteringEngine {
         normalizedSearchQuery,
         minMainHours,
         maxMainHours,
-        localToday
+        localToday,
+        ratingSourceByRowKey?.get(gameRowKey(game))?.rating ?? null
       )
     );
   }
@@ -848,7 +875,8 @@ export class GameListFilteringEngine {
     normalizedSearchQuery: string,
     minMainHours: number | null,
     maxMainHours: number | null,
-    localToday: string | null
+    localToday: string | null,
+    borrowedRating: GameRating | null
   ): boolean {
     const normalized = this.getNormalizedFilterGame(game);
 
@@ -1002,7 +1030,7 @@ export class GameListFilteringEngine {
     }
 
     if (filters.ratings.length > 0) {
-      const gameRating = normalized.rating;
+      const gameRating = normalized.rating ?? borrowedRating;
       const matchesNone = gameRating === null && filters.ratings.includes('none');
       const matchesRating = gameRating !== null && filters.ratings.includes(gameRating);
 

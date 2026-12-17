@@ -203,16 +203,23 @@
 }
 
 .detail-rating-chip {
+  min-width: 0;
+  max-width: 100%;
   gap: 2px;
 }
 
 .detail-rating-chip ion-icon {
+  flex-shrink: 0;
   font-size: 1rem;
   color: #ffc94d;
 }
 
 .detail-rating-value {
+  min-width: 0;
   margin-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 // Full row width so tags always start below status and rating, never beside them.

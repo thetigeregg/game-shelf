@@ -4677,3 +4677,7 @@
 ## v1.128.0 - 2026-12-17
 
 - 75147d61 feat(mcp): expose completion dates and a recently-completed sort (#801)
+
+## v1.129.0 - 2026-12-17
+
+- 75ed8f83 feat(games): share ratings across a grouped game's platforms (#802)

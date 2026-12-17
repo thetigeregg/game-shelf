@@ -144,6 +144,11 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
   @Input() isIgnored = false;
   @Input() showPriceForNonWishlist = false;
   @Input() allowMetadataFilterLinks = true;
+  /** For an unrated platform of a grouped game: another platform's rating, and its name. */
+  @Input() borrowedRating: GameRating | null = null;
+  @Input() borrowedRatingPlatform = '';
+  /** Whether another platform of a grouped game uses this one's rating. */
+  @Input() isRatingShared = false;
 
   @Output() statusChange = new EventEmitter<GameStatus | null | undefined>();
   @Output() clearStatus = new EventEmitter<void>();
@@ -566,12 +571,23 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
     }
 
     const value = (this.game as Partial<GameEntry>).rating;
-    return value ?? undefined;
+    return value ?? this.borrowedRating ?? undefined;
   }
 
-  /** Only games the user is done with get rated, so the chip stays out of the way until then. */
+  /** Whether the rating shown is another platform's. */
+  get isRatingBorrowed(): boolean {
+    return this.borrowedRating !== null && !(this.game as Partial<GameEntry>).rating;
+  }
+
+  /**
+   * Only games the user is done with get rated, so the chip stays out of the way until then,
+   * unless a grouped game's platforms share a rating.
+   */
   get showRating(): boolean {
-    return isDoneGameStatus(this.statusValue);
+    return (
+      isDoneGameStatus(this.statusValue) ||
+      (this.showLibrarySections && (this.isRatingBorrowed || this.isRatingShared))
+    );
   }
 
   get ratingLabel(): string {

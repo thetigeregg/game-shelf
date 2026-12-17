@@ -60,6 +60,14 @@ import {
   RecommendationSimilarResponse,
   RecommendationTarget,
 } from '../core/models/game.models';
+import { PlatformGroupSettingsService } from '../core/services/platform-group-settings.service';
+import {
+  findRatingSource,
+  gameRowKey,
+  groupGamesByPlatform,
+  lendsRating,
+  type GamePlatformGroup,
+} from '../core/data/game-platform-groups';
 import { PlatformCustomizationService } from '../core/services/platform-customization.service';
 import { DebugLogService } from '../core/services/debug-log.service';
 import { GameDetailContentComponent } from '../features/game-detail/game-detail-content.component';
@@ -79,6 +87,7 @@ import { RecommendationIgnoreService } from '../core/services/recommendation-ign
 import {
   buildTagInput,
   normalizeGameRating,
+  planDetailRatingEdit,
   normalizeGameStatus,
   parseTagSelection,
 } from '../features/game-list/game-list-detail-actions';
@@ -264,6 +273,9 @@ export class ExplorePage implements OnInit {
   isVideosModalOpen = false;
   isWebsitesModalOpen = false;
   ratingDraft: GameRating = 3;
+  /** The platform being rated: the open one, or the one whose rating it borrows. */
+  ratingTargetGame: GameEntry | null = null;
+  ratingTargetNote = '';
   clearRatingOnSave = false;
   readonly statusOptions: { value: GameStatus; label: string }[] = [
     { value: 'playing', label: 'Playing' },
@@ -276,6 +288,7 @@ export class ExplorePage implements OnInit {
 
   private readonly igdbProxyService = inject(IgdbProxyService);
   private readonly platformCustomizationService = inject(PlatformCustomizationService);
+  private readonly platformGroupSettingsService = inject(PlatformGroupSettingsService);
   private readonly addToLibraryWorkflow = inject(AddToLibraryWorkflowService);
   private readonly gameShelfService = inject(GameShelfService);
   private readonly recommendationIgnoreService = inject(RecommendationIgnoreService);
@@ -1259,14 +1272,48 @@ export class ExplorePage implements OnInit {
       return;
     }
 
-    const currentRating = normalizeGameRating(selected.rating);
-    this.ratingDraft = currentRating ?? 3;
+    const plan = planDetailRatingEdit(selected, this.getDetailRatingSource(selected), (row) =>
+      this.getPlatformDisplayName(row.platform, row.platformIgdbId)
+    );
+    this.ratingTargetGame = plan.target;
+    this.ratingTargetNote = plan.note;
+    this.ratingDraft = plan.rating ?? 3;
     this.clearRatingOnSave = false;
     this.isRatingModalOpen = true;
   }
 
+  /** The open Collection game's platforms, when it's grouped (docs/multi-platform-games.md). */
+  private getDetailPlatformGroup(game: GameEntry): GamePlatformGroup | null {
+    const rows = [...this.localGameCacheByIdentity.values()].filter(
+      (row) => row.igdbGameId === game.igdbGameId
+    );
+    const key = gameRowKey(game);
+    const groups = groupGamesByPlatform(rows, this.platformGroupSettingsService.getSettings());
+    return groups.find((group) => group.rows.some((row) => gameRowKey(row) === key)) ?? null;
+  }
+
+  private getDetailRatingSource(game: GameCatalogResult | GameEntry): GameEntry | null {
+    const group = this.isLibraryEntry(game) ? this.getDetailPlatformGroup(game) : null;
+    return group ? findRatingSource(game as GameEntry, group) : null;
+  }
+
+  isDetailRatingShared(game: GameCatalogResult | GameEntry): boolean {
+    const group = this.isLibraryEntry(game) ? this.getDetailPlatformGroup(game) : null;
+    return group !== null && lendsRating(game as GameEntry, group);
+  }
+
+  getDetailBorrowedRating(game: GameCatalogResult | GameEntry): GameRating | null {
+    return normalizeGameRating(this.getDetailRatingSource(game)?.rating);
+  }
+
+  getDetailBorrowedRatingPlatform(game: GameCatalogResult | GameEntry): string {
+    const source = this.getDetailRatingSource(game);
+    return source ? this.getPlatformDisplayName(source.platform, source.platformIgdbId) : '';
+  }
+
   closeRatingModal(): void {
     this.isRatingModalOpen = false;
+    this.ratingTargetGame = null;
     this.ratingDraft = 3;
     this.clearRatingOnSave = false;
   }
@@ -1301,9 +1348,9 @@ export class ExplorePage implements OnInit {
   }
 
   async saveDetailRatingFromModal(): Promise<void> {
-    const selected = this.selectedGameDetail;
+    const target = this.ratingTargetGame;
 
-    if (!this.isLibraryEntry(selected)) {
+    if (!target) {
       return;
     }
 
@@ -1311,11 +1358,15 @@ export class ExplorePage implements OnInit {
 
     try {
       const updated = await this.gameShelfService.setGameRating(
-        selected.igdbGameId,
-        selected.platformIgdbId,
+        target.igdbGameId,
+        target.platformIgdbId,
         nextRating
       );
-      this.selectedGameDetail = updated;
+      this.upsertLocalGameCache(updated);
+      const current = this.selectedGameDetail;
+      if (this.isLibraryEntry(current) && gameRowKey(current) === gameRowKey(updated)) {
+        this.selectedGameDetail = updated;
+      }
       await this.presentToast('Game rating updated.');
       this.closeRatingModal();
     } catch {

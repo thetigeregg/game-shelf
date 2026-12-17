@@ -1,4 +1,4 @@
-import type { GameEntry } from '../models/game.models';
+import { isGameRating, type GameEntry } from '../models/game.models';
 
 /**
  * Multi-platform grouping (docs/multi-platform-games.md): Collection rows that share an
@@ -201,6 +201,37 @@ export function earliestReleaseDate(rows: readonly GroupableGame[]): string | nu
     }
   }
   return earliest?.value ?? null;
+}
+
+/**
+ * The row whose rating `game` borrows: null when it has its own rating, or no other row of its
+ * group has one. The primary comes first, then the rest in group order. Only for grouped rows.
+ */
+export function findRatingSource(
+  game: GameEntry,
+  group: Pick<GamePlatformGroup, 'rows' | 'primary'>
+): GameEntry | null {
+  if (isGameRating(game.rating)) {
+    return null;
+  }
+  const ownKey = gameRowKey(game);
+  return (
+    [group.primary, ...group.rows].find(
+      (row) => isGameRating(row.rating) && gameRowKey(row) !== ownKey
+    ) ?? null
+  );
+}
+
+/** Whether another row of the group borrows `game`'s rating. */
+export function lendsRating(
+  game: GameEntry,
+  group: Pick<GamePlatformGroup, 'rows' | 'primary'>
+): boolean {
+  const ownKey = gameRowKey(game);
+  return group.rows.some((row) => {
+    const source = findRatingSource(row, group);
+    return source !== null && gameRowKey(source) === ownKey;
+  });
 }
 
 /** How Long to Beat fields, copied together so one platform's times stay together. */

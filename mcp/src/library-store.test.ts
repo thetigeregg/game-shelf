@@ -127,6 +127,7 @@ void test('games are parsed with custom fields, tag names and copies', async () 
           customPlatform: 'PS4 (Pro)',
           status: 'not-a-status',
           rating: '4.5',
+          completedAt: '2026-12-02T12:00:00.000Z',
           releaseYear: 2020,
           genres: ['RPG', 3, ' '],
           tagIds: [10, 99, 'x'],
@@ -162,6 +163,7 @@ void test('games are parsed with custom fields, tag names and copies', async () 
   assert.equal(custom.platform, 'PS4 (Pro)');
   assert.equal(custom.status, null);
   assert.equal(custom.rating, 4.5);
+  assert.equal(custom.completedAt, '2026-12-02T12:00:00.000Z');
   assert.deepEqual(custom.genres, ['RPG']);
   assert.deepEqual(custom.tagIds, [10, 99]);
   assert.deepEqual(custom.tagNames, ['Favorites']);
@@ -173,6 +175,7 @@ void test('games are parsed with custom fields, tag names and copies', async () 
   assert.equal(fallback.platform, 'Unknown');
   assert.deepEqual(fallback.tagNames, ['Embedded']);
   assert.equal(fallback.hltbMainHours, null);
+  assert.equal(fallback.completedAt, null);
 });
 
 void test('owned follows the app: valid manual copies, present LaunchBox copies off manual-only platforms', async () => {

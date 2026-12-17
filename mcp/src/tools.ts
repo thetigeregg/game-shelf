@@ -61,6 +61,9 @@ const SERVER_INSTRUCTIONS = [
   'not a like or dislike, and many completed favorites are unrated: tags like Favorites and notes',
   'are signals too. Dropped games are a meaningful negative signal.',
   'hltbMainHours is HowLongToBeat main-story length. "owned" means a copy the user can play.',
+  'completedAt is when the user finished the game. The app only started recording it in December',
+  '2026, so most completed games have none: a missing date says nothing about when or whether',
+  'it was finished.',
   'For "games like X" questions, call get_similar_games for X. For open "what should I play next"',
   'questions, start with get_recent_activity and get_recommendations.',
   "The engine's results are candidates, not the answer: it only sees metadata and ratings.",
@@ -121,7 +124,10 @@ export function createGameShelfServer(
         minRating: z.number().min(0).max(5).optional(),
         maxHltbHours: z.number().positive().optional().describe('Excludes games without HLTB data'),
         owned: z.boolean().optional(),
-        sort: z.enum(['title', 'rating', 'hltb', 'releaseYear', 'recentlyChanged']).optional(),
+        sort: z
+          .enum(['title', 'rating', 'hltb', 'releaseYear', 'recentlyChanged', 'recentlyCompleted'])
+          .optional()
+          .describe('recentlyCompleted: newest completedAt first, undated games last'),
         limit: z.number().int().min(1).max(200).optional().describe('Default 50'),
       },
       annotations: readOnly,

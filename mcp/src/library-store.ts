@@ -58,6 +58,8 @@ export interface LibraryGame {
   /** "Has a copy" as the app counts it; resolved against the manual-only platforms setting. */
   owned: boolean;
   enteredCollectionAt: string | null;
+  /** When the game was last marked Completed (kept through Replay); null when unknown. */
+  completedAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -299,6 +301,7 @@ function parseGame(
     }),
     owned: false,
     enteredCollectionAt: readString(payload['enteredCollectionAt']),
+    completedAt: readString(payload['completedAt']),
     createdAt: readString(payload['createdAt']),
     updatedAt: readString(payload['updatedAt']),
   };

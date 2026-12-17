@@ -29,6 +29,8 @@ It runs on your computer and reads the game-shelf API; it never writes.
   page uses (4 at a time; the route allows 50 requests a minute).
 - **Owned** follows the app's "Has a copy": a manual copy, or a LaunchBox copy whose file isn't
   missing, on a platform that isn't in the synced manual-only platforms setting.
+- **Completion dates** (`completedAt`) are the app's own record of when a game was marked
+  Completed. The app started recording them in December 2026, so older completions have none.
 - **Status change times** come from the sync log's server timestamps, so they're approximate. A
   game whose status hasn't changed since it entered the log has none.
 

@@ -2,7 +2,8 @@ import type { GameStatus, LibraryEntry, LibraryGame } from './library-store.js';
 
 export type ListFilter = 'collection' | 'wishlist' | 'any';
 export type StatusFilter = GameStatus | 'none';
-export type SortKey = 'title' | 'rating' | 'hltb' | 'releaseYear' | 'recentlyChanged';
+export type SortKey =
+  'title' | 'rating' | 'hltb' | 'releaseYear' | 'recentlyChanged' | 'recentlyCompleted';
 
 export interface LibraryFilter {
   query?: string;
@@ -25,6 +26,7 @@ export interface GameSummary {
   platform: string;
   list: string;
   status: GameStatus | null;
+  completedAt: string | null;
   rating: number | null;
   priority: string | null;
   releaseYear: number | null;
@@ -56,6 +58,7 @@ export function toSummary(game: LibraryGame): GameSummary {
     platform: game.platform,
     list: game.listType,
     status: game.status,
+    completedAt: game.completedAt,
     rating: game.rating,
     priority: game.priority,
     releaseYear: game.releaseYear,
@@ -227,6 +230,10 @@ function comparator(sort: SortKey): (a: LibraryEntry, b: LibraryEntry) => number
     case 'recentlyChanged':
       return (a, b) =>
         (lastChangedAt(b) ?? '').localeCompare(lastChangedAt(a) ?? '') || byTitle(a, b);
+    case 'recentlyCompleted':
+      // Undated games last.
+      return (a, b) =>
+        (b.game.completedAt ?? '').localeCompare(a.game.completedAt ?? '') || byTitle(a, b);
     case 'title':
       return byTitle;
   }

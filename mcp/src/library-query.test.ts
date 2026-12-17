@@ -46,6 +46,7 @@ function entry(game: Partial<LibraryGame>, statusChangedAt: string | null = null
       sourceCopies: [],
       owned: false,
       enteredCollectionAt: null,
+      completedAt: null,
       createdAt: null,
       updatedAt: null,
       ...game,
@@ -60,6 +61,7 @@ const library: LibraryEntry[] = [
       title: 'Pokémon Emerald',
       platform: 'Game Boy Advance',
       status: 'completed',
+      completedAt: '2026-12-02T12:00:00.000Z',
       rating: 4.5,
       genres: ['RPG'],
       hltbMainHours: 30,
@@ -138,7 +140,7 @@ void test('searchLibrary filters combine', () => {
   ]);
 });
 
-void test('searchLibrary sorts by rating, hltb, release year and recent status change', () => {
+void test('searchLibrary sorts by rating, hltb, release year, status change and completion', () => {
   assert.deepEqual(titles({ sort: 'rating' }).slice(0, 2), ['Outer Wilds', 'Pokémon Emerald']);
   assert.deepEqual(titles({ sort: 'hltb' }), [
     'Celeste',
@@ -156,6 +158,13 @@ void test('searchLibrary sorts by rating, hltb, release year and recent status c
     'Outer Wilds',
     'Celeste',
     'Hades',
+  ]);
+  assert.deepEqual(titles({ sort: 'recentlyCompleted' }), [
+    'Pokémon Emerald',
+    'Celeste',
+    'Elden Ring',
+    'Hades',
+    'Outer Wilds',
   ]);
 });
 

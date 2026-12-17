@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseUngroupedGameIds, selectCandidates } from './candidates.js';
+import { parseGroupingChoices, selectCandidates } from './candidates.js';
 import { NormalizedGameRecord } from './types.js';
 
 function buildGame(overrides: Partial<NormalizedGameRecord>): NormalizedGameRecord {
@@ -63,6 +63,9 @@ void test('BACKLOG leaves out a no-status platform of a game finished on another
     // Hades: completed on PC, Want to Play on Switch.
     buildGame({ igdbGameId: 'hades', platformIgdbId: 6, status: 'completed' }),
     buildGame({ igdbGameId: 'hades', platformIgdbId: 130, status: 'wantToPlay' }),
+    // Breath of the Wild: completed on Switch, no status on Wii U.
+    buildGame({ igdbGameId: 'botw', platformIgdbId: 130, status: 'completed' }),
+    buildGame({ igdbGameId: 'botw', platformIgdbId: 41, status: null }),
     // Not finished anywhere.
     buildGame({ igdbGameId: 'playing', platformIgdbId: 6, status: 'playing' }),
     buildGame({ igdbGameId: 'playing', platformIgdbId: 130, status: null }),
@@ -70,20 +73,35 @@ void test('BACKLOG leaves out a no-status platform of a game finished on another
     buildGame({ igdbGameId: 'wished', platformIgdbId: 6, listType: 'wishlist', status: 'dropped' }),
     buildGame({ igdbGameId: 'wished', platformIgdbId: 130, status: null }),
   ];
-  const ids = (ungrouped?: ReadonlySet<string>) =>
-    selectCandidates(games, 'BACKLOG', ungrouped).map(
+  const ids = (ungrouped: string | null = null, primary: string | null = null) =>
+    selectCandidates(games, 'BACKLOG', parseGroupingChoices(ungrouped, primary)).map(
       (game) => `${game.igdbGameId}:${String(game.platformIgdbId)}`
     );
 
   assert.deepEqual(ids(), ['hades:130', 'playing:130', 'wished:130']);
-  assert.deepEqual(ids(new Set(['limbo'])), ['limbo:12', 'hades:130', 'playing:130', 'wished:130']);
+  assert.deepEqual(ids('["limbo"]'), ['limbo:12', 'hades:130', 'playing:130', 'wished:130']);
+  // The platform picked as primary is the one to play next; picking the finished one isn't.
+  assert.deepEqual(ids(null, '{"botw":41,"limbo":6}'), [
+    'hades:130',
+    'botw:41',
+    'playing:130',
+    'wished:130',
+  ]);
 });
 
-void test('parseUngroupedGameIds reads the synced list and ignores anything malformed', () => {
-  assert.deepEqual([...parseUngroupedGameIds('["39488", " 23094 ", 7]')], ['39488', '23094']);
-  assert.equal(parseUngroupedGameIds(null).size, 0);
-  assert.equal(parseUngroupedGameIds('{"39488":true}').size, 0);
-  assert.equal(parseUngroupedGameIds('not json').size, 0);
+void test('parseGroupingChoices reads the synced settings and ignores anything malformed', () => {
+  const choices = parseGroupingChoices('["39488", " 23094 ", 7]', '{"113112":130,"1":"6"}');
+  assert.deepEqual([...choices.ungroupedGameIds], ['39488', '23094']);
+  assert.deepEqual([...choices.primaryPlatforms], [['113112', 130]]);
+
+  for (const [ungrouped, primary] of [
+    [null, null],
+    ['{"39488":true}', '[1]'],
+    ['not json', 'null'],
+  ]) {
+    const none = parseGroupingChoices(ungrouped, primary);
+    assert.equal(none.ungroupedGameIds.size + none.primaryPlatforms.size, 0);
+  }
 });
 
 void test('WISHLIST candidates exclude completed and dropped', () => {

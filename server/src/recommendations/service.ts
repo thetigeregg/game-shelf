@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
-  parseUngroupedGameIds,
+  NO_GROUPING_CHOICES,
+  parseGroupingChoices,
+  PRIMARY_PLATFORMS_SETTING_KEY,
   selectCandidates,
   UNGROUPED_GAMES_SETTING_KEY,
+  type GroupingChoices,
 } from './candidates.js';
 import { buildEmbeddingText } from './embedding-text.js';
 import { EmbeddingClient, OpenAiEmbeddingClient } from './embedding-client.js';
@@ -242,19 +245,20 @@ export class RecommendationService implements RecommendationServiceApi {
         games = await this.repository.listNormalizedGames(client);
       }
       // Only BACKLOG depends on grouping, so other targets don't read it or rebuild for it.
-      const ungroupedGameIds =
+      const groupingChoices =
         params.target === 'BACKLOG'
-          ? parseUngroupedGameIds(
-              await this.repository.getSetting(UNGROUPED_GAMES_SETTING_KEY, client)
+          ? parseGroupingChoices(
+              await this.repository.getSetting(UNGROUPED_GAMES_SETTING_KEY, client),
+              await this.repository.getSetting(PRIMARY_PLATFORMS_SETTING_KEY, client)
             )
-          : new Set<string>();
+          : NO_GROUPING_CHOICES;
       const keywordArtifacts = this.buildKeywordArtifacts(games);
       const settingsHash = this.computeSettingsHash();
       const inputHash = this.computeInputHash(
         games,
         params.target,
         keywordArtifacts,
-        ungroupedGameIds
+        groupingChoices
       );
       const latestSuccess = await this.repository.getLatestSuccessfulRun(params.target, client);
 
@@ -297,7 +301,7 @@ export class RecommendationService implements RecommendationServiceApi {
         const recommendationsByMode = this.buildRecommendationsByMode({
           games,
           target: params.target,
-          ungroupedGameIds,
+          groupingChoices,
           scoringContext,
           histories,
         });
@@ -309,7 +313,7 @@ export class RecommendationService implements RecommendationServiceApi {
           histories,
         });
         const historyUpdates = buildDisplayedHistoryUpdates(params.target, lanesByMode);
-        const similarityTargets = selectCandidates(games, params.target, ungroupedGameIds);
+        const similarityTargets = selectCandidates(games, params.target, groupingChoices);
         const similarityEdges = buildSimilarityGraph({
           games,
           sourceGames: games,
@@ -714,12 +718,12 @@ export class RecommendationService implements RecommendationServiceApi {
   private buildRecommendationsByMode(params: {
     games: NormalizedGameRecord[];
     target: RecommendationTarget;
-    ungroupedGameIds: ReadonlySet<string>;
+    groupingChoices: GroupingChoices;
     scoringContext: RecommendationScoringContext;
     histories: Record<RecommendationRuntimeMode, Map<string, { recommendationCount: number }>>;
   }): Record<RecommendationRuntimeMode, RankedRecommendationItem[]> {
-    const { games, target, ungroupedGameIds, scoringContext, histories } = params;
-    const candidates = selectCandidates(games, target, ungroupedGameIds);
+    const { games, target, groupingChoices, scoringContext, histories } = params;
+    const candidates = selectCandidates(games, target, groupingChoices);
 
     return createModeRecord((runtimeMode) =>
       this.rankItems({
@@ -900,7 +904,7 @@ export class RecommendationService implements RecommendationServiceApi {
       embeddingKeywordsByGame: Map<string, string[]>;
       structuredKeywordsByGame: Map<string, string[]>;
     },
-    ungroupedGameIds: ReadonlySet<string>
+    groupingChoices: GroupingChoices
   ): string {
     const material = games
       .map((game) => ({
@@ -939,7 +943,14 @@ export class RecommendationService implements RecommendationServiceApi {
 
     return sha256({
       target,
-      ...(target === 'BACKLOG' ? { ungroupedGameIds: [...ungroupedGameIds].sort() } : {}),
+      ...(target === 'BACKLOG'
+        ? {
+            ungroupedGameIds: [...groupingChoices.ungroupedGameIds].sort(),
+            primaryPlatforms: [...groupingChoices.primaryPlatforms].sort(([left], [right]) =>
+              left < right ? -1 : 1
+            ),
+          }
+        : {}),
       material,
       keywordArtifacts: {
         embedding: [...keywordArtifacts.embeddingKeywordsByGame.entries()]

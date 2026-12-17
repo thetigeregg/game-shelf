@@ -581,7 +581,7 @@ void test('service handles null top/lanes reads and stale-triggered rebuild path
 
 void test('service rebuild returns SKIPPED when input/settings hashes match latest success', async () => {
   let latestSuccessful: RecommendationRunSummary | null = null;
-  let ungrouped: string | null = null;
+  const settings = new Map<string, string>();
   const repository = {
     withTargetLock: async (_target: string, callback: (client: object) => Promise<unknown>) => ({
       acquired: true as const,
@@ -589,7 +589,7 @@ void test('service rebuild returns SKIPPED when input/settings hashes match late
     }),
     getLatestRun: () => Promise.resolve(null),
     listNormalizedGames: () => Promise.resolve([sampleGame()]),
-    getSetting: () => Promise.resolve(ungrouped),
+    getSetting: (key: string) => Promise.resolve(settings.get(key) ?? null),
     listRecommendationHistory: () => Promise.resolve(new Map()),
     getLatestSuccessfulRun: () => Promise.resolve(latestSuccessful),
     createRun: (params: { settingsHash: string; inputHash: string }) => {
@@ -631,10 +631,13 @@ void test('service rebuild returns SKIPPED when input/settings hashes match late
     reusedRunId: 77,
   });
 
-  // "Don't group" changes which games BACKLOG can recommend, so it rebuilds.
-  ungrouped = '["100"]';
+  // "Don't group" and primary picks change what BACKLOG can recommend, so each one rebuilds.
+  settings.set('game-shelf:multi-platform:ungrouped', '["100"]');
   const third = await service.rebuild({ target: 'BACKLOG', force: false });
   assert.equal(third.status, 'SUCCESS');
+  settings.set('game-shelf:multi-platform:primary', '{"100":6}');
+  const fourth = await service.rebuild({ target: 'BACKLOG', force: false });
+  assert.equal(fourth.status, 'SUCCESS');
 });
 
 void test('service rebuild reruns when only IGDB similar-games lists change', async () => {

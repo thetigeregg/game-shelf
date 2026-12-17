@@ -1883,6 +1883,49 @@ describe('ExplorePage explore modes UX', () => {
     expect(recommendationIgnoreServiceMock.ignoreGame).not.toHaveBeenCalled();
   });
 
+  it('shows and edits the rating a grouped game borrows from another platform', async () => {
+    const page = createPage();
+    const cache = page as unknown as { replaceLocalGameCache: (games: unknown[]) => void };
+    const base = {
+      igdbGameId: '100',
+      listType: 'collection' as const,
+      title: 'Hades',
+      createdAt: '2025-01-01T00:00:00.000Z',
+    };
+    const pc = {
+      ...base,
+      platform: 'PC',
+      platformIgdbId: 6,
+      status: 'completed',
+      rating: 4.5,
+    } as never;
+    const onSwitch = {
+      ...base,
+      platform: 'Switch',
+      platformIgdbId: 130,
+      status: 'wantToPlay',
+    } as never;
+    cache.replaceLocalGameCache([pc, onSwitch]);
+
+    page.selectedGameDetail = onSwitch;
+    expect(page.getDetailBorrowedRating(onSwitch)).toBe(4.5);
+    expect(page.getDetailBorrowedRatingPlatform(onSwitch)).toBe('PC');
+    expect(page.isDetailRatingShared(pc)).toBe(true);
+
+    page.openDetailRatingModal();
+    expect(page.ratingTargetGame).toBe(pc);
+    expect(page.ratingDraft).toBe(4.5);
+    expect(page.ratingTargetNote).toContain('your rating on PC');
+
+    // Saving changes PC and leaves Switch open, now showing the new rating.
+    gameShelfServiceMock.setGameRating.mockResolvedValueOnce({ ...(pc as object), rating: 3 });
+    page.onRatingRangeChange({ detail: { value: 3 } } as unknown as Event);
+    await page.saveDetailRatingFromModal();
+    expect(gameShelfServiceMock.setGameRating).toHaveBeenLastCalledWith('100', 6, 3);
+    expect(page.selectedGameDetail).toBe(onSwitch);
+    expect(page.getDetailBorrowedRating(onSwitch)).toBe(3);
+  });
+
   it('supports rating modal lifecycle and formatted values', () => {
     const page = createPage();
     const libraryGame = {
@@ -2137,13 +2180,15 @@ describe('ExplorePage explore modes UX', () => {
     expect(page.selectedGameDetail).toMatchObject({ priority: 'high' });
 
     gameShelfServiceMock.setGameRating.mockResolvedValue({ ...libraryGame, rating: 4.5 });
+    page.openDetailRatingModal();
     page.ratingDraft = 4.5;
-    page.clearRatingOnSave = false;
     await page.saveDetailRatingFromModal();
     expect(gameShelfServiceMock.setGameRating).toHaveBeenCalledWith('100', 6, 4.5);
 
     gameShelfServiceMock.setGameRating.mockRejectedValueOnce(new Error('failed'));
+    page.openDetailRatingModal();
     await page.saveDetailRatingFromModal();
+    expect(page.isRatingModalOpen).toBe(true);
 
     gameShelfServiceMock.listTags.mockResolvedValue([]);
     await page.openDetailTags();

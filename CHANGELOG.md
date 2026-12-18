@@ -4685,3 +4685,7 @@
 ## v1.129.1 - 2026-12-17
 
 - 1023189f fix(recs): skip backlog games finished on another platform (#803)
+
+## v1.129.2 - 2026-12-18
+
+- 56d08a97 fix(detail): keep the carousel image when a game is updated (#804)

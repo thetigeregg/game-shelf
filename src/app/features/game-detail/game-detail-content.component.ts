@@ -249,14 +249,20 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
       this.cachedTagItemsGame = null;
       this.cachedMediaSlidesGame = null;
       this.cachedFormattedReleaseDateValue = null;
-      this.resetMediaSlideLoadingState();
 
       if (gameChange.firstChange || currentIdentity !== previousIdentity) {
+        this.loadedMediaSlideKeys = new Set<string>();
+        this.prefetchedMediaSlideUrls = new Set<string>();
         this.detailTextExpanded = {
           summary: false,
           storyline: false,
         };
       }
+
+      // Saving a rating, status or tag passes a new object for the same game, and the carousel
+      // stays where it was, so the slide on screen has to stay loaded.
+      this.markMediaSlidesAroundIndex(0);
+      this.markMediaSlidesAroundIndex(this.swiperInstance?.activeIndex ?? 0);
 
       this.detailTextExpandable = {
         summary: this.hasPotentiallyLongDetailText(this.game.summary),
@@ -1504,12 +1510,6 @@ export class GameDetailContentComponent implements AfterViewInit, OnChanges, OnD
     this.cachedMediaSlides =
       slides.length > 0 ? slides : GameDetailContentComponent.PLACEHOLDER_MEDIA_SLIDES;
     return this.cachedMediaSlides;
-  }
-
-  private resetMediaSlideLoadingState(): void {
-    this.loadedMediaSlideKeys = new Set<string>();
-    this.prefetchedMediaSlideUrls = new Set<string>();
-    this.markMediaSlidesAroundIndex(0);
   }
 
   private handleSwiperSlideChange(swiper: SwiperClass): void {

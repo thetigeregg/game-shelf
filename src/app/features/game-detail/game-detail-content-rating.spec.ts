@@ -1300,6 +1300,42 @@ describe('GameDetailContentComponent rating display', () => {
     expect(component.getMediaSlideSrc(thirdScreenshotSlide)).toBeNull();
   });
 
+  it('keeps the slide on screen loaded when the open game is updated or switched', () => {
+    const component = createComponent();
+    const screenshots = [1, 2, 3, 4, 5].map((id) => ({
+      id,
+      imageId: `shot${String(id)}`,
+      url: `https://images.igdb.com/igdb/image/upload/t_720p/shot${String(id)}.jpg`,
+      width: 1280,
+      height: 720,
+    }));
+    const game = makeLibraryGame({ coverUrl: 'https://example.com/cover.jpg', screenshots });
+    const loaded = (): boolean[] =>
+      component.mediaSlides.map((slide) => component.shouldLoadMediaSlide(slide));
+    const internals = component as unknown as {
+      swiperInstance: { activeIndex: number } | null;
+      handleSwiperSlideChange: (swiper: { activeIndex: number }) => void;
+    };
+
+    updateGame(component, game, undefined, true);
+    for (const activeIndex of [1, 2, 3]) {
+      internals.handleSwiperSlideChange({ activeIndex });
+    }
+    internals.swiperInstance = {
+      ...createSwiperInstance(),
+      activeIndex: 3,
+    };
+
+    // Rating the game passes a new object; nothing loaded so far goes away.
+    const rated = { ...game, rating: 4 as const };
+    updateGame(component, rated, game);
+    expect(loaded()).toEqual([true, true, true, true, true, false]);
+
+    // Another platform starts fresh, but the carousel hasn't moved.
+    updateGame(component, { ...rated, platformIgdbId: 6 }, rated);
+    expect(loaded()).toEqual([true, true, false, true, true, false]);
+  });
+
   it('keeps placeholder slides loadable when no media exists', () => {
     const component = createComponent();
     component.context = 'library';

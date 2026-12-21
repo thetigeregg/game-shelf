@@ -35,7 +35,7 @@ vi.mock('@semantic-icons/simple-icons', () => {
   const Stub = () => null;
   return {
     SiGoogleIcon: Stub,
-    SiYoutubeIcon: Stub,
+    SiYouTubeIcon: Stub,
     SiTwitchIcon: Stub,
     SiDiscordIcon: Stub,
     SiBlueskyIcon: Stub,
@@ -43,11 +43,11 @@ vi.mock('@semantic-icons/simple-icons', () => {
     SiWikipediaIcon: Stub,
     SiEpicGamesIcon: Stub,
     SiSteamIcon: Stub,
-    SiPlaystationIcon: Stub,
+    SiPlayStationIcon: Stub,
     SiAppStoreIcon: Stub,
     SiGooglePlayIcon: Stub,
     SiItchDotIoIcon: Stub,
-    SiGogDotComIcon: Stub,
+    SiGOGDotComIcon: Stub,
   };
 });
 

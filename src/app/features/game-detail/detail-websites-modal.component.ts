@@ -19,16 +19,16 @@ import {
   SiBlueskyIcon,
   SiDiscordIcon,
   SiEpicGamesIcon,
-  SiGogDotComIcon,
+  SiGOGDotComIcon,
   SiGoogleIcon,
   SiGooglePlayIcon,
   SiItchDotIoIcon,
-  SiPlaystationIcon,
+  SiPlayStationIcon,
   SiRedditIcon,
   SiSteamIcon,
   SiTwitchIcon,
   SiWikipediaIcon,
-  SiYoutubeIcon,
+  SiYouTubeIcon,
 } from '@semantic-icons/simple-icons';
 import { DetailWebsiteModalIcon, DetailWebsiteModalItem } from './detail-websites-modal.utils';
 
@@ -114,7 +114,7 @@ import { DetailWebsiteModalIcon, DetailWebsiteModalItem } from './detail-website
     IonIcon,
     IonLabel,
     SiGoogleIcon,
-    SiYoutubeIcon,
+    SiYouTubeIcon,
     SiTwitchIcon,
     SiDiscordIcon,
     SiBlueskyIcon,
@@ -122,11 +122,11 @@ import { DetailWebsiteModalIcon, DetailWebsiteModalItem } from './detail-website
     SiWikipediaIcon,
     SiEpicGamesIcon,
     SiSteamIcon,
-    SiPlaystationIcon,
+    SiPlayStationIcon,
     SiAppStoreIcon,
     SiGooglePlayIcon,
     SiItchDotIoIcon,
-    SiGogDotComIcon,
+    SiGOGDotComIcon,
   ],
 })
 export class DetailWebsitesModalComponent {

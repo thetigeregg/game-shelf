@@ -25,7 +25,7 @@
     "fast-xml-validator": "^1.4.4",
     "fastify": "^5.12.9",
     "fastify-plugin": "^6.0.1",
-    "firebase-admin": "^14.6.0",
+    "firebase-admin": "^14.7.0",
     "pg": "^8.23.1",
     "tsx": "^4.23.16"
   },

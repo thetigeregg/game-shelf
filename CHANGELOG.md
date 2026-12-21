@@ -4689,3 +4689,7 @@
 ## v1.129.2 - 2026-12-18
 
 - 56d08a97 fix(detail): keep the carousel image when a game is updated (#804)
+
+## v1.129.3 - 2026-12-21
+
+- 0a6eb316 chore(deps): bump patch/minor deps across workspaces (#821)

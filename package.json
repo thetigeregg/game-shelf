@@ -104,7 +104,7 @@
     "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.3.4",
     "@angular/language-service": "^22.3.4",
-    "@capacitor/cli": "9.2.0",
+    "@capacitor/cli": "9.2.1",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@ionic/angular-toolkit": "^13.0.0",
